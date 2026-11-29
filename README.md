@@ -31,7 +31,3 @@ Tools/                      probes + evidence
 - Helper: Visual Studio C++ (vcpkg PulseAudio dependency for AudioPulse).
 - GUI: `dotnet build ClevoKbGui -c Release -p:Platform=x64`
   (output: `ClevoKbGui/bin/x64/Release/net8.0-windows10.0.22621.0/win-x64/`).
-
-Large binary artifacts, third-party tools (IRPMon, Procmon) and multi-MB raw
-IRPMon capture dumps are gitignored; capture evidence lives in
-`Tools/evidence-*/` as screenshots + logs.
