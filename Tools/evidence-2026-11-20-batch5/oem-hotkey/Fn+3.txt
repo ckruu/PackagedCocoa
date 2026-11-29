@@ -1,0 +1,31 @@
+=== hotkey probe: Fn+3 @ 00:46:47.872 ===
+baseline OutLog id=19698  PowerBios id=444
+  [before] runtime.ini: Brightness=255 | Level=177 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19705] 00:47:10.988 Change notifyIcon1.Icon=(Icon)
+  [OutLog +19706] 00:47:10.989 toolStripMenuItem_performance image ok
+  [OutLog +19707] 00:47:11.028 SetPanelRefreshRate
+, mode = performance
+, preMode=entertainment
+, SupportMonitorLowRefreshRate =True
+, IsLowRefreshRateChecke
+  [OutLog +19708] 00:47:11.029 clevofnkey^202
+  [OutLog +19709] 00:47:11.029 clevofnkey^202
+  [OutLog +19720] 00:47:18.341 ShowOSD done:osd_entetainment2
+  [OutLog +19721] 00:47:18.344 Change notifyIcon1.Icon=(Icon)
+  [OutLog +19722] 00:47:18.353 SetPanelRefreshRate
+, mode = entertainment
+, preMode=performance
+, SupportMonitorLowRefreshRate =True
+, IsLowRefreshRateChecke
+  [OutLog +19723] 00:47:18.353 clevofnkey^202
+  [OutLog +19724] 00:47:18.354 clevofnkey^202
+  screenshot saved: Fn+3-osd-0.png
+  screenshot saved: Fn+3-osd-1.png
+  screenshot saved: Fn+3-osd-2.png
+  screenshot saved: Fn+3-osd-3.png
+  [OutLog +19725] 00:47:21.293 time up,IgnoreDCHUEvent = false
+  [after] runtime.ini: Brightness=255 | Level=146 | EcBrightness=-1 | Enabled=1
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

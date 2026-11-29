@@ -1,0 +1,7 @@
+04:02:06.487 HomePage adaptive: width=0 -> small
+04:07:50.983 HomePage adaptive: width=0 -> small inst=897CFC9E
+04:11:03.524 HomePage adaptive: width=0 -> small inst=984259C
+23:40:53.836 Hardware banner OPEN: device=none after 5 consecutive bad ticks
+23:41:29.113 Hardware banner cleared: device=wmi again
+23:42:15.560 Hardware banner OPEN: device=none after 5 consecutive bad ticks
+23:42:36.758 Hardware banner cleared: device=wmi again

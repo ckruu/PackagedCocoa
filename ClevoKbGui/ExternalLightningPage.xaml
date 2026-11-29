@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:ExternalTabBase
+    x:Class="ClevoKbGui.ExternalLightningPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- Lightning tab of the VIA keyboard page (VIA KB_Lightning.png): backlight
+         expander, Sync card, and the Effects section (picker left, groups right).
+         State lives on the host ExternalPage. -->
+    <StackPanel x:Name="LightningPanel" Spacing="{StaticResource SectionSpacing}">
+        <!-- The expander and the Sync card are cards in the same group, so they
+             use the 4px card gap (WinUI-Gallery SettingsPage.xaml:11
+             SettingsCardSpacing = 4), not the 20px section gap. -->
+        <StackPanel Spacing="{StaticResource CardGap}">
+            <tk:SettingsExpander x:Name="BacklightExpander" IsExpanded="True"
+                                 Header="Enable backlight keyboard"
+                                 Description="Enable or disable the backlight on the keyboard.">
+                <tk:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE7F4;" />
+                </tk:SettingsExpander.HeaderIcon>
+                <tk:SettingsExpander.Content>
+                    <ToggleSwitch x:Name="BacklightToggle" x:FieldModifier="internal" OnContent="" OffContent="" Toggled="BacklightToggle_Toggled"
+                                  MinWidth="0" Margin="0,-6" />
+                </tk:SettingsExpander.Content>
+                <tk:SettingsExpander.Items>
+                    <tk:SettingsCard Header="Brightness level">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock x:Name="BrightnessLabel" x:FieldModifier="internal" VerticalAlignment="Center"
+                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Slider x:Name="BrightnessSlider" x:FieldModifier="internal" MinWidth="200" Minimum="0" Maximum="255" StepFrequency="1"
+                                    ValueChanged="BrightnessSlider_ValueChanged" />
+                        </StackPanel>
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="Effect Speed">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock x:Name="SpeedLabel" x:FieldModifier="internal" VerticalAlignment="Center"
+                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Slider x:Name="SpeedSlider" x:FieldModifier="internal" MinWidth="200" Minimum="0" Maximum="255" StepFrequency="1"
+                                    ValueChanged="SpeedSlider_ValueChanged" />
+                        </StackPanel>
+                    </tk:SettingsCard>
+                </tk:SettingsExpander.Items>
+            </tk:SettingsExpander>
+            <tk:SettingsCard x:Name="SyncCard"
+                             Header="Sync between keyboards"
+                             Description="Sync backlight effects, brightness and speed with the Built-in Keyboard">
+                <tk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE895;" />
+                </tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="SyncToggle" x:FieldModifier="internal" OnContent="" OffContent="" Toggled="Sync_Toggled"
+                              MinWidth="0" Margin="0,-6" />
+            </tk:SettingsCard>
+        </StackPanel>
+        <!-- Section label + content: 8px, not the 20px section gap. -->
+        <StackPanel Spacing="{StaticResource SectionLabelGap}">
+        <TextBlock Text="Effects" FontSize="13"
+                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+        <Grid ColumnSpacing="20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- Toolkit default picker size (Width 360 / Height 472 / Padding 8
+                 -> 344px content), left-aligned with Margin -8 exactly like the
+                 Built-in Keyboard page (EffectsPage.xaml:176-181). Stretching
+                 the fixed-size control into the old 340px column clipped its
+                 lower half. -->
+            <StackPanel Grid.Column="0" Spacing="8">
+                <tk:ColorPicker x:Name="ColorPick" x:FieldModifier="internal"
+                                ColorSpectrumShape="Box"
+                                IsAlphaEnabled="False"
+                                ColorChanged="ColorPick_ColorChanged"
+                                HorizontalAlignment="Left"
+                                Margin="-8,0,0,0" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="{StaticResource CardGap}">
+                <!-- Favorite effects: its own card. -->
+                <Border Style="{StaticResource SectionCard}" Padding="16">
+                    <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                        <TextBlock Text="Favorite effects" FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <ItemsControl x:Name="FavoriteEffectChips" x:FieldModifier="internal">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:ExternalPill">
+                                    <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                                  Click="EffectChip_Click"
+                                                  Content="{x:Bind Label, Mode=OneWay}"
+                                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Recent effects: its own card. The chevron keeps the recent
+                     chips visible and reveals the nested All effects child card. -->
+                <Border Style="{StaticResource SectionCard}" Padding="16">
+                    <StackPanel Spacing="0">
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock Text="Recent effects" FontSize="13"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <Button x:Name="RecentChevron" x:FieldModifier="internal"
+                                    Click="RecentChevron_Click"
+                                    AutomationProperties.AutomationId="RecentChevronButton"
+                                    AutomationProperties.Name="Show or hide all effects"
+                                    Style="{ThemeResource GhostIconButton}" HorizontalAlignment="Right"
+                                    ToolTipService.ToolTip="Show or hide all effects">
+                                <FontIcon Glyph="&#xE70E;" FontSize="12" RenderTransformOrigin="0.5,0.5">
+                                    <FontIcon.RenderTransform>
+                                        <RotateTransform x:Name="RecentChevronRotate" x:FieldModifier="internal" Angle="0" />
+                                    </FontIcon.RenderTransform>
+                                </FontIcon>
+                            </Button>
+                        </Grid>
+                        <ItemsControl x:Name="RecentEffectChips" x:FieldModifier="internal">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:ExternalPill">
+                                    <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                                  Click="EffectChip_Click"
+                                                  Content="{x:Bind Label, Mode=OneWay}"
+                                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- Child card: height-animated + clipped by RecentChevron. -->
+                        <Grid x:Name="AllEffectsClip" x:FieldModifier="internal"
+                              Margin="0,8,0,0" SizeChanged="AllEffectsClip_SizeChanged">
+                            <Border x:Name="AllEffectsCard" x:FieldModifier="internal"
+                                    Style="{StaticResource SectionCard}" Padding="16">
+                                <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                                    <TextBlock Text="All effects" FontSize="13"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    <ItemsControl x:Name="EffectPills" x:FieldModifier="internal">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:ExternalPill">
+                                                <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                                              Click="EffectPill_Click"
+                                                              Content="{x:Bind Label, Mode=OneWay}"
+                                                              IsChecked="{x:Bind IsSelected, Mode=OneWay}">
+                                                    <ToggleButton.ContextFlyout>
+                                                        <MenuFlyout Opening="PinMenu_Opening">
+                                                            <MenuFlyoutItem Click="PinMenu_Click" />
+                                                        </MenuFlyout>
+                                                    </ToggleButton.ContextFlyout>
+                                                </ToggleButton>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+        </StackPanel>
+    </StackPanel>
+</local:ExternalTabBase>

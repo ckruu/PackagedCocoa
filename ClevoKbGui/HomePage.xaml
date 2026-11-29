@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.HomePage"
+    NavigationCacheMode="Enabled"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:controls="using:ClevoKbGui.Controls"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- All chrome comes from PageShell + Chips.xaml tokens per DESIGN_SYSTEM.md.
+         Section rows use one Grid with shared label/content rows (RowSpacing =
+         SectionLabelGap) so both columns' bottom edges always align.
+
+         Adaptive layout (mockups WINUI\MOCKUP\Sizes\Mockup_Size 1/2/3.png,
+         window widths 1002 / 819 / 624 DIP at 100% scale, measured):
+           Wide (>=910):  [Overview card | System Usage 2x2], [Profiles | KB 4 tiles]
+           Medium (>=720): Overview collapses to the compact thumb row; System
+                           Usage goes full-width 2x2; KB row drops Scr Lock
+                           (mockup shows 3 tiles; we ship Win/Caps/Num).
+           Small (<720):  Profiles and Keyboard Functions stack full-width (all
+                           4 tiles); Fan mode drops its description.
+         The base XAML is the Wide layout; each state re-declares its diff and
+         the ladder (Small -> Medium -> Wide) lets the last active state win.
+         Star rows inside the auto-sized page content collapse to their content,
+         so the rows that a state empties shrink to zero on their own. -->
+    <controls:PageShell x:Name="AdaptiveHost" Title="Home">
+        <controls:PageShell.PageContent>
+            <StackPanel x:Name="PageAdaptiveRoot" Spacing="{StaticResource SectionSpacing}">
+
+                <InfoBar x:Name="HardwareHintBar"
+                         IsOpen="False"
+                         IsClosable="False"
+                         Severity="Warning"
+                         Title="Hardware control unavailable"
+                         Message="Start the helper elevated to enable fan, profile and charge control. See Settings." />
+
+                <!-- ================= Overview + System Usage ================= -->
+                <Grid x:Name="UsageRoot"
+                      ColumnSpacing="{StaticResource CardGap}"
+                      RowSpacing="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="1.35*" />
+                    </Grid.ColumnDefinitions>
+                    <!-- All rows hug: the usage cards shrink-wrap their content
+                         (no dead space at card bottoms); the overview card
+                         stretches to follow the usage column's height. -->
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock x:Name="UsageOverviewHeader" Grid.Row="0" Grid.Column="0" Text="Overview" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
+                    <TextBlock x:Name="UsageHeader" Grid.Row="0" Grid.Column="1" Text="System Usage" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
+
+                    <!-- Left column: overview card (Wide only) -->
+                    <Border x:Name="OverviewCard" Grid.Row="1" Grid.Column="0"
+                            Style="{StaticResource SectionCard}"
+                            VerticalAlignment="Stretch">
+                        <!-- Overview rhythm per mockup Home.png: laptop -> hostname
+                             ink gap ~33px, hostname -> badges ~53px (was 12/12). -->
+                        <StackPanel Spacing="28" VerticalAlignment="Center">
+                            <!-- Chassis render with the wallpaper composited into
+                                 the hollow screen (rect measured from the asset's
+                                 alpha: x 66..557 / y 28..307 of 624x482). The
+                                 photo laptop mockup STAYS on wide sizes (user:
+                                 the flat-frame replacement is for the compact
+                                 thumb only); the wallpaper crop/fit fixes live in
+                                 the brush (AlignmentX/Y=Center, near-native
+                                 decode) — see RenderWallpaper. -->
+                            <!-- 240 so the overview card's whole content stays inside the usage
+                                 column's hug height — the overview card then
+                                 stretches to FOLLOW the usage cards' height
+                                 (user: laptop card follows, cards hug). -->
+                            <Grid x:Name="ChassisHost" Height="236" VerticalAlignment="Center">
+                                <Border x:Name="ScreenFill"
+                                        Background="#141414"
+                                        CornerRadius="3" />
+                                <Image x:Name="ChassisImage" Stretch="Uniform" />
+                            </Grid>
+
+                            <!-- Identifier: acer wordmark + host name -->
+                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,0,0,20">
+                                <Image x:Name="AcerLogo" Height="14" VerticalAlignment="Center" />
+                                <TextBlock x:Name="HostNameText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            </StackPanel>
+
+                            <!-- Spec badges: GPU + CPU -->
+                            <Grid ColumnSpacing="16" HorizontalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                    <Image x:Name="NvidiaLogo" Width="34" VerticalAlignment="Center" />
+                                    <StackPanel Spacing="0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="GpuBadgeTitle" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="GPU" />
+                                        <TextBlock x:Name="GpuBadgeSub" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                    <Image x:Name="IntelLogo" Width="34" VerticalAlignment="Center" />
+                                    <StackPanel Spacing="0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="CpuBadgeTitle" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="CPU" />
+                                        <TextBlock x:Name="CpuBadgeSub" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Right column: System Usage 2x2 grid (cards hug their
+                         content; the overview card follows this column's height) -->
+                    <Grid x:Name="UsageGrid" Grid.Row="1" Grid.Column="1" ColumnSpacing="{StaticResource CardGap}" RowSpacing="{StaticResource CardGap}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- GPU. Row recipe (mockup Home.png): name left / value right
+                             on one line, thin bar below spanning the tile width.
+                             Labels + values share the secondary gray (mockup rows
+                             measure identical); titles are 16px Regular white.
+                             Mockup_Size 1 row order: Usage first, then Frequency. -->
+                        <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource MetricCard}">
+                            <StackPanel Spacing="12">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="GPU" Style="{StaticResource TileTitleTextBlockStyle}" />
+                                    <FontIcon x:Name="GpuOffIcon" Glyph="&#xE7E8;" FontSize="12"
+                                              Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                                </StackPanel>
+                                <StackPanel x:Name="GpuLivePanel" Spacing="0">
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Usage" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="GpuUsageText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="GpuUsageBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Frequency" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="GpuFreqText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="GpuFreqBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Memory Frequency" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="GpuMemFreqText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Junction Temperature" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="GpuTempText" Text="-" MinWidth="42" TextAlignment="Right" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </StackPanel>
+                                <TextBlock x:Name="GpuOffText"
+                                           Text="dGPU off (Power Saving)"
+                                           Style="{ThemeResource BodyTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- CPU: Usage first, then Frequency (mockup_Size 1) -->
+                        <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource MetricCard}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="CPU" Style="{StaticResource TileTitleTextBlockStyle}" />
+                                <StackPanel Spacing="0">
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Usage" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="CpuUsageText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="CpuUsageBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Frequency" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="CpuFreqText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="CpuFreqBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Junction Temperature" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="CpuTempText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Fan. Mockup_Size 1 rows: CPU Fan, GPU Fan, Increment
+                             Level, Fan Profile — the Automatically Halt row is
+                             gone and Fan Profile tracks the fan MODE
+                             (Automatic/Maximum/Custom), not the power profile. -->
+                        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource MetricCard}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Fan" Style="{StaticResource TileTitleTextBlockStyle}" />
+                                <StackPanel Spacing="0">
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="CPU Fan" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="Fan1Text" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="Fan1Bar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="GPU Fan" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="Fan2Text" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="Fan2Bar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Increment Level" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="FanOffsetText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Fan Profile" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="FanProfileText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Memory & Storage. Mockup_Size 1: the DDR type is gone;
+                             Installed RAM merges the speed in ("32 GB 3200 MT/s" — RAM size first)
+                             and the separate Memory Speed row is gone. -->
+                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource MetricCard}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Memory &amp; Storage" Style="{StaticResource TileTitleTextBlockStyle}" />
+                                <StackPanel Spacing="0">
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Memory" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="MemoryText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="MemoryBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageMetricRow}">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0" Style="{StaticResource UsageRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="Storage" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Column="1" x:Name="StorageText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                        <ProgressBar Grid.Row="1" x:Name="StorageBar" Style="{StaticResource MetricBar}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="System Storage" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <!-- Batch 4 item 5: single line with ellipsis; the value string leads with
+                             the disk size so trimming eats the model identifier, never the size. -->
+                                        <TextBlock Grid.Column="1" x:Name="StorageModelText" Text="-" TextAlignment="Right" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                    <Grid Style="{StaticResource UsageRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Installed RAM" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Grid.Column="1" x:Name="InstalledRamText" Text="-" MinWidth="42" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- Compact overview row (Medium/Small only; Mockup_Size 2):
+                         cropped chassis thumb + hostname/wordmark + the spec
+                         badges pushed to the content's right edge. No card
+                         chrome — the mockup draws it straight on the page. -->
+                    <Grid x:Name="OverviewCompactCard"
+                          Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
+                          Height="64" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Flat laptop thumb, same Settings-style frame as the
+                             wide card at ~29% scale: bezel 3px, base 4px. -->
+                        <Grid x:Name="CompactChassisHost" Grid.Column="0" Width="117" Height="64" CornerRadius="8">
+                            <StackPanel VerticalAlignment="Center">
+                                <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="3"
+                                        HorizontalAlignment="Center">
+                                    <Border x:Name="CompactScreenFill"
+                                            Width="95" Height="52"
+                                            Background="#141414"
+                                            CornerRadius="3" />
+                                </Border>
+                                <Border Height="4" Width="109"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,1,0,0"
+                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="2,2,4,4" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Center" Spacing="0">
+                            <TextBlock x:Name="HostNameCompactText" TextTrimming="CharacterEllipsis" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <Image x:Name="AcerLogoCompact" Height="12" HorizontalAlignment="Left" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="30" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Image x:Name="NvidiaLogoC" Width="30" VerticalAlignment="Center" />
+                                <StackPanel Spacing="0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="GpuBadgeTitleC" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="GPU" />
+                                    <TextBlock x:Name="GpuBadgeSubC" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Image x:Name="IntelLogoC" Width="30" VerticalAlignment="Center" />
+                                <StackPanel Spacing="0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CpuBadgeTitleC" Style="{ThemeResource BodyStrongTextBlockStyle}" Text="CPU" />
+                                    <TextBlock x:Name="CpuBadgeSubC" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
+                <!-- ================= Profiles + Keyboard Functions ================= -->
+                <!-- Tiles fill their card edge-to-edge in equal columns, so neither
+                     card shows centering slack (the "empty first cell" defect).
+                     Small stacks the two sections full-width (Mockup_Size 3). -->
+                <!-- Tiles card and the Fan expander are both cards: 4px gap, not
+                     the 20px section gap (Settings page reference). -->
+                <StackPanel Spacing="{StaticResource CardGap}">
+                <Grid x:Name="TilesRoot" ColumnSpacing="{StaticResource CardGap}" RowSpacing="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="TilesCol0" Width="*" />
+                        <ColumnDefinition x:Name="TilesCol1" Width="1.35*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock x:Name="ProfilesHeader" Grid.Row="0" Grid.Column="0" Text="Profiles" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
+                    <TextBlock x:Name="KbHeader" Grid.Row="0" Grid.Column="1" Text="Keyboard Functions" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
+
+                    <Border Grid.Row="1" Grid.Column="0"
+                            Style="{StaticResource SectionCard}"
+                            VerticalAlignment="Stretch">
+                        <Grid ColumnSpacing="{StaticResource CardGap}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton Grid.Column="0" x:Name="ProfileBalanced" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="3">
+                                <StackPanel Spacing="8">
+                                    <FontIcon Glyph="&#xE9E9;" FontSize="20" />
+                                    <TextBlock Text="Balanced" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="1" x:Name="ProfilePerformance" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="2">
+                                <StackPanel Spacing="8">
+                                    <FontIcon Glyph="&#xEC4A;" FontSize="20" />
+                                    <TextBlock Text="Performance" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="2" x:Name="ProfileSilent" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="0">
+                                <StackPanel Spacing="8">
+                                    <FontIcon Glyph="&#xE708;" FontSize="20" />
+                                    <TextBlock Text="Silent" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="3" x:Name="ProfileBattery" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="1">
+                                <StackPanel Spacing="8">
+                                    <FontIcon Glyph="&#xE8BE;" FontSize="20" />
+                                    <TextBlock Text="Battery" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                        </Grid>
+                    </Border>
+
+                    <!-- Tile glyphs: the user-supplied 64x64 white keycap PNGs
+                         (WINUI\RESOURCES\Keyboard Functions), rendered at 44px —
+                         the mockup tile icon ink measures ~43px (Mockup_Size 2). -->
+                    <Border x:Name="KbCard" Grid.Row="1" Grid.Column="1"
+                            Style="{StaticResource SectionCard}"
+                            VerticalAlignment="Stretch">
+                        <Grid ColumnSpacing="{StaticResource CardGap}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton Grid.Column="0" x:Name="KbWinLock" Style="{StaticResource TileToggleStyle}" Click="KbWinLock_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbWinIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Win Lock" FontSize="12" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="1" x:Name="KbCapsLock" Style="{StaticResource TileToggleStyle}" Click="KbCapsLock_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbCapsIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Caps Lock" FontSize="12" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="2" x:Name="KbNumLock" Style="{StaticResource TileToggleStyle}" Click="KbNumLock_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbNumIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Num Lock" FontSize="12" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="3" x:Name="KbScrLock" Style="{StaticResource TileToggleStyle}" Click="KbScrLock_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbScrIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Scr Lock" FontSize="12" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </ToggleButton>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- ================= Fan mode ================= -->
+                <!-- Segments live in the native Content slot (WinUI-Gallery
+                     SettingsPage.xaml "Sound" expander pattern): it right-aligns
+                     against the chevron. The old Header-Grid measured its child
+                     unconstrained, so the group hugged the header text mid-card
+                     with ~394px dead space to its right (measured). At the
+                     smallest size the Description is dropped (Mockup_Size 3
+                     shows the bare "Fan mode" header). -->
+                <tk:SettingsExpander x:Name="FanExpander" IsExpanded="True"
+                                     Header="Fan mode"
+                                     Description="Switch and modify the fan speed">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE895;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Content>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ToggleButton x:Name="FanAuto" Style="{StaticResource SegmentToggleStyle}" Content="Automatic" Click="FanMode_Click" Tag="auto" />
+                            <ToggleButton x:Name="FanMax" Style="{StaticResource SegmentToggleStyle}" Content="Maximum" Click="FanMode_Click" Tag="max" />
+                            <ToggleButton x:Name="FanCustom" Style="{StaticResource SegmentToggleStyle}" Content="Custom" Click="FanMode_Click" Tag="custom" />
+                        </StackPanel>
+                    </tk:SettingsExpander.Content>
+
+                    <!-- The curve card is ALWAYS laid out; non-Custom modes disable it.
+                         Flipping Visibility after the expander has expanded leaves a
+                         stale empty strip (the toolkit expander does not re-measure
+                         its content region) — DESIGN_SYSTEM.md §4. -->
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Increment Level" Description="Extra fan speed on top of the automatic curve">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock x:Name="FanOffsetLabel" Text="0%" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Slider x:Name="FanOffsetSlider" MinWidth="{StaticResource SliderMinWidth}" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="FanOffsetSlider_ValueChanged" />
+                            </StackPanel>
+                        </tk:SettingsCard>
+
+                        <tk:SettingsCard x:Name="CurveCard" Header="Custom curve" Description="Fan speed % at each temperature">
+                            <StackPanel Spacing="8">
+                                <StackPanel x:Name="CurveRow" Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="40&#xB0;C" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                    <NumberBox x:Name="Curve40" Width="76" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="Curve_ValueChanged" />
+                                    <TextBlock Text="55&#xB0;C" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                    <NumberBox x:Name="Curve55" Width="76" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="Curve_ValueChanged" />
+                                    <TextBlock Text="70&#xB0;C" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                    <NumberBox x:Name="Curve70" Width="76" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="Curve_ValueChanged" />
+                                    <TextBlock Text="85&#xB0;C" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                    <NumberBox x:Name="Curve85" Width="76" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="Curve_ValueChanged" />
+                                    <TextBlock Text="95&#xB0;C" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}" />
+                                    <NumberBox x:Name="Curve95" Width="76" Minimum="0" Maximum="100" SpinButtonPlacementMode="Compact" ValueChanged="Curve_ValueChanged" />
+                                </StackPanel>
+                                <Canvas x:Name="CurveCanvas" Height="72" Width="520" HorizontalAlignment="Left">
+                                    <Polyline x:Name="CurveLine" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
+                                </Canvas>
+                            </StackPanel>
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+                </StackPanel>
+            </StackPanel>
+        </controls:PageShell.PageContent>
+    </controls:PageShell>
+</Page>

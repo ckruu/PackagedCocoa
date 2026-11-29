@@ -1,0 +1,49 @@
+=== hotkey probe: Fn+1 @ 00:34:32.736 ===
+baseline OutLog id=19245  PowerBios id=437
+  [before] runtime.ini: Brightness=255 | Level=203 | EcBrightness=-1 | Enabled=1
+listener armed: SELECT * FROM CLEVO_EVENT (root/wmi)
+>>> PRESS THE HOTKEY NOW <<<
+  [after] runtime.ini: Brightness=255 | Level=223 | EcBrightness=-1 | Enabled=1
+  [OutLog +19545] 00:35:22.846 ShowOSD done:osd_touchpad_on
+  [OutLog +19544] 00:35:22.824 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19543] 00:35:22.815 ShowOSD:osd_touchpad_on
+  [OutLog +19542] 00:35:22.815 UpdateTouchPadStatus, status= 1
+  [OutLog +19541] 00:35:22.803 GTP^1^1
+  [OutLog +19540] 00:35:22.752 DCHU Service, 253, Received data=C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe
+  [OutLog +19539] 00:35:22.733 DCHU Service, 253, subData length=1
+  [OutLog +19538] 00:35:22.728 Arg001^93
+  [OutLog +19537] 00:35:22.051 ShowOSD done:osd_touchpad_off
+  [OutLog +19536] 00:35:22.032 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19535] 00:35:22.019 ShowOSD:osd_touchpad_off
+  [OutLog +19534] 00:35:22.018 UpdateTouchPadStatus, status= 0
+  [OutLog +19533] 00:35:22.012 GTP^0^1
+  [OutLog +19532] 00:35:21.959 DCHU Service, 253, Received data=C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe
+  [OutLog +19531] 00:35:21.857 DCHU Service, 253, subData length=1
+  [OutLog +19530] 00:35:21.847 Arg001^93
+  [OutLog +19529] 00:35:20.986 ShowOSD done:osd_backlight_high
+  [OutLog +19528] 00:35:20.972 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19527] 00:35:20.964 ShowOSD:osd_backlight_high
+  [OutLog +19526] 00:35:20.963 clevofnkey^201
+  [OutLog +19525] 00:35:20.856 clevofnkey^201
+  [OutLog +19524] 00:35:20.856 Clevo^Brightness^4
+
+KB Type: 6
+Set Brightness: 4 -> 4
+  [OutLog +19523] 00:35:20.855 Clevo^Status^1
+
+KB Type: 6
+Set Status: 1 -> 1
+  [OutLog +19522] 00:35:20.853 Arg001^130
+  [OutLog +19521] 00:35:20.629 ShowOSD done:osd_backlight_high
+  [OutLog +19520] 00:35:20.613 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19519] 00:35:20.607 ShowOSD:osd_backlight_high
+  [OutLog +19518] 00:35:20.604 clevofnkey^201
+  [OutLog +19517] 00:35:20.500 clevofnkey^201
+  [OutLog +19516] 00:35:20.499 Clevo^Brightness^4
+
+KB Type: 6
+Set Brightness: 4 -> 4
+  [PowerBiosServerLog +439] 00:35:22.731 w_arg253^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe
+  [PowerBiosServerLog +438] 00:35:21.849 w_arg253^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

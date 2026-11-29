@@ -1,0 +1,7 @@
+[ClevoKb] helper running (pid 28920, fake=0)
+[ClevoKb] hardware: WMI unavailable (elevated=0, dchu-appsettings=1)
+[ClevoKb] EC readback probe: raw=0 applied=255 result=103 flag=0x00
+[ClevoKb] hardware: fan mode=1 curve=0 points=5
+[ClevoKb] hardware: fan offset 0% raw=0 ok=0 persisted=0
+[ClevoKb] state read (generation 5337, lighting untouched)
+[ClevoKb] state applied (generation 5338)

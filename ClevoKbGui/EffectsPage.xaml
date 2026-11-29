@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.EffectsPage"
+    NavigationCacheMode="Enabled"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:controls="using:ClevoKbGui.Controls"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    SizeChanged="Page_SizeChanged">
+
+    <!-- Page chrome from PageShell (DESIGN_SYSTEM.md §1). Section groups use
+         SectionLabelGap between header and content. All expanders are the real
+         toolkit SettingsExpander with explicit .Items (§4). -->
+    <controls:PageShell Title="Built-in Keyboard Backlight">
+        <controls:PageShell.PageContent>
+            <StackPanel Spacing="{StaticResource SectionSpacing}">
+
+                <!-- Realtime preview + backlight card: both are cards, so the
+                     gap between them is CardGap (4), not the 20px section gap. -->
+                <StackPanel Spacing="{StaticResource CardGap}">
+                <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                    <TextBlock Text="Preview" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                    <Border CornerRadius="8"
+                            Background="{ThemeResource LayerFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            Padding="8">
+                        <Grid RowSpacing="4">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <controls:KeyboardPreview x:Name="Preview" Grid.Row="0" FlatKeycaps="True" />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="8,2,8,6">
+                                <TextBlock x:Name="HexText" VerticalAlignment="Center" FontSize="13"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <Border x:Name="HexSwatch"
+                                        Width="52" Height="22" CornerRadius="4"
+                                        VerticalAlignment="Center"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Backlight switch + brightness -->
+                <!-- Toggle in the native Content slot (WinUI-Gallery
+                     SettingsPage.xaml "Sound" expander pattern): right-aligned
+                     against the chevron; the old Header-Grid hugged it mid-card
+                     right after the header text (measured). -->
+                <tk:SettingsExpander x:Name="EnableExpander"
+                                     IsExpanded="True"
+                                     Header="Enable backlight keyboard"
+                                     Description="Enable or disable the backlight on the keyboard">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xEA80;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Content>
+                        <ToggleSwitch x:Name="BacklightToggle" OnContent="" OffContent="" Toggled="Backlight_Toggled" />
+                    </tk:SettingsExpander.Content>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard x:Name="BrightnessCard" Header="Brightness level">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button Style="{ThemeResource GhostIconButton}" Click="ResetBrightness_Click"
+                                        ToolTipService.ToolTip="Reset to 100% (default)">
+                                    <FontIcon Glyph="&#xE777;" Style="{StaticResource InlineIcon}" />
+                                </Button>
+                                <TextBlock x:Name="BrightnessLabel" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Style="{ThemeResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Slider x:Name="BrightnessSlider" MinWidth="{StaticResource SliderMinWidth}" Minimum="0" Maximum="100" StepFrequency="1"
+                                        ValueChanged="BrightnessSlider_ValueChanged" />
+                            </StackPanel>
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+                </StackPanel>
+
+                <!-- Effects -->
+                <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                    <TextBlock Text="Effects" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                    <ItemsControl x:Name="ModePills">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:ModePill">
+                                <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                              Click="ModePill_Click"
+                                              Content="{x:Bind Label, Mode=OneWay}"
+                                              IsChecked="{x:Bind IsSelected, Mode=OneWay}">
+                                    <ToggleButton.ContextFlyout>
+                                        <MenuFlyout Opening="PinMenu_Opening">
+                                            <MenuFlyoutItem Click="PinMenu_Click" />
+                                        </MenuFlyout>
+                                    </ToggleButton.ContextFlyout>
+                                </ToggleButton>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="ModeCaption"
+                               Style="{ThemeResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- Two-column body: picker on the left, customization on the right -->
+                <Grid x:Name="BodyGrid" ColumnSpacing="10" RowSpacing="0">
+                    <Grid.ColumnDefinitions>
+                        <!-- Mockup ratio (WINUI\MOCKUP\Backlight.png, measured:
+                             picker column 74..417 = 344, right column 436..1058 =
+                             622 -> 1 : 1.81; the old equal *:* left a dead strip
+                             between the picker and the right column). -->
+                        <ColumnDefinition x:Name="BodyCol0" Width="Auto" />
+                        <ColumnDefinition x:Name="BodyCol1" Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <!-- Row 1 only carries content in the stacked (narrow)
+                             layout; in the side-by-side layout both panels sit
+                             in row 0 and the extra row collapses to zero. -->
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="BodyShift" />
+                    </Grid.RenderTransform>
+
+                    <StackPanel x:Name="LeftPanel" Grid.Column="0" Spacing="{StaticResource SectionSpacing}">
+                        <!-- Only meaningful on Static; the whole block is hidden otherwise -->
+                        <StackPanel x:Name="BasedOnSection" Spacing="{StaticResource SectionLabelGap}">
+                            <TextBlock x:Name="BasedOnTitle" Text="Based on" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                            <ItemsControl x:Name="SyncPills">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:ModePill">
+                                        <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                                      Click="SyncPill_Click"
+                                                      Content="{x:Bind Label, Mode=OneWay}"
+                                                      IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="SyncNote"
+                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <!-- Mockup geometry (batch 4 item 6). The toolkit default style
+                             (CommunityToolkit/Windows v8.2.251219,
+                             components/ColorPicker/src/ColorPicker.xaml,
+                             DefaultColorPickerStyle) bakes in Width=360,
+                             Height=472, Padding=8 -> content = 344px, which is
+                             EXACTLY the mockup picker width (Backlight.png
+                             content 74..417 = 344). The old Width=460 pin
+                             (batch 3) enlarged it and left a dead strip;
+                             reverted to the default size, left-aligned with
+                             Margin -8 so the 344px content sits flush with the
+                             pills row (mockup: pills 73, picker 74). The
+                             template root Grid binds its alignment to
+                             HorizontalContentAlignment; with the fixed Width
+                             the control centers by default, hence the explicit
+                             Left. Column ratio 1:1.81 matches the mockup's
+                             344:622 columns (BodyCol0 ~= the 360px control). -->
+                        <tk:ColorPicker x:Name="ColorPick"
+                                        ColorSpectrumShape="Box"
+                                        IsAlphaEnabled="False"
+                                        ColorChanged="ColorPick_ColorChanged"
+                                        HorizontalAlignment="Left"
+                                        Margin="-8,0,0,0" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="RightPanel" Grid.Column="1" Spacing="{StaticResource SectionSpacing}">
+
+                        <StackPanel x:Name="PaletteSection" Spacing="{StaticResource SectionLabelGap}">
+                            <Grid>
+                                <TextBlock Text="Effect colors" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                    <Button x:Name="AddChipButton" Click="AddChip_Click" Style="{ThemeResource GhostIconButton}"
+                                            ToolTipService.ToolTip="Add colour">
+                                        <FontIcon Glyph="&#xE710;" Style="{StaticResource InlineIcon}" />
+                                    </Button>
+                                    <Button x:Name="RemoveChipButton" Click="RemoveChip_Click" Style="{ThemeResource GhostIconButton}"
+                                            ToolTipService.ToolTip="Remove colour">
+                                        <FontIcon Glyph="&#xE738;" Style="{StaticResource InlineIcon}" />
+                                    </Button>
+                                    <Button x:Name="ResetChipButton" Click="ResetChip_Click" Style="{ThemeResource GhostIconButton}"
+                                            ToolTipService.ToolTip="Restore default colours">
+                                        <FontIcon Glyph="&#xE777;" Style="{StaticResource InlineIcon}" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <!-- Matches the Recent colors reference section exactly:
+                                 SectionCard wrapper, 48px swatches, ChipGap WrapPanel,
+                                 no caption (Recent colors has none). -->
+                            <Border x:Name="PaletteCard" Style="{StaticResource SectionCard}">
+                                <ItemsControl x:Name="PaletteChips">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:PaletteChip">
+                                            <Button Width="48" Height="48" Padding="0" CornerRadius="10"
+                                                    Style="{ThemeResource ChipButtonStyle}"
+                                                    Click="Chip_Click"
+                                                    ToolTipService.ToolTip="Select - the picker then edits this colour"
+                                                    Background="{x:Bind Brush, Mode=OneWay}"
+                                                    BorderBrush="{x:Bind RingBrush, Mode=OneWay}"
+                                                    BorderThickness="2" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="CustomizationSection" Spacing="{StaticResource SectionLabelGap}">
+                            <TextBlock Text="Effect customization" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                            <StackPanel Spacing="{StaticResource CardGap}">
+                            <tk:SettingsCard x:Name="SpeedCard" Header="Speed" Description="How fast the effect plays">
+                                <tk:SettingsCard.HeaderIcon>
+                                    <FontIcon Glyph="&#xEC4A;" />
+                                </tk:SettingsCard.HeaderIcon>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button Style="{ThemeResource GhostIconButton}" Click="ResetSpeed_Click"
+                                            ToolTipService.ToolTip="Reset to 1&#xD7; (default)">
+                                        <FontIcon Glyph="&#xE777;" Style="{StaticResource InlineIcon}" />
+                                    </Button>
+                                    <TextBlock x:Name="SpeedLabel" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               Style="{ThemeResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Slider x:Name="SpeedSlider" MinWidth="{StaticResource SliderMinWidth}" Minimum="0" Maximum="4" StepFrequency="0"
+                                            ValueChanged="SpeedSlider_ValueChanged" />
+                                </StackPanel>
+                            </tk:SettingsCard>
+
+                            <!-- Real toolkit SettingsExpander (native reveal animation
+                                 + chevron) with explicit .Items children. -->
+                            <tk:SettingsExpander x:Name="EffectTuneExpander" IsExpanded="True"
+                                     Header="Effect Tune"
+                                     Description="Which audio band drives the pulse, how hard it hits and how fluid it moves">
+                                <tk:SettingsExpander.HeaderIcon>
+                                    <FontIcon Glyph="&#xE9E9;" />
+                                </tk:SettingsExpander.HeaderIcon>
+                                <tk:SettingsExpander.Items>
+                                    <!-- Chip row as a full-width left-flowing row (mockup
+                                         Backlight.png: the band pills flow under the header,
+                                         no "Audio band" label). ContentAlignment=Left un-docks
+                                         the toolkit's right-aligned content slot, which was
+                                         squeezing/wrapping the pills when narrow. NOTE: .Items
+                                         children must BE SettingsCards — the toolkit's
+                                         ItemsRepeater_ElementPrepared casts them; a plain
+                                         Border child throws in measure (verified Nov 19).
+                                         Shared ChipGap spacing — same resource as every other
+                                         chip group in the app. -->
+                                    <tk:SettingsCard x:Name="AudioBandCard"
+                                                     ContentAlignment="Left"
+                                                     AutomationProperties.Name="Audio band">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="1" Style="{ThemeResource GhostIconButton}" Click="ResetMusic_Click"
+                                                    VerticalAlignment="Center"
+                                                    ToolTipService.ToolTip="Reset Music Pulse tuning to defaults">
+                                                <FontIcon Glyph="&#xE777;" Style="{StaticResource InlineIcon}" />
+                                            </Button>
+                                            <ItemsControl Grid.Column="0" x:Name="AudioBandPills">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="local:ModePill">
+                                                    <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                                                  Click="AudioBandPill_Click"
+                                                                  Content="{x:Bind Label, Mode=OneWay}"
+                                                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        </Grid>
+                                    </tk:SettingsCard>
+
+                                    <tk:SettingsCard Header="Intensity">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Slider Grid.Column="0" x:Name="IntensitySlider" MinWidth="{StaticResource SliderMinWidth}" Minimum="0" Maximum="2" StepFrequency="0"
+                                                    ValueChanged="IntensitySlider_ValueChanged" />
+                                            <TextBlock Grid.Column="1" x:Name="IntensityLabel" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Style="{ThemeResource CaptionTextBlockStyle}" MinWidth="46" TextAlignment="Right"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </tk:SettingsCard>
+
+                                    <tk:SettingsCard Header="Smoothing">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Slider Grid.Column="0" x:Name="SmoothSlider" MinWidth="{StaticResource SliderMinWidth}" Minimum="0" Maximum="1" StepFrequency="0"
+                                                    ValueChanged="SmoothSlider_ValueChanged" />
+                                            <TextBlock Grid.Column="1" x:Name="SmoothLabel" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Style="{ThemeResource CaptionTextBlockStyle}" MinWidth="46" TextAlignment="Right"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </Grid>
+                                    </tk:SettingsCard>
+                                </tk:SettingsExpander.Items>
+                            </tk:SettingsExpander>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="RecentSection" Spacing="{StaticResource SectionLabelGap}">
+                            <TextBlock Text="Recent colors" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                            <Border x:Name="RecentCard" Style="{StaticResource SectionCard}">
+                                <ItemsControl x:Name="RecentChips">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:ColorSwatch">
+                                            <Button Width="48" Height="48" Padding="0" CornerRadius="10"
+                                                    Style="{ThemeResource ChipButtonStyle}"
+                                                    Click="RecentSwatch_Click"
+                                                    Background="{x:Bind Brush, Mode=OneWay}"
+                                                    BorderBrush="{x:Bind RingBrush, Mode=OneWay}"
+                                                    BorderThickness="2" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="BuiltInSection" Spacing="{StaticResource SectionLabelGap}">
+                            <TextBlock Text="Built-in colors" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                            <Border x:Name="BuiltInCard" Style="{StaticResource SectionCard}">
+                                <ItemsControl x:Name="BuiltInChips">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="local:ColorSwatch">
+                                            <Button Width="48" Height="48" Padding="0" CornerRadius="10"
+                                                    Style="{ThemeResource ChipButtonStyle}"
+                                                    Click="BuiltInSwatch_Click"
+                                                    Background="{x:Bind Brush, Mode=OneWay}"
+                                                    BorderBrush="{x:Bind RingBrush, Mode=OneWay}"
+                                                    BorderThickness="2">
+                                                <FontIcon Glyph="&#xE73E;" FontSize="16"
+                                                          Visibility="{x:Bind CheckVisibility, Mode=OneWay}"
+                                                          Foreground="{x:Bind CheckBrush, Mode=OneWay}" />
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="ScheduleSection" Spacing="{StaticResource SectionLabelGap}">
+                            <TextBlock Text="Schedule points" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                            <TextBlock Text="The keyboard shifts smoothly through these colours across the day."
+                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <ItemsControl x:Name="ScheduleRows">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="local:SchedulePoint">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TimePicker Grid.Column="0" ClockIdentifier="24HourClock"
+                                                        SelectedTime="{x:Bind Time, Mode=TwoWay}"
+                                                        SelectedTimeChanged="ScheduleTime_Changed" />
+                                            <Button Grid.Column="1" Width="36" Height="32" Padding="0" CornerRadius="8"
+                                                    Style="{ThemeResource ChipButtonStyle}"
+                                                    Click="ScheduleChip_Click"
+                                                    ToolTipService.ToolTip="Select - the picker then edits this colour"
+                                                    Background="{x:Bind Brush, Mode=OneWay}"
+                                                    BorderBrush="{x:Bind RingBrush, Mode=OneWay}"
+                                                    BorderThickness="2" />
+                                            <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                                                       Text="{x:Bind Label, Mode=OneWay}"
+                                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Button Grid.Column="3" Click="ScheduleRemove_Click" Style="{ThemeResource GhostIconButton}">
+                                                <FontIcon Glyph="&#xE738;" Style="{StaticResource InlineIcon}" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Click="ScheduleAdd_Click" Padding="8,5">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE710;" Style="{StaticResource InlineIcon}" />
+                                        <TextBlock Text="Add point" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="ScheduleReset_Click" Padding="8,5"
+                                        ToolTipService.ToolTip="Restore the default day/night schedule">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE777;" Style="{StaticResource InlineIcon}" />
+                                        <TextBlock Text="Reset" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+            </StackPanel>
+        </controls:PageShell.PageContent>
+    </controls:PageShell>
+</Page>

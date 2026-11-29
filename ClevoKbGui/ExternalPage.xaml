@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.ExternalPage"
+    NavigationCacheMode="Enabled"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:controls="using:ClevoKbGui.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    mc:Ignorable="d">
+
+    <!-- VIA keyboard page — transcribed 1:1 from WINUI\MOCKUP\VIA KB:
+         "Preview" label, Load JSON File card (refresh / Import / Clear),
+         preview card with flat keycaps + Layers chips + hex/swatch inside,
+         tabs Keymap | Macros | Lightning, keycode tile grid, macro slot row,
+         Record/Code segments with the action icons, Lightning lighting,
+         and the Layout options card at the bottom of every tab. -->
+    <controls:PageShell x:Name="PageShellRoot" Title="External Keyboard">
+        <controls:PageShell.PageContent>
+            <StackPanel Spacing="{StaticResource CardGap}">
+
+                <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                <TextBlock Text="Preview" FontSize="13"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+
+                <!-- Load JSON File card -->
+                <Border Style="{StaticResource SectionCard}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Grid.Column="0" Glyph="&#xE8A5;" FontSize="22"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="Load JSON File" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="Import VIA Compatible JSON Configuration firmware"
+                                       Style="{ThemeResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="RefreshButton" Click="Refresh_Click" Style="{ThemeResource GhostIconButton}"
+                                    ToolTipService.ToolTip="Re-scan for the keyboard">
+                                <FontIcon Glyph="&#xE72C;" Style="{StaticResource InlineIcon}" />
+                            </Button>
+                            <Button x:Name="ImportButton" Content="Import" Click="ImportDefinition_Click" MinWidth="86" />
+                            <Button x:Name="ClearDefinitionButton" Content="Clear" Click="ClearDefinition_Click" MinWidth="86" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                </StackPanel>
+
+                <!-- Empty state when nothing is connected -->
+                <Border x:Name="EmptyState"
+                        Style="{StaticResource SectionCard}"
+                        Padding="24" Visibility="Collapsed">
+                    <StackPanel Spacing="6" MaxWidth="520">
+                        <FontIcon Glyph="&#xE765;" FontSize="28"
+                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Connect your keyboard" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap" HorizontalTextAlignment="Center"
+                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="Plug the keyboard in over USB and press Refresh. Definition JSONs live in %LocalAppData%\ClevoKb\via." />
+                    </StackPanel>
+                </Border>
+
+                <!-- Connected content -->
+                <StackPanel x:Name="ConnectedContent" Spacing="{StaticResource SectionSpacing}" Visibility="Collapsed">
+
+                    <!-- Preview card: flat keycaps + Layers chips + hex/swatch (all inside).
+                         Darker than the page per VIA KB_Mapping.png (the mockup's preview
+                         panel sits a step below the page background). -->
+                    <Border CornerRadius="8"
+                            Background="{ThemeResource LayerFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            Padding="8">
+                        <StackPanel Spacing="4">
+                            <controls:KeyboardPreview x:Name="PreviewEssential75" LayoutName="esse75" FlatKeycaps="True" />
+                            <Grid Margin="8,2,8,6">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock Text="Layers" VerticalAlignment="Center" FontSize="13"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    <ItemsControl x:Name="LayerChips">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:LayerPill">
+                                                <ToggleButton Style="{ThemeResource LayerChipStyle}"
+                                                              Content="{x:Bind Label, Mode=OneWay}"
+                                                              IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                                              Click="LayerChip_Click" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock x:Name="GlowHexText" VerticalAlignment="Center" FontSize="13"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    <Border x:Name="GlowSwatch" Width="52" Height="22" CornerRadius="4"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Tabs: Keymap | Macros | Lightning (SelectorBar, WinUI-Gallery
+                         SelectorBarPage pattern) + a Frame with slide transitions -->
+                    <SelectorBar x:Name="TabSelector" SelectionChanged="TabSelector_SelectionChanged">
+                        <SelectorBarItem x:Name="SelectorBarItemKeymap" Text="Keymap" IsSelected="True" />
+                        <SelectorBarItem x:Name="SelectorBarItemMacros" Text="Macros" />
+                        <SelectorBarItem x:Name="SelectorBarItemLightning" Text="Lightning" />
+                    </SelectorBar>
+
+                    <!-- Tab content and the Layout options card are both cards:
+                         4px gap, not the 20px section gap. -->
+                    <StackPanel Spacing="{StaticResource CardGap}">
+                    <Frame x:Name="TabFrame" IsNavigationStackEnabled="False" MinHeight="200" />
+
+                    <!-- Layout options (present on every mockup tab) -->
+                    <Border Style="{StaticResource SectionCard}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Grid.Column="0" Glyph="&#xE72C;" FontSize="20"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Layout options" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Save and load layouts for this keyboard"
+                                           Style="{ThemeResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button x:Name="LayoutSaveButton" Content="Save" Click="ExportLayout_Click" MinWidth="86" />
+                                <Button x:Name="LayoutLoadButton" Content="Load" Click="ImportLayout_Click" MinWidth="86" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </controls:PageShell.PageContent>
+    </controls:PageShell>
+</Page>

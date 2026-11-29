@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.BatteryPage"
+    NavigationCacheMode="Enabled"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:controls="using:ClevoKbGui.Controls"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- All expanders use the real toolkit SettingsExpander (native reveal
+         animation + chevron) with explicit .Items children — DESIGN_SYSTEM.md §4.
+         Page chrome comes only from PageShell (§1); card/typography tokens §2/§3. -->
+    <controls:PageShell Title="Power">
+        <controls:PageShell.PageContent>
+            <StackPanel Spacing="{StaticResource CardGap}">
+
+                <!-- Windows 11 Settings style indicator: percent + multi-state battery -->
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                    <TextBlock x:Name="LivePercentText" FontSize="52" FontWeight="SemiBold" Text="-" TextTrimming="CharacterEllipsis" />
+                    <controls:BatteryIndicator x:Name="BatteryGlyph" BatteryState="OnBattery" Percent="0" />
+                    <TextBlock x:Name="LiveStateText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+
+                <!-- FlexiCharge mode. Segments live in the native Content slot
+                     (WinUI-Gallery SettingsPage.xaml "Sound" expander pattern) —
+                     the old Header-Grid hugged the header text mid-card with
+                     ~394px dead space to its right (measured). -->
+                <tk:SettingsExpander x:Name="ChargeExpander" IsExpanded="True"
+                                     Header="FlexiCharge Mode"
+                                     Description="Constantly charge the battery to 100%">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE862;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Content>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ToggleButton x:Name="ChargeMaximum" Style="{StaticResource SegmentToggleStyle}" Content="Maximum" Click="ChargeMode_Click" Tag="maximum" />
+                            <ToggleButton x:Name="ChargeRecommended" Style="{StaticResource SegmentToggleStyle}" Content="Optimal" Click="ChargeMode_Click" Tag="recommended" />
+                            <ToggleButton x:Name="ChargeCustom" Style="{StaticResource SegmentToggleStyle}" Content="Custom" Click="ChargeMode_Click" Tag="custom" />
+                        </StackPanel>
+                    </tk:SettingsExpander.Content>
+
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Start charging when capacity is under" x:Name="ChargeStartCard">
+                            <Button x:Name="ChargeStartButton" MinWidth="96" Content="70%">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="ChargeStartFlyout" Placement="Bottom" />
+                                </Button.Flyout>
+                            </Button>
+                        </tk:SettingsCard>
+
+                        <tk:SettingsCard Header="Stop charging when the capacity reaches" x:Name="ChargeStopCard">
+                            <Button x:Name="ChargeStopButton" MinWidth="96" Content="80%">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="ChargeStopFlyout" Placement="Bottom" />
+                                </Button.Flyout>
+                            </Button>
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <!-- Charge notifications -->
+                <tk:SettingsCard x:Name="ToastsCard" Header="Push Notifications"
+                                 Description="Notify when charging starts, stops, or the battery runs low">
+                    <tk:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xEA8F;" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="ChargeToastsToggle" OnContent="" OffContent="" Toggled="ChargeToasts_Toggled" />
+                </tk:SettingsCard>
+
+                <!-- Battery health. The summary card is ALWAYS visible: it starts with
+                     a placeholder caption that the automatic battery-report render
+                     replaces. Flipping Visibility after the expander has expanded
+                     leaves a stale empty strip (the toolkit expander does not
+                     re-measure its content region) — see DESIGN_SYSTEM.md §4. -->
+                <tk:SettingsExpander x:Name="HealthExpander" IsExpanded="True"
+                                     Header="Battery Health"
+                                     Description="Generates a battery report using Windows 11 built-in feature">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xEB51;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Content>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="HealthRefreshButton" Click="HealthRefresh_Click" Style="{StaticResource GhostIconButton}" ToolTipService.ToolTip="Re-read the last report">
+                                <FontIcon Glyph="&#xE72C;" Style="{StaticResource InlineIcon}" />
+                            </Button>
+                            <Button x:Name="ReportButton" Content="Generate" Click="Report_Click" Style="{ThemeResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </tk:SettingsExpander.Content>
+
+                    <tk:SettingsExpander.Items>
+                        <!-- Header carries the left side (like every other card);
+                             the estimate + action live in the right content slot. -->
+                        <tk:SettingsCard x:Name="HealthSummaryCard"
+                                         Header="Battery health estimate"
+                                         Description="From Windows' built-in battery report">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock x:Name="HealthLine1" Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           VerticalAlignment="Center" Text="&#x2026;" TextTrimming="CharacterEllipsis" />
+                                <Button x:Name="ViewReportButton" Content="View full report" Click="Report_Click"
+                                        VerticalAlignment="Center"
+                                        ToolTipService.ToolTip="Opens the HTML report in your browser" />
+                            </StackPanel>
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+            </StackPanel>
+        </controls:PageShell.PageContent>
+    </controls:PageShell>
+</Page>

@@ -1,0 +1,24 @@
+=== hotkey probe: Fn+1-r2 @ 00:38:21.135 ===
+baseline OutLog id=19545  PowerBios id=439
+  [before] runtime.ini: Brightness=255 | Level=182 | EcBrightness=-1 | Enabled=1
+listener armed: ManagementEventWatcher on CLEVO_EVENT (root/wmi)
+>>> PRESS THE HOTKEY NOW <<<
+  [after] runtime.ini: Brightness=255 | Level=246 | EcBrightness=-1 | Enabled=1
+  [OutLog +19561] 00:38:55.703 ShowOSD done:osd_fan_speed_auto
+  [OutLog +19560] 00:38:55.677 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19559] 00:38:55.675 ShowOSD:osd_fan_speed_auto
+  [OutLog +19558] 00:38:55.672 Arg001^112
+  [OutLog +19557] 00:38:53.158 ShowOSD done:osd_fan_speed_max
+  [OutLog +19556] 00:38:53.137 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19555] 00:38:53.134 ShowOSD:osd_fan_speed_max
+  [OutLog +19554] 00:38:53.132 Arg001^143
+  [OutLog +19553] 00:38:49.764 ShowOSD done:osd_fan_speed_auto
+  [OutLog +19552] 00:38:49.740 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19551] 00:38:49.738 ShowOSD:osd_fan_speed_auto
+  [OutLog +19550] 00:38:49.736 Arg001^112
+  [OutLog +19549] 00:38:46.699 ShowOSD done:osd_fan_speed_max
+  [OutLog +19548] 00:38:46.663 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19547] 00:38:46.660 ShowOSD:osd_fan_speed_max
+  [OutLog +19546] 00:38:46.657 Arg001^143
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

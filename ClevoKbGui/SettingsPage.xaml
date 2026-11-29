@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.SettingsPage"
+    NavigationCacheMode="Enabled"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:controls="using:ClevoKbGui.Controls"
+    mc:Ignorable="d">
+
+    <controls:PageShell Title="Settings">
+        <controls:PageShell.PageContent>
+            <StackPanel Spacing="{StaticResource CardGap}">
+                <tk:SettingsCard Header="Window backdrop"
+                                 Description="Material behind the app; Mica is the Windows 11 default">
+                    <tk:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE7F8;" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ComboBox x:Name="BackdropCombo" MinWidth="190" SelectionChanged="Backdrop_SelectionChanged">
+                        <ComboBoxItem Content="Mica" Tag="mica" />
+                        <ComboBoxItem Content="Mica Alt" Tag="micaalt" />
+                        <ComboBoxItem Content="Acrylic" Tag="acrylic" />
+                        <ComboBoxItem Content="None" Tag="none" />
+                    </ComboBox>
+                </tk:SettingsCard>
+
+                <tk:SettingsCard Header="Enable at boot"
+                                 Description="Starts PackagedCocoa itself at logon (hidden, tray only) via a scheduled task — restores every device and never shows a console">
+                    <tk:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE768;" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch x:Name="BootToggle" Toggled="Boot_Toggled" />
+                </tk:SettingsCard>
+
+                <!-- Tray flyout controls (batch item 8): per-device toggles for
+                     what appears in the tray flyout. Hidden elements are not
+                     rendered at all (not greyed out). -->
+                <tk:SettingsExpander Header="Tray flyout controls"
+                                     Description="Choose which controls appear in the tray flyout, per device"
+                                     IsExpanded="False">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE7EA;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Keyboard Sync button"
+                                         Description="The global sync row at the top of the Keyboard tab">
+                            <ToggleSwitch x:Name="TraySyncToggle" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Built-in: brightness slider">
+                            <ToggleSwitch x:Name="TrayInternalBrightness" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Built-in: effect speed slider">
+                            <ToggleSwitch x:Name="TrayInternalSpeed" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Built-in: Recent Effects">
+                            <ToggleSwitch x:Name="TrayInternalRecent" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Built-in: Favorite Effects">
+                            <ToggleSwitch x:Name="TrayInternalFavorite" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Essential75: brightness slider">
+                            <ToggleSwitch x:Name="TrayExternalBrightness" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Essential75: effect speed slider">
+                            <ToggleSwitch x:Name="TrayExternalSpeed" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Essential75: Recent Effects">
+                            <ToggleSwitch x:Name="TrayExternalRecent" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Essential75: Favorite Effects">
+                            <ToggleSwitch x:Name="TrayExternalFavorite" Toggled="Tray_Toggled" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <!-- Native hotkey OSD: pill-card overlay for the Fn-key actions.
+                     While Acer's stock stack runs, the pills mirror its OutLog
+                     notifications (ShowOSD names); under Stash the firmware fan
+                     toggle (Fn+1) is detected from the helper's duty feed. -->
+                <tk:SettingsExpander Header="On-screen display"
+                                     Description="Native pill overlay for Fn-key actions — replaces the stock OSD"
+                                     IsExpanded="False">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE765;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Content>
+                        <ToggleSwitch x:Name="OsdToggle" Toggled="Osd_Toggled" />
+                    </tk:SettingsExpander.Content>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Style"
+                                         Description="Full shows the complete label; compact keeps it short">
+                            <ComboBox x:Name="OsdStyleCombo" MinWidth="160" SelectionChanged="OsdStyle_SelectionChanged">
+                                <ComboBoxItem Content="Full" Tag="full" />
+                                <ComboBoxItem Content="Compact" Tag="compact" />
+                            </ComboBox>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Position"
+                                         Description="Screen anchor for the pill stack">
+                            <ComboBox x:Name="OsdPositionCombo" MinWidth="160" SelectionChanged="OsdPosition_SelectionChanged">
+                                <ComboBoxItem Content="Bottom center" Tag="bottom-center" />
+                                <ComboBoxItem Content="Bottom left" Tag="bottom-left" />
+                                <ComboBoxItem Content="Bottom right" Tag="bottom-right" />
+                                <ComboBoxItem Content="Top left" Tag="top-left" />
+                                <ComboBoxItem Content="Top center" Tag="top-center" />
+                                <ComboBoxItem Content="Top right" Tag="top-right" />
+                            </ComboBox>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Backdrop"
+                                         Description="Acrylic blur or solid dark behind the pills">
+                            <ComboBox x:Name="OsdBackdropCombo" MinWidth="160" SelectionChanged="OsdBackdrop_SelectionChanged">
+                                <ComboBoxItem Content="Acrylic" Tag="acrylic" />
+                                <ComboBoxItem Content="Dark" Tag="dark" />
+                            </ComboBox>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Preview"
+                                         Description="Show a sample pill now">
+                            <Button Content="Show sample" Click="OsdPreview_Click" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <!-- "When the app closes" combo was removed (batch 4 item 11):
+                     measured behaviour — closing the window EXITS the process,
+                     which took the tray with it. Closing now always hides to
+                     the tray (helper + tray keep running, reopen from the
+                     tray), so the setting had no remaining meaning. The helper
+                     is stopped only by the explicit tray "Exit"/Terminate
+                     actions. -->
+
+                <!-- Helper actions (batch 4 item 10): the old bottom status
+                     bar's Start/Restart/Terminate functionality lives here as
+                     a grouped section, ending with a single running-state+pid
+                     row (no effect name, no sync status, no colour). -->
+                <tk:SettingsExpander Header="Helper actions"
+                                     Description="Start, restart or stop the elevated background helper"
+                                     IsExpanded="False">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE72C;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Start helper"
+                                         Description="Launches the helper if it is not already running">
+                            <Button x:Name="StartHelperButton" Content="Start" Click="StartHelper_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Restart helper"
+                                         Description="Stops and relaunches the helper process if an effect seems stuck">
+                            <Button x:Name="RestartButton" Content="Restart" Click="RestartHelper_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Stop helper"
+                                         Description="Effects freeze at their last colour until the helper runs again">
+                            <Button x:Name="StopButton" Content="Stop" Click="StopHelper_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Status">
+                            <TextBlock x:Name="HelperStatusText"
+                                       Style="{ThemeResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="Checking…" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <!-- Experimental (user-requested): controls for the machine's
+                     STOCK OEM software — enumerated + stop-tested live
+                     2026-11-28 (evidence: oem-stoptest-*.txt). The platform
+                     reports itself as an Acer Aspire A715-59G; the hotkey/OSD
+                     layer is CLEVOCO.FnhotkeysandOSD + CCDCHUService. Live
+                     test result: stopping CCDCHUService keeps ALL Fn actions
+                     working (Fn+backlight/fan/power/F1-F12, the original CCC
+                     dGPU dialog) — only the on-screen OSD popups disappear.
+                     Collapsed by default; every action has its own confirm. -->
+                <tk:SettingsExpander Header="Experimental — stock OEM software"
+                                     Description="ADVANCED: stop, disable or uninstall the factory-installed Acer Aspire / Clevo Control Center stack. Stash is reversible; Uninstall is not."
+                                     IsExpanded="False">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE7BA;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Current state">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button x:Name="OemRefreshButton" Content="Refresh" Click="OemRefresh_Click" />
+                                <TextBlock x:Name="OemStatusText"
+                                           Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           VerticalAlignment="Center"
+                                           Text="Checking…" />
+                            </StackPanel>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard ContentAlignment="Left">
+                            <TextBlock x:Name="OemDetailText"
+                                       Style="{ThemeResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       Text="" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Stash — reversible"
+                                         Description="Stop + disable all stock services, the two telemetry tasks and the FnKey daemon. Fn keys keep working; on-screen OSD popups disappear. Undo via Restore.">
+                            <Button x:Name="OemStashButton" Content="Stash&#x2026;" Click="OemStash_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Stop only — temporary"
+                                         Description="Stop the running stock services and FnKey without changing startup configuration. They come back at the next reboot.">
+                            <Button x:Name="OemStopButton" Content="Stop&#x2026;" Click="OemStop_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Restore"
+                                         Description="Re-enable and restart everything Stash turned off, with the exact original start modes.">
+                            <Button x:Name="OemRestoreButton" Content="Restore&#x2026;" Click="OemRestore_Click" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Header="Uninstall — destructive"
+                                         Description="Remove all four stock packages, including the Fn hotkey/OSD stack. Not easily reversible. Try Stash first.">
+                            <Button x:Name="OemUninstallButton" Content="Uninstall&#x2026;" Click="OemUninstall_Click" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <tk:SettingsCard Header="Export preset"
+                                 Description="Pick exactly which sections to save to a .json file">
+                    <tk:SettingsCard.HeaderIcon>
+                        <!-- Share (E72D) per the official Segoe Fluent Icons list:
+                             the old E8C5 is "HideBcc" and renders as a stray
+                             caret, not an export affordance. -->
+                        <FontIcon Glyph="&#xE72D;" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <Button Content="Export&#x2026;" Click="ExportPreset_Click" />
+                </tk:SettingsCard>
+
+                <tk:SettingsCard Header="Load preset"
+                                 Description="Choose a preset file and apply only the sections you tick">
+                    <tk:SettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE8B5;" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <Button Content="Load&#x2026;" Click="LoadPreset_Click" />
+                </tk:SettingsCard>
+
+                <!-- About section (WinUI-Gallery SettingsPage.xaml hosts the
+                     version inside an About expander; DevWinUI likewise keeps
+                     "About us" behind Settings, no standalone top-level page).
+                     Replaces the deleted AboutPage + its sidebar entry. -->
+                <tk:SettingsExpander Header="About"
+                                     Description="PackagedCocoa - Clevo keyboard control"
+                                     IsExpanded="False">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <FontIcon Glyph="&#xE946;" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Header="Version">
+                            <TextBlock x:Name="VersionText"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{ThemeResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       IsTextSelectionEnabled="True" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+            </StackPanel>
+        </controls:PageShell.PageContent>
+    </controls:PageShell>
+</Page>

@@ -1,0 +1,8 @@
+00:22:47.018 shell adaptive: width=0 mode=Compact titleHamburger=False paneOpen=False
+00:22:47.159 shell adaptive: width=0 mode=Expanded titleHamburger=False paneOpen=False
+00:22:47.178 shell adaptive: width=1424 mode=Expanded titleHamburger=False paneOpen=True
+00:22:50.856 shell adaptive: width=1584 mode=Expanded titleHamburger=False paneOpen=True
+00:23:01.179 shell adaptive: width=0 mode=Compact titleHamburger=False paneOpen=False
+00:23:01.343 shell adaptive: width=0 mode=Expanded titleHamburger=False paneOpen=False
+00:23:01.364 shell adaptive: width=1424 mode=Expanded titleHamburger=False paneOpen=True
+00:23:04.251 shell adaptive: width=1299 mode=Expanded titleHamburger=False paneOpen=True

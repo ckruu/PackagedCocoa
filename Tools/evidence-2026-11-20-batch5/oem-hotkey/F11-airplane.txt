@@ -1,0 +1,16 @@
+=== hotkey probe: F11-airplane @ 00:55:25.716 ===
+baseline OutLog id=19827  PowerBios id=448
+  [before] runtime.ini: Brightness=255 | Level=231 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19828] 00:55:53.713 Fnkey:WMI_Write cmd=19 SetData=1,  result=19
+  [OutLog +19829] 00:55:53.715 SetAirplaneMode
+  [OutLog +19830] 00:55:53.717 Fnkey:WMI_Write cmd=121 SubCMD=26 SetData=1,  result=121
+  [OutLog +19831] 00:55:53.763 Arg001^134
+  screenshot saved: F11-airplane-osd-0.png
+  screenshot saved: F11-airplane-osd-1.png
+  screenshot saved: F11-airplane-osd-2.png
+  screenshot saved: F11-airplane-osd-3.png
+  [after] runtime.ini: Brightness=255 | Level=226 | EcBrightness=-1 | Enabled=1
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

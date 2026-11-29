@@ -1,0 +1,12 @@
+=== hotkey probe: Fn+1-noFnKey @ 00:40:45.347 ===
+baseline OutLog id=19561  PowerBios id=439
+  [before] runtime.ini: Brightness=255 | Level=241 | EcBrightness=-1 | Enabled=1
+  [before] Fan1Info Data=6244863 (rpm=18943 duty=95)  Fan2Info Data=4801023
+listener armed: ManagementEventWatcher on CLEVO_EVENT (root/wmi)
+>>> PRESS THE HOTKEY NOW <<<
+  [after] runtime.ini: Brightness=255 | Level=86 | EcBrightness=-1 | Enabled=1
+  [after] Fan1Info Data=6244863 (rpm=18943 duty=95)  Fan2Info Data=4801023
+  [OutLog +19563] 00:41:18.923 Arg001^112
+  [OutLog +19562] 00:41:13.475 Arg001^143
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

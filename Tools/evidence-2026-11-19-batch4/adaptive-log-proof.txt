@@ -1,0 +1,6 @@
+23:47:03.083 HomePage adaptive: width=1424 -> wide inst=86CD8B07
+23:47:03.619 HomePage adaptive: width=1424 -> wide inst=86CD8B07
+23:47:18.066 HomePage adaptive: width=1424 -> wide inst=89994627
+23:47:18.774 HomePage adaptive: width=1424 -> wide inst=89994627
+23:47:32.962 HomePage adaptive: width=1424 -> wide inst=897CB7F0
+23:47:33.717 HomePage adaptive: width=1424 -> wide inst=897CB7F0

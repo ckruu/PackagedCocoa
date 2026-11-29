@@ -1,0 +1,40 @@
+# ---- build artifacts (all sizes regenerate from source) ----
+bin/
+obj/
+.vs/
+[Bb]uild[Ll]og/
+*.user
+*.suo
+
+# C/C++ intermediate + link outputs (helper daemon builds in-repo)
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.iobj
+*.ipdb
+*.idb
+tlog/
+*.tlog
+*.lastbuildstate
+
+# compiled binaries at the repo root / anywhere (regenerable)
+*.exe
+*.dll
+# ...but keep the assets the GUI needs packaged as source
+!ClevoKbGui/Assets/**/*.dll
+
+# ---- third-party tool binaries (downloaded, not project source) ----
+Tools/IRPMon/
+Tools/Procmon/
+
+# ---- bulk raw captures (tens of MB each; decoded results live in the
+#      reports + memory; re-capturable with Tools/hotkey-probe.ps1 and
+#      irpmon-round.ps1) ----
+Tools/evidence-*/**/irpmon-pin-*.txt
+Tools/evidence-*/**/*.pml
+Tools/evidence-*/**/*.csv
+
+# ---- runtime state that must never leak into a repo ----
+*.ini.statebak

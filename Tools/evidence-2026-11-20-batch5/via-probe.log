@@ -1,0 +1,19 @@
+[01:32:20.669] probe start 2026-11-20 01:32:20
+[01:32:28.683] device: Essential75 Keyboard (VID 36B0, PID 3058)
+[01:32:28.686] 0x01 GET_PROTOCOL_VERSION -> minor 12, major 0 (0x000C)
+[01:32:28.689] 0x11 GET_LAYER_COUNT -> 4
+[01:32:29.054] 0x04 matrix walk: 8 rows x 22 cols answered on layer 0 (176 positions)
+[01:32:29.075] layer 0 samples: (0,0,0)=0x7C16, (0,0,1)=0x003A KC_F1, (0,0,2)=0x003B KC_F2, (0,0,3)=0x003C KC_F3, (0,0,4)=0x003D KC_F4, (0,0,5)=0x003E KC_F5, (0,0,6)=0x003F KC_F6, (0,0,7)=0x0040 KC_F7, (0,0,8)=0x0041 KC_F8, (0,0,9)=0x0042 KC_F9
+[01:32:29.095] layer 1 samples: (1,0,0)=0x7C16, (1,0,1)=0x00BE, (1,0,2)=0x00BD, (1,0,3)=0x00C1, (1,0,4)=0x00C2, (1,0,5)=0x003E KC_F5, (1,0,6)=0x003F KC_F6, (1,0,7)=0x00AC, (1,0,8)=0x00AE, (1,0,9)=0x00AB
+[01:32:29.115] layer 2 samples: (2,0,0)=0x7C16, (2,0,1)=0x00B3, (2,0,2)=0x0808 QK_MODS, (2,0,3)=0x00B2, (2,0,4)=0x00B1, (2,0,5)=0x00AF, (2,0,6)=0x00AD, (2,0,7)=0x00AC, (2,0,8)=0x00AE, (2,0,9)=0x00AB
+[01:32:29.135] layer 3 samples: (3,0,0)=0x7C16, (3,0,1)=0x003A KC_F1, (3,0,2)=0x003B KC_F2, (3,0,3)=0x003C KC_F3, (3,0,4)=0x003D KC_F4, (3,0,5)=0x003E KC_F5, (3,0,6)=0x003F KC_F6, (3,0,7)=0x0040 KC_F7, (3,0,8)=0x0041 KC_F8, (3,0,9)=0x0042 KC_F9
+[01:32:29.135] 0x05 SET round-trip at (0,0,0): current 0x7C16
+[01:32:29.139] 0x05 -> echo 05 00 00 00 7c 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+[01:32:29.141] 0x04 verify after SET -> 0x7C16 (ok) MATCHES original — no functional change
+[01:32:29.144] 0x0C MACRO_GET_COUNT -> 16
+[01:32:29.146] 0x0D MACRO_GET_BUFFER_SIZE -> 322 bytes
+[01:32:29.171] 0x0E MACRO_GET_BUFFER -> 322/322 bytes read, 0 failed chunks; last byte (validity flag) = 0 (0 = buffer VALID)
+[01:32:29.171] macro buffer head: 01 02 e3 01 02 e1 73 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 (0x00 = macro terminator; ASCII after 0x01 header bytes = macro text)
+[01:32:29.174] 0x14 GET_ENCODER (layer 0, id 0, cw=0) -> 0x00AA 
+[01:32:29.176] 0x14 GET_ENCODER (layer 0, id 0, cw=1) -> 0x00A9 
+[01:32:29.176] probe end

@@ -1,0 +1,18 @@
+=== hotkey probe: F1-trackpad @ 00:53:38.001 ===
+baseline OutLog id=19813  PowerBios id=447
+  [before] runtime.ini: Brightness=255 | Level=152 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19817] 00:53:51.694 GTP^0^1
+  [OutLog +19818] 00:53:51.704 UpdateTouchPadStatus, status= 0
+  [OutLog +19819] 00:53:51.706 ShowOSD:osd_touchpad_off
+  [OutLog +19820] 00:53:51.708 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19821] 00:53:51.731 ShowOSD done:osd_touchpad_off
+  screenshot saved: F1-trackpad-osd-0.png
+  screenshot saved: F1-trackpad-osd-1.png
+  screenshot saved: F1-trackpad-osd-2.png
+  screenshot saved: F1-trackpad-osd-3.png
+  [after] runtime.ini: Brightness=255 | Level=189 | EcBrightness=-1 | Enabled=1
+  [PowerBiosServerLog +448] 00:53:51.628 w_arg253^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

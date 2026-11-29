@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="ClevoKbGui.TrayLaptopTabPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- Laptop tab of the tray flyout (batch item 1): placeholder for the
+         future fan / power / battery controls (the CLEVO Control Center
+         replacement work). The layer treatment matches the Keyboard tab. -->
+    <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+            CornerRadius="8"
+            Margin="0,12,0,12"
+            Padding="12">
+        <StackPanel MinHeight="96" VerticalAlignment="Center" Spacing="6">
+            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                      Glyph="&#xE950;" FontSize="24"
+                      HorizontalAlignment="Center"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="Laptop controls"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="Fan, power and battery modes will live here."
+                       FontSize="12"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Border>
+</Page>

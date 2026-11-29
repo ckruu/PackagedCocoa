@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<local:ExternalTabBase
+    x:Class="ClevoKbGui.ExternalKeymapPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- Keymap tab of the VIA keyboard page (VIA KB_Mapping.png): category
+         pills + the keycode tile grid. State lives on the host ExternalPage. -->
+    <StackPanel x:Name="KeymapPanel" Spacing="{StaticResource SectionLabelGap}">
+        <ItemsControl x:Name="CategoryChips" x:FieldModifier="internal">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:CategoryPill">
+                    <ToggleButton Style="{ThemeResource PillToggleStyle}"
+                                  Click="CategoryChip_Click"
+                                  Content="{x:Bind Label, Mode=OneWay}"
+                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl x:Name="KeycodeChips" x:FieldModifier="internal">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <tk:WrapPanel HorizontalSpacing="{StaticResource ChipGap}" VerticalSpacing="{StaticResource ChipGap}" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:KeycodePill">
+                    <ToggleButton Style="{ThemeResource KeyCodeTileStyle}"
+                                  Click="KeycodeChip_Click"
+                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}">
+                        <Grid RowSpacing="1" HorizontalAlignment="Center">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{x:Bind TopLabel, Mode=OneWay}"
+                                       FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                                       Visibility="{x:Bind TopVisibility, Mode=OneWay}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Text="{x:Bind Label, Mode=OneWay}"
+                                       FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
+                                       MaxLines="2" LineHeight="13"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </ToggleButton>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</local:ExternalTabBase>

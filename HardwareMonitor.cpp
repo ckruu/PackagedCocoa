@@ -1,0 +1,1089 @@
+#include "stdafx.h"
+#include "HardwareMonitor.h"
+#include "WbemService.h"
+#include <appmodel.h>
+
+namespace
+{
+	// Same state directory the keyboard side uses (%LOCALAPPDATA%\ClevoKb).
+	std::wstring HardwareStateDirectory()
+	{
+		wchar_t localAppData[MAX_PATH] = {};
+		const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+		if (len == 0 || len >= MAX_PATH)
+		{
+			return L".";
+		}
+
+		return std::wstring(localAppData) + L"\\ClevoKb";
+	}
+
+	std::wstring HardwareTrim(const std::wstring& value)
+	{
+		const auto first = value.find_first_not_of(L" \t\r\n");
+		if (first == std::wstring::npos)
+		{
+			return {};
+		}
+
+		const auto last = value.find_last_not_of(L" \t\r\n");
+		return value.substr(first, last - first + 1);
+	}
+
+	std::wstring HardwareReadIni(const wchar_t* file, const wchar_t* section, const wchar_t* key, const wchar_t* fallback)
+	{
+		wchar_t buffer[2048] = {};
+		const DWORD len = GetPrivateProfileStringW(section, key, fallback, buffer, 2048, file);
+		return std::wstring(buffer, len);
+	}
+
+	bool HardwareIsUserAdmin()
+	{
+		BOOL member = FALSE;
+		SID_IDENTIFIER_AUTHORITY authority = SECURITY_NT_AUTHORITY;
+		PSID adminGroup = nullptr;
+		if (!AllocateAndInitializeSid(&authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+			DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0, &adminGroup))
+		{
+			return false;
+		}
+
+		CheckTokenMembership(nullptr, adminGroup, &member);
+		FreeSid(adminGroup);
+		return member != FALSE;
+	}
+
+	// TUXEDO's clamp rule (confirmed necessary on this EC too): never write a
+	// value inside the fan-off -> minimum-on dead zone.
+	uint32_t HardwareClampDutyRaw(uint32_t percent)
+	{
+		const uint32_t raw = percent * 255u / 100u;
+		if (raw <= 31)
+		{
+			return 0;
+		}
+
+		if (raw < 63)
+		{
+			return 63;
+		}
+
+		return raw;
+	}
+}
+
+namespace Hardware
+{
+	Monitor& Monitor::Instance()
+	{
+		static Monitor s_monitor;
+		return s_monitor;
+	}
+
+	void Monitor::Start()
+	{
+		if (m_started)
+		{
+			return;
+		}
+
+		m_started = true;
+		m_elevated = HardwareIsUserAdmin();
+		m_cmdPath = HardwareStateDirectory() + L"\\hardware-cmd.ini";
+		m_telemetryPath = HardwareStateDirectory() + L"\\hardware.ini";
+
+		// AppSettings exports (profile persistence byte, page 1 offset 1 - the
+		// exact location Clevo Control Center's ReadPowerModeInsydeBuffer uses).
+		m_hDchu = LoadLibraryW(L"InsydeDCHU.dll");
+		if (IS_HANDLE_VALID(m_hDchu))
+		{
+			m_writeAppSettings = reinterpret_cast<DWORD(__stdcall*)(DWORD, DWORD, DWORD, const UINT8*)>(
+				GetProcAddress(m_hDchu, "WriteAppSettings"));
+			m_readAppSettings = reinterpret_cast<DWORD(__stdcall*)(DWORD, DWORD, DWORD, UINT8*)>(
+				GetProcAddress(m_hDchu, "ReadAppSettings"));
+		}
+
+		m_ready = EnsureWmi();
+
+		// Re-engage the Windows-key hook from the persisted toggle: the hook only
+		// lives while this process runs, so a helper restart must re-apply it.
+		const std::wstring statePath = HardwareStateDirectory() + L"\\state.ini";
+		SetWinLock(GetPrivateProfileIntW(L"Gui", L"WinLock", 0, statePath.c_str()) != 0);
+
+		WIN32_FILE_ATTRIBUTE_DATA attributes{};
+		if (GetFileAttributesExW(m_cmdPath.c_str(), GetFileExInfoStandard, &attributes))
+		{
+			m_lastCmdStamp = attributes.ftLastWriteTime;
+			m_cmdStampValid = true;
+			m_lastCmdGeneration = GetPrivateProfileIntW(L"Command", L"Generation", 0, m_cmdPath.c_str());
+			m_lastAckGeneration = m_lastCmdGeneration;
+		}
+
+		if (m_ready)
+		{
+			Poll();
+		}
+		WriteTelemetry(m_ready ? L"started" : L"wmi unavailable");
+
+		printf("[ClevoKb] hardware: %ls (elevated=%d, dchu-appsettings=%d)\n",
+			m_ready ? L"ready" : L"WMI unavailable", m_elevated ? 1 : 0, m_readAppSettings ? 1 : 0);
+	}
+
+	bool Monitor::EnsureWmi()
+	{
+		try
+		{
+			m_service = WMI::Get();
+			m_class = m_service->GetWbemClassObject(L"CLEVO_GET");
+			m_instance = m_service->GetWbemClassObject(L"CLEVO_GET.InstanceName='ACPI\\PNP0C14\\0_0'");
+			return m_instance.IsValid() && m_class.IsValid();
+		}
+		catch (...)
+		{
+			m_service = nullptr;
+			return false;
+		}
+	}
+
+	uint32_t Monitor::ExecGet(const wchar_t* method, bool& ok)
+	{
+		ok = false;
+		if (!m_ready)
+		{
+			return 0;
+		}
+
+		VARIANT value{};
+		VariantInit(&value);
+		VARIANT status{};
+		VariantInit(&status);
+		uint32_t result = 0;
+
+		const auto out = m_service->ExecuteMethod(L"CLEVO_GET.InstanceName='ACPI\\PNP0C14\\0_0'", method, nullptr);
+		if (out.IsValid() &&
+			SUCCEEDED(out->Get(L"Data", 0, &value, nullptr, nullptr)) &&
+			(value.vt == VT_I4 || value.vt == VT_UI4))
+		{
+			result = static_cast<uint32_t>(value.lVal);
+			if (SUCCEEDED(out->Get(L"ReturnValue", 0, &status, nullptr, nullptr)) && status.vt == VT_BOOL)
+			{
+				ok = status.boolVal != VARIANT_FALSE;
+			}
+			else
+			{
+				ok = true;
+			}
+		}
+
+		VariantClear(&value);
+		VariantClear(&status);
+		return result;
+	}
+
+	uint32_t Monitor::ExecSetU32(const wchar_t* method, uint32_t data, bool& ok)
+	{
+		ok = false;
+		if (!m_ready)
+		{
+			return 0;
+		}
+
+		IWbemClassObject* inDef = nullptr;
+		IWbemClassObject* inInst = nullptr;
+		uint32_t echo = 0;
+
+		if (FAILED(m_class->GetMethod(method, 0, &inDef, nullptr)) || !inDef)
+		{
+			return 0;
+		}
+
+		if (FAILED(inDef->SpawnInstance(0, &inInst)) || !inInst)
+		{
+			inDef->Release();
+			return 0;
+		}
+
+		VARIANT value{};
+		VariantInit(&value);
+		value.vt = VT_I4;
+		value.lVal = static_cast<LONG>(data);
+		inInst->Put(L"Data", 0, &value, 0);
+		VariantClear(&value);
+
+		const auto out = m_service->ExecuteMethod(L"CLEVO_GET.InstanceName='ACPI\\PNP0C14\\0_0'", method, inInst);
+		inInst->Release();
+		inDef->Release();
+
+		if (out.IsValid())
+		{
+			VARIANT echoValue{};
+			VariantInit(&echoValue);
+			if (SUCCEEDED(out->Get(L"Data1", 0, &echoValue, nullptr, nullptr)) &&
+				(echoValue.vt == VT_I4 || echoValue.vt == VT_UI4))
+			{
+				echo = static_cast<uint32_t>(echoValue.lVal);
+			}
+			VariantClear(&echoValue);
+			ok = true;
+		}
+
+		return echo;
+	}
+
+	uint32_t Monitor::ExecSetU64(const wchar_t* method, unsigned long long data, bool& ok)
+	{
+		ok = false;
+		if (!m_ready)
+		{
+			return 0;
+		}
+
+		IWbemClassObject* inDef = nullptr;
+		IWbemClassObject* inInst = nullptr;
+		uint32_t echo = 0;
+
+		if (FAILED(m_class->GetMethod(method, 0, &inDef, nullptr)) || !inDef)
+		{
+			return 0;
+		}
+
+		if (FAILED(inDef->SpawnInstance(0, &inInst)) || !inInst)
+		{
+			inDef->Release();
+			return 0;
+		}
+
+		VARIANT value{};
+		VariantInit(&value);
+		// TalkECTime's payloads fit in 32 bits; CIM coerces the 64-bit probe
+		// value, but a direct VT_I8 Put can type-mismatch the MOF param. Try
+		// 32-bit first, fall back to 64-bit for wider callers.
+		value.vt = VT_I4;
+		value.lVal = static_cast<LONG>(data & 0xFFFFFFFFu);
+		HRESULT put = inInst->Put(L"Data", 0, &value, 0);
+		if (FAILED(put))
+		{
+			VariantClear(&value);
+			VariantInit(&value);
+			value.vt = VT_I8;
+			value.llVal = static_cast<LONGLONG>(data);
+			put = inInst->Put(L"Data", 0, &value, 0);
+		}
+		VariantClear(&value);
+		if (FAILED(put))
+		{
+			inInst->Release();
+			inDef->Release();
+			return 0;
+		}
+
+		const auto out = m_service->ExecuteMethod(L"CLEVO_GET.InstanceName='ACPI\\PNP0C14\\0_0'", method, inInst);
+		inInst->Release();
+		inDef->Release();
+
+		if (out.IsValid())
+		{
+			ok = true;
+		}
+
+		return echo;
+	}
+
+	void Monitor::FindNvidiaKey()
+	{
+		if (m_nvidiaKeyLookupDone)
+		{
+			return;
+		}
+
+		m_nvidiaKeyLookupDone = true;
+
+		HKEY classKey = nullptr;
+		if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+			L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}",
+			0, KEY_READ, &classKey) != ERROR_SUCCESS)
+		{
+			return;
+		}
+
+		wchar_t name[64] = {};
+		for (DWORD index = 0;; ++index)
+		{
+			DWORD nameLen = (DWORD)(sizeof(name) / sizeof(wchar_t));
+			const DWORD result = RegEnumKeyExW(classKey, index, name, &nameLen,
+				nullptr, nullptr, nullptr, nullptr);
+			if (result == ERROR_NO_MORE_ITEMS)
+			{
+				break;
+			}
+
+			if (result != ERROR_SUCCESS)
+			{
+				// Some display-class subkeys deny enumeration; skip and continue.
+				if (result == ERROR_ACCESS_DENIED)
+				{
+					continue;
+				}
+
+				break;
+			}
+
+			wchar_t provider[128] = {};
+			DWORD size = sizeof(provider);
+			if (RegGetValueW(HKEY_LOCAL_MACHINE,
+				(L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\" + std::wstring(name)).c_str(),
+				L"ProviderName", RRF_RT_REG_SZ, nullptr, provider, &size) == ERROR_SUCCESS
+				&& wcsstr(provider, L"NVIDIA") != nullptr)
+			{
+				m_nvidiaSubkey = name;
+				break;
+			}
+		}
+
+		RegCloseKey(classKey);
+	}
+
+	bool Monitor::ReadGc6Flag(int& value)
+	{
+		FindNvidiaKey();
+		if (m_nvidiaSubkey.empty())
+		{
+			return false;
+		}
+
+		const std::wstring path = L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\"
+			+ m_nvidiaSubkey;
+		DWORD data = 0;
+		DWORD size = sizeof(data);
+		if (RegGetValueW(HKEY_LOCAL_MACHINE, path.c_str(), L"EnableCoprocPowerControl",
+			RRF_RT_REG_DWORD, nullptr, &data, &size) != ERROR_SUCCESS)
+		{
+			return false;
+		}
+
+		value = (data & 0x40) ? 1 : 0;
+		return true;
+	}
+
+	bool Monitor::WriteGc6Flag(bool enabled)
+	{
+		FindNvidiaKey();
+		if (m_nvidiaSubkey.empty() || !m_elevated)
+		{
+			return false;
+		}
+
+		const std::wstring path = L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\"
+			+ m_nvidiaSubkey;
+		HKEY key = nullptr;
+		if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_READ | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+		{
+			return false;
+		}
+
+		DWORD data = 0;
+		DWORD size = sizeof(data);
+		if (RegQueryValueExW(key, L"EnableCoprocPowerControl", nullptr, nullptr,
+			reinterpret_cast<LPBYTE>(&data), &size) != ERROR_SUCCESS)
+		{
+			data = 0;
+		}
+
+		data = enabled ? (data | 0x40u) : (data & ~0x40u);
+		const bool ok = RegSetValueExW(key, L"EnableCoprocPowerControl", 0, REG_DWORD,
+			reinterpret_cast<const BYTE*>(&data), sizeof(data)) == ERROR_SUCCESS;
+		RegCloseKey(key);
+		return ok;
+	}
+
+	// The OEM's own dGPU power tool: CLEVOCO.FnhotkeysandOSD's cc30wk.exe with
+	// work item 0x0013 (0 = detach the dGPU, 1 = bring it back). This is exactly
+	// what Clevo Control Center dispatches around its Power Saving confirmation
+	// (verified live: the dGPU disappears from PnP/Task Manager and returns).
+	// The WindowsApps original cannot be executed outside the package context,
+	// so stage a copy (with its DLL dependencies) once and spawn that.
+	bool Monitor::EnsureGpuTool()
+	{
+		if (m_gpuToolStaged)
+		{
+			return true;
+		}
+
+		m_gpuToolDir = HardwareStateDirectory() + L"\\gpu";
+		const std::wstring exePath = m_gpuToolDir + L"\\cc30wk.exe";
+		if (GetFileAttributesW(exePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+		{
+			m_gpuToolStaged = true;
+			return true;
+		}
+
+		// Package family name = name + publisher hash (version-independent).
+		const wchar_t* family = L"CLEVOCO.FnhotkeysandOSD_6h6z29zh29qx0";
+		UINT32 count = 0, bufferLen = 0;
+		// The sizing call returns ERROR_INSUFFICIENT_BUFFER on purpose.
+		LONG rc = GetPackagesByPackageFamily(family, &count, nullptr, &bufferLen, nullptr);
+		HwLog((std::wstring(L"staging: family lookup rc=") + std::to_wstring(rc)
+			+ L" count=" + std::to_wstring(count) + L" bufLen=" + std::to_wstring(bufferLen)).c_str());
+		if ((rc != ERROR_SUCCESS && rc != ERROR_INSUFFICIENT_BUFFER) || count == 0 || bufferLen == 0)
+		{
+			return false;
+		}
+
+		std::vector<wchar_t> nameBuf(bufferLen);
+		std::vector<PWSTR> namePtrs(count);
+		rc = GetPackagesByPackageFamily(family, &count, namePtrs.data(), &bufferLen, nameBuf.data());
+		HwLog((std::wstring(L"staging: enumerate rc=") + std::to_wstring(rc)
+			+ L" count=" + std::to_wstring(count)).c_str());
+		if (rc != ERROR_SUCCESS || count == 0)
+		{
+			return false;
+		}
+
+		// Multiple registered versions possible - the last entry is the newest.
+		PCWSTR fullName = namePtrs[count - 1];
+		UINT32 pathLen = 0;
+		// Sizing call again returns ERROR_INSUFFICIENT_BUFFER on purpose.
+		rc = GetPackagePathByFullName(fullName, &pathLen, nullptr);
+		HwLog((std::wstring(L"staging: path sizing rc=") + std::to_wstring(rc)
+			+ L" pathLen=" + std::to_wstring(pathLen)).c_str());
+		if ((rc != ERROR_SUCCESS && rc != ERROR_INSUFFICIENT_BUFFER) || pathLen == 0)
+		{
+			return false;
+		}
+
+		std::vector<wchar_t> pathBuf(pathLen);
+		rc = GetPackagePathByFullName(fullName, &pathLen, pathBuf.data());
+		if (rc != ERROR_SUCCESS)
+		{
+			HwLog((std::wstring(L"staging: path fetch rc=") + std::to_wstring(rc)).c_str());
+			return false;
+		}
+
+		const std::wstring srcDir = std::wstring(pathBuf.data()) + L"\\FnKey";
+		if (GetFileAttributesW((srcDir + L"\\cc30wk.exe").c_str()) == INVALID_FILE_ATTRIBUTES)
+		{
+			printf("[ClevoKb] hardware: cc30wk.exe missing in %ls\n", srcDir.c_str());
+			return false;
+		}
+
+		CreateDirectoryW(m_gpuToolDir.c_str(), nullptr);
+		static const wchar_t* files[] = {
+			L"cc30wk.exe", L"NVGPU_DLL.dll", L"InsydeDCHU.dll", L"GetProductdll.dll",
+			L"HKFltrLib.dll", L"DataAddress.dll", L"msvcp140.dll", L"vcruntime140.dll", L"vcruntime140_1.dll",
+		};
+		bool allCopied = true;
+		for (const wchar_t* file : files)
+		{
+			if (!CopyFileW((srcDir + L"\\" + file).c_str(), (m_gpuToolDir + L"\\" + file).c_str(), FALSE))
+			{
+				allCopied = false;
+			}
+		}
+
+		// The vcruntime DLLs may be absent from the FnKey root (system-installed
+		// runtime covers them) - what matters is cc30wk.exe plus its direct deps.
+		m_gpuToolStaged = GetFileAttributesW(exePath.c_str()) != INVALID_FILE_ATTRIBUTES;
+		HwLog((std::wstring(L"staging: copied=") + (m_gpuToolStaged ? L"1 from " : L"0 FAILED from ") + srcDir).c_str());
+		printf("[ClevoKb] hardware: gpu tool staged=%d from %ls\n", m_gpuToolStaged ? 1 : 0, srcDir.c_str());
+		return m_gpuToolStaged;
+	}
+
+	bool Monitor::ExecuteDgpu(bool enabled)
+	{
+		if (!EnsureGpuTool())
+		{
+			HwLog(L"dgpu: tool staging failed");
+			return false;
+		}
+
+		if (!m_elevated)
+		{
+			HwLog(L"dgpu: helper not elevated");
+			return false;
+		}
+
+		// Work item 0x0013: 0 = detach the dGPU, 1 = bring it back.
+		const std::wstring cmdline = L"\"" + m_gpuToolDir + L"\\cc30wk.exe\" 0x0013 "
+			+ (enabled ? L"1" : L"0");
+
+		STARTUPINFOW si{};
+		si.cb = sizeof(si);
+		si.dwFlags = STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
+		PROCESS_INFORMATION pi{};
+		std::vector<wchar_t> mutableCmd(cmdline.begin(), cmdline.end());
+		mutableCmd.push_back(L'\0');
+		if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE,
+			CREATE_NO_WINDOW, nullptr, m_gpuToolDir.c_str(), &si, &pi))
+		{
+			printf("[ClevoKb] hardware: gpu tool spawn failed (%lu)\n", GetLastError());
+			return false;
+		}
+
+		WaitForSingleObject(pi.hProcess, 30000);
+		DWORD exitCode = 0;
+		GetExitCodeProcess(pi.hProcess, &exitCode);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+		HwLog((std::wstring(L"dgpu: cc30wk exit=") + std::to_wstring(exitCode)
+			+ (enabled ? L" (restore)" : L" (detach)")).c_str());
+		printf("[ClevoKb] hardware: dGPU %ls (exit %lu)\n", enabled ? L"enable" : L"disable", exitCode);
+		return exitCode == 0;
+	}
+
+	// CCC's SetFanOffset (FanSpeedSetting.cs:945): percent 0-100 -> duty offset
+	// 0-255 through SystemControlFunction sub 14, persisted at AppSettings page 4
+	// offset 7. Verified live on this machine: the EC ramps the automatic duty
+	// toward auto+offset (~8 duty steps per second) and back down on revert.
+	void Monitor::ApplyFanOffset(int percent, std::wstring& detail)
+	{
+		const uint32_t raw = static_cast<uint32_t>(percent) * 255u / 100u;
+		bool ok = false;
+		ExecSetU32(L"SystemControlFunction", 0x0E000000u | raw, ok);
+
+		bool persisted = false;
+		if (ok && m_writeAppSettings)
+		{
+			const UINT8 stored = static_cast<UINT8>(percent);
+			persisted = m_writeAppSettings(4, 7, 1, &stored) != 0;
+		}
+
+		detail = ok
+			? std::wstring(L"fan offset ") + std::to_wstring(percent) + L"%" + (persisted ? L"" : L" (persist FAILED)")
+			: L"fan offset FAILED";
+		printf("[ClevoKb] hardware: fan offset %d%% raw=%lu ok=%d persisted=%d\n",
+			percent, static_cast<unsigned long>(raw), ok ? 1 : 0, persisted ? 1 : 0);
+	}
+
+	// Windows-key suppression. The OEM suite ships the identical mechanism as a
+	// software LL hook (Windowshook.dll inside CLEVOCO.FnhotkeysandOSD), not an
+	// EC feature. Blocking the two Win virtual keys kills the Start menu and
+	// every Win-combo at once; the hook lives on this pumping thread.
+	void Monitor::SetWinLock(bool enabled)
+	{
+		if (enabled == m_winLockOn)
+		{
+			return;
+		}
+
+		if (enabled && m_winHook == nullptr)
+		{
+			m_winHook = SetWindowsHookExW(WH_KEYBOARD_LL, WinLockProc, GetModuleHandleW(nullptr), 0);
+			m_winLockOn = m_winHook != nullptr;
+			HwLog(m_winLockOn ? L"winlock: hook installed" : L"winlock: hook FAILED");
+			printf("[ClevoKb] hardware: win lock hook=%d\n", m_winLockOn ? 1 : 0);
+		}
+		else if (!enabled && m_winHook != nullptr)
+		{
+			UnhookWindowsHookEx(m_winHook);
+			m_winHook = nullptr;
+			m_winLockOn = false;
+			HwLog(L"winlock: hook removed");
+		}
+
+		m_snapshot.winLock = m_winLockOn ? 1 : 0;
+	}
+
+	LRESULT CALLBACK Monitor::WinLockProc(int code, WPARAM wParam, LPARAM lParam)
+	{
+		if (code >= 0)
+		{
+			const auto* info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+			if (info && (info->vkCode == VK_LWIN || info->vkCode == VK_RWIN)
+				&& (wParam == WM_KEYDOWN || wParam == WM_KEYUP
+					|| wParam == WM_SYSKEYDOWN || wParam == WM_SYSKEYUP))
+			{
+				return -1;
+			}
+		}
+
+		return CallNextHookEx(nullptr, code, wParam, lParam);
+	}
+
+	void Monitor::Poll()
+	{
+		Snapshot snapshot{};
+		snapshot.elevated = m_elevated;
+		snapshot.tick = GetTickCount64();
+
+		bool ok = false;
+		const uint32_t fan1 = ExecGet(L"Fan1Info", ok);
+		if (!ok)
+		{
+			// Batch 4 item 13: a single failed EC/WMI read used to zero the whole
+			// snapshot, which the GUI surfaced as "Hardware control unavailable"
+			// for one second before the next good poll. Transient failures are
+			// smoothed: keep reporting the last good snapshot while it is younger
+			// than 10 s, log every failure, and only flip to invalid (wmi-denied)
+			// once the failure is sustained.
+			m_pollFailStreak++;
+			const bool retain = m_snapshot.valid &&
+				(GetTickCount64() - m_snapshot.tick) < 10000ull;
+			HwLog((std::wstring(L"poll fail: Fan1Info streak=") + std::to_wstring(m_pollFailStreak) +
+				(retain ? L" (retaining last good snapshot)" : L" (snapshot invalid now)")).c_str());
+			if (retain)
+			{
+				return;
+			}
+			m_snapshot = snapshot;
+			return;
+		}
+
+		snapshot.valid = true;
+		m_pollFailStreak = 0;
+		snapshot.fan1Duty = fan1 & 0xFFu;
+		snapshot.fan1Temp = static_cast<int8_t>((fan1 >> 16) & 0xFFu);
+
+		const uint32_t fan2 = ExecGet(L"Fan2Info", ok);
+		snapshot.fan2Duty = fan2 & 0xFFu;
+		snapshot.fan2Temp = static_cast<int8_t>((fan2 >> 16) & 0xFFu);
+
+		const uint32_t rpm = ExecGet(L"GetFan12RPM", ok);
+		snapshot.rpm1 = rpm & 0xFFFFu;
+		snapshot.rpm2 = (rpm >> 16) & 0xFFFFu;
+
+		const uint32_t charge = ExecGet(L"GetChargingStatus", ok);
+		snapshot.chargeStatus = static_cast<int>(charge & 0x1u);
+		snapshot.chargeStart = static_cast<int>((charge >> 8) & 0xFFu);
+		snapshot.chargeEnd = static_cast<int>((charge >> 16) & 0xFFu);
+
+		if (m_readAppSettings)
+		{
+			UINT8 profile = 0xFF;
+			if (m_readAppSettings(1, 1, 1, &profile) != 0 && profile <= 4)
+			{
+				snapshot.profile = static_cast<int>(profile);
+			}
+
+			// Fan offset percent (CCC stores 0-100 here; 0xFF = never set).
+			UINT8 offset = 0xFF;
+			if (m_readAppSettings(4, 7, 1, &offset) != 0 && offset <= 100)
+			{
+				snapshot.fanOffset = static_cast<int>(offset);
+			}
+		}
+
+		ReadGc6Flag(snapshot.gc6Flag);
+		snapshot.winLock = m_winLockOn ? 1 : 0;
+
+		m_snapshot = snapshot;
+	}
+
+	void Monitor::RunCurve()
+	{
+		if (!m_curveEnabled || m_curve.empty() || !m_snapshot.valid)
+		{
+			return;
+		}
+
+		if (m_snapshot.fan1Temp < 0 && m_snapshot.fan2Temp < 0)
+		{
+			return;
+		}
+
+		auto evaluate = [this](int temp) -> uint32_t
+		{
+			if (temp < 0)
+			{
+				return 0;
+			}
+
+			if (temp <= m_curve.front().first)
+			{
+				return HardwareClampDutyRaw(static_cast<uint32_t>(m_curve.front().second));
+			}
+
+			for (size_t i = 0; i + 1 < m_curve.size(); ++i)
+			{
+				const auto& a = m_curve[i];
+				const auto& b = m_curve[i + 1];
+				if (temp <= b.first)
+				{
+					const float t = static_cast<float>(temp - a.first) / static_cast<float>(b.first - a.first);
+					const float duty = static_cast<float>(a.second)
+						+ (static_cast<float>(b.second) - static_cast<float>(a.second)) * t;
+					return HardwareClampDutyRaw(static_cast<uint32_t>(duty + 0.5f));
+				}
+			}
+
+			return HardwareClampDutyRaw(static_cast<uint32_t>(m_curve.back().second));
+		};
+
+		const uint32_t cpu = evaluate(m_snapshot.fan1Temp);
+		const uint32_t gpu = evaluate(m_snapshot.fan2Temp);
+		const uint32_t packed = cpu | (gpu << 8) | (gpu << 16);
+
+		// Gated writes: the EC only needs the new level when it actually moved.
+		if (cpu != (m_lastWrittenDuty & 0xFFu) || gpu != ((m_lastWrittenDuty >> 8) & 0xFFu))
+		{
+			bool ok = false;
+			ExecSetU32(L"SetFanDuty", packed, ok);
+			if (ok)
+			{
+				m_lastWrittenDuty = packed;
+			}
+		}
+	}
+
+	void Monitor::MaintainMaxFan()
+	{
+		// Max mode: the EC can re-assert auto on thermal events; re-assert the
+		// 100% duty when the echo drops. Gated to every ~3 s.
+		if (!m_maxWritten || !m_snapshot.valid)
+		{
+			return;
+		}
+
+		const unsigned long now = GetTickCount();
+		if (now - m_lastMaxCheckTick < 3000)
+		{
+			return;
+		}
+
+		m_lastMaxCheckTick = now;
+		if (m_snapshot.fan1Duty < 0xF0u || m_snapshot.fan2Duty < 0xF0u)
+		{
+			bool ok = false;
+			ExecSetU32(L"SetFanDuty", 0xFFFFFFu, ok);
+		}
+	}
+
+	void Monitor::HandleCommands()
+	{
+		WIN32_FILE_ATTRIBUTE_DATA attributes{};
+		if (!GetFileAttributesExW(m_cmdPath.c_str(), GetFileExInfoStandard, &attributes))
+		{
+			return;
+		}
+
+		if (m_cmdStampValid && CompareFileTime(&attributes.ftLastWriteTime, &m_lastCmdStamp) == 0)
+		{
+			return;
+		}
+
+		m_lastCmdStamp = attributes.ftLastWriteTime;
+		m_cmdStampValid = true;
+
+		const unsigned long generation = GetPrivateProfileIntW(L"Command", L"Generation", 0, m_cmdPath.c_str());
+		if (generation == 0 || generation == m_lastAckGeneration)
+		{
+			return;
+		}
+
+		std::wstring detail = L"ok";
+		const std::wstring action = HardwareTrim(HardwareReadIni(m_cmdPath.c_str(), L"Command", L"Action", L""));
+
+		if (action == L"configure")
+		{
+			const std::wstring modeText = HardwareTrim(HardwareReadIni(m_cmdPath.c_str(), L"Command", L"FanMode", L"auto"));
+			const int mode = modeText == L"max" ? 1 : modeText == L"custom" ? 2 : 0;
+			m_curveEnabled = GetPrivateProfileIntW(L"Command", L"CurveEnabled", 0, m_cmdPath.c_str()) != 0;
+
+			m_curve.clear();
+			const std::wstring csv = HardwareTrim(HardwareReadIni(m_cmdPath.c_str(), L"Command", L"Curve", L""));
+			size_t start = 0;
+			while (start <= csv.size())
+			{
+				const size_t comma = csv.find_first_of(L";,", start);
+				const std::wstring token = HardwareTrim(csv.substr(start,
+					comma == std::wstring::npos ? std::wstring::npos : comma - start));
+				const size_t colon = token.find(L':');
+				if (colon != std::wstring::npos)
+				{
+					const int temp = _wtoi(token.substr(0, colon).c_str());
+					const int duty = _wtoi(token.substr(colon + 1).c_str());
+					if (temp > 0 && duty >= 0 && duty <= 100)
+					{
+						m_curve.push_back({ temp, duty });
+					}
+				}
+
+				if (comma == std::wstring::npos)
+				{
+					break;
+				}
+
+				start = comma + 1;
+			}
+
+			std::sort(m_curve.begin(), m_curve.end(),
+				[](const auto& a, const auto& b) { return a.first < b.first; });
+
+			if (mode != m_fanMode)
+			{
+				m_fanMode = mode;
+				m_maxWritten = false;
+				m_lastWrittenDuty = 0;
+
+				if (m_fanMode == 0)
+				{
+					bool ok = false;
+					ExecSetU32(L"SetFanAutoDuty", 0x3u, ok);
+					detail = ok ? L"fan auto restored" : L"fan auto FAILED";
+				}
+				else if (m_fanMode == 1)
+				{
+					bool ok = false;
+					ExecSetU32(L"SetFanDuty", 0xFFFFFFu, ok);
+					m_maxWritten = ok;
+					detail = ok ? L"fan max" : L"fan max FAILED";
+				}
+				else
+				{
+					detail = L"fan custom curve active";
+				}
+			}
+
+			printf("[ClevoKb] hardware: fan mode=%d curve=%d points=%zu\n",
+				m_fanMode, m_curveEnabled ? 1 : 0, m_curve.size());
+
+			const int increment = GetPrivateProfileIntW(L"Command", L"Increment", -1, m_cmdPath.c_str());
+			if (increment >= 0 && increment <= 100)
+			{
+				std::wstring offsetDetail;
+				ApplyFanOffset(increment, offsetDetail);
+				if (!offsetDetail.empty())
+				{
+					if (!detail.empty())
+					{
+						detail += L"; ";
+					}
+
+					detail += offsetDetail;
+				}
+			}
+		}
+		else if (action == L"setprofile")
+		{
+			const int mode = GetPrivateProfileIntW(L"Command", L"Profile", -1, m_cmdPath.c_str());
+			const int dgpu = GetPrivateProfileIntW(L"Command", L"Dgpu", -1, m_cmdPath.c_str());
+			if (mode >= 0 && mode <= 4)
+			{
+				bool ok = false;
+				ExecSetU32(L"SystemControlFunction", 0x19000000u | static_cast<uint32_t>(mode), ok);
+				if (ok && m_writeAppSettings)
+				{
+					const UINT8 persist = static_cast<UINT8>(mode);
+					m_writeAppSettings(1, 1, 1, &persist);
+				}
+
+				bool dgpuOk = true;
+				if (dgpu == 0 || dgpu == 1)
+				{
+					dgpuOk = ExecuteDgpu(dgpu == 1);
+				}
+
+				detail = ok ? (dgpu == 0 || dgpu == 1
+					? (dgpuOk ? L"profile + dGPU applied" : L"profile applied, dGPU FAILED")
+					: L"profile applied")
+					: L"profile FAILED";
+				printf("[ClevoKb] hardware: profile %d applied=%d dgpu=%d dgpuOk=%d\n",
+					mode, ok ? 1 : 0, dgpu, dgpuOk ? 1 : 0);
+			}
+			else
+			{
+				detail = L"profile out of range";
+			}
+		}
+		else if (action == L"setcharge")
+		{
+			const int enableFlag = GetPrivateProfileIntW(L"Command", L"Enabled", 1, m_cmdPath.c_str());
+			int start = GetPrivateProfileIntW(L"Command", L"Start", 70, m_cmdPath.c_str());
+			int end = GetPrivateProfileIntW(L"Command", L"End", 80, m_cmdPath.c_str());
+
+			// Firmware-allowed values (Flexicharger snapping, per TUXEDO's table
+			// and confirmed by readback here).
+			static const int allowedStart[] = { 40, 50, 60, 70, 80, 95 };
+			static const int allowedEnd[] = { 60, 70, 80, 90, 100 };
+			int bestS = allowedStart[0];
+			int bestE = allowedEnd[0];
+			for (const int candidate : allowedStart)
+			{
+				if (abs(candidate - start) <= abs(bestS - start))
+				{
+					bestS = candidate;
+				}
+			}
+
+			for (const int candidate : allowedEnd)
+			{
+				if (abs(candidate - end) <= abs(bestE - end))
+				{
+					bestE = candidate;
+				}
+			}
+
+			bool ok = false;
+			// Thresholds first (sub-command 0x06), then the on/off flag
+			// (sub-command 0x05) - "Maximum" mode disables the limiter.
+			const unsigned long long thresholds = (0x06ull << 24)
+				| static_cast<unsigned long long>(bestS)
+				| (static_cast<unsigned long long>(bestE) << 8);
+			ExecSetU64(L"TalkECTime", thresholds, ok);
+			bool okEnable = ok;
+			if (ok)
+			{
+				ExecSetU64(L"TalkECTime", (0x05ull << 24) | static_cast<unsigned long long>(enableFlag ? 1 : 0), okEnable);
+			}
+
+			if (ok && okEnable)
+			{
+				Sleep(300);
+				// Readback layout (probe-verified): b0 = status bit, b1 = start %,
+				// b2 = stop %. Compare per byte - the old packed-word check could
+				// never match and always reported FAILED.
+				const uint32_t readback = ExecGet(L"GetChargingStatus", ok);
+				const uint32_t status = readback & 0x1u;
+				const uint32_t start = (readback >> 8) & 0xFFu;
+				const uint32_t end = (readback >> 16) & 0xFFu;
+				const bool verified = status == static_cast<uint32_t>(enableFlag ? 1 : 0)
+					&& start == static_cast<uint32_t>(bestS)
+					&& end == static_cast<uint32_t>(bestE);
+				detail = verified ? L"charge limit applied" : L"charge limit write rejected";
+			}
+			else
+			{
+				detail = L"charge limit FAILED";
+			}
+
+			printf("[ClevoKb] hardware: charge enable=%d %d/%d -> %ls\n", enableFlag, bestS, bestE, detail.c_str());
+		}
+		else if (action == L"setgc6")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 1, m_cmdPath.c_str());
+			const bool ok = WriteGc6Flag(enabled != 0);
+			detail = ok ? (enabled ? L"gc6 on" : L"gc6 off") : L"gc6 FAILED";
+			printf("[ClevoKb] hardware: gc6 %d applied=%d\n", enabled, ok ? 1 : 0);
+		}
+		else if (action == L"setdgpu")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 1, m_cmdPath.c_str());
+			const bool ok = ExecuteDgpu(enabled != 0);
+			detail = ok ? (enabled ? L"dGPU restored" : L"dGPU powered off") : L"dGPU FAILED";
+			printf("[ClevoKb] hardware: setdgpu %d applied=%d\n", enabled, ok ? 1 : 0);
+		}
+		else if (action == L"setwinlock")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
+			SetWinLock(enabled != 0);
+			detail = enabled ? L"win lock on" : L"win lock off";
+			printf("[ClevoKb] hardware: winlock %d\n", enabled);
+		}
+		else
+		{
+			detail = L"unknown action";
+		}
+
+		m_lastAckGeneration = generation;
+		m_lastAckDetail = detail;
+		HwLog((std::wstring(L"ack gen=") + std::to_wstring(generation) + L" " + detail).c_str());
+		Poll();
+		WriteTelemetry(detail.c_str());
+	}
+
+	void Monitor::HwLog(const wchar_t* text)
+	{
+		const std::wstring logPath = HardwareStateDirectory() + L"\\hardware.log";
+		HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ,
+			nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (IS_HANDLE_VALID(file))
+		{
+			char line[512] = {};
+			SYSTEMTIME st{};
+			GetLocalTime(&st);
+			sprintf_s(line, "[%02u-%02u %02u:%02u:%02u] %ls\r\n",
+				st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, text);
+			DWORD written = 0;
+			WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
+			CloseHandle(file);
+		}
+	}
+
+	void Monitor::Tick()
+	{
+		if (!m_started)
+		{
+			return;
+		}
+
+		HandleCommands();
+
+		const unsigned long now = GetTickCount();
+		if (now - m_lastPollTick >= 1000)
+		{
+			m_lastPollTick = now;
+			if (m_ready)
+			{
+				Poll();
+				RunCurve();
+				MaintainMaxFan();
+				WriteTelemetry(nullptr);
+			}
+		}
+	}
+
+	void Monitor::WriteTelemetry(const wchar_t* ackDetail)
+	{
+		if (ackDetail != nullptr)
+		{
+			m_lastAckDetail = ackDetail;
+		}
+
+		char body[900] = {};
+		sprintf_s(body,
+			"[Hardware]\r\nDevice=%ls\r\nElevated=%d\r\nValid=%d\r\nTick=%llu\r\n"
+			"Fan1Duty=%u\r\nFan1Temp=%d\r\nFan2Duty=%u\r\nFan2Temp=%d\r\n"
+			"Rpm1=%u\r\nRpm2=%u\r\nProfile=%d\r\n"
+			"ChargeStatus=%d\r\nChargeStart=%d\r\nChargeEnd=%d\r\nGc6=%d\r\n"
+			"FanOffset=%d\r\nWinLock=%d\r\n"
+			"FanMode=%d\r\nCurveEnabled=%d\r\n"
+			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
+			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
+			m_elevated ? 1 : 0, m_snapshot.valid ? 1 : 0,
+			static_cast<unsigned long long>(m_snapshot.tick),
+			m_snapshot.fan1Duty, m_snapshot.fan1Temp,
+			m_snapshot.fan2Duty, m_snapshot.fan2Temp,
+			m_snapshot.rpm1, m_snapshot.rpm2, m_snapshot.profile,
+			m_snapshot.chargeStatus, m_snapshot.chargeStart, m_snapshot.chargeEnd,
+			m_snapshot.gc6Flag, m_snapshot.fanOffset, m_snapshot.winLock,
+			m_fanMode, m_curveEnabled ? 1 : 0,
+			m_lastAckGeneration, m_lastAckDetail.c_str());
+
+		if (ackDetail != nullptr)
+		{
+			char ack[160] = {};
+			sprintf_s(ack, "[Ack]\r\nGeneration=%lu\r\nDetail=%ls\r\n", m_lastAckGeneration, ackDetail);
+			strcat_s(body, ack);
+		}
+
+		HANDLE file = CreateFileW(m_telemetryPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
+			nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+		if (IS_HANDLE_VALID(file))
+		{
+			DWORD written = 0;
+			WriteFile(file, body, static_cast<DWORD>(strlen(body)), &written, nullptr);
+			CloseHandle(file);
+		}
+	}
+
+	void Monitor::Shutdown()
+	{
+		// Returning to auto on exit keeps the EC in its default behaviour.
+		if (m_ready && m_fanMode != 0)
+		{
+			bool ok = false;
+			ExecSetU32(L"SetFanAutoDuty", 0x3u, ok);
+		}
+
+		if (m_winHook != nullptr)
+		{
+			UnhookWindowsHookEx(m_winHook);
+			m_winHook = nullptr;
+			m_winLockOn = false;
+		}
+
+		m_instance = ScopedComPtr<IWbemClassObject>();
+		m_service = nullptr;
+		m_ready = false;
+	}
+}

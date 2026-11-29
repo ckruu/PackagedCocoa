@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="ClevoKbGui.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:ClevoKbGui"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid PointerPressed="RootGrid_PointerPressed">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Title bar (WinUI-Gallery TitleBarWindow.xaml pattern): the TitleBar
+             control carries the back button; the back button is ALWAYS visible
+             and greyed via IsBackButtonEnabled when there is no history
+             (Windows 11 Settings style).
+             Hamburger placement (batch 4 item 3, corrected after user review):
+             the title-bar hamburger appears ONLY while the sidebar is HIDDEN —
+             i.e. NavigationView's adaptive LeftMinimal mode at narrow widths.
+             A visible sidebar (compact rail or expanded pane at wide widths)
+             uses the pane's OWN internal toggle and never shows a title-bar
+             hamburger. NavigationView PaneDisplayMode="Auto" owns the adaptive
+             switching per the WinUI guide: >=1008 LeftOpen (pane expanded),
+             641-1007 LeftCompact (rail + own toggle), <=640 LeftMinimal
+             (hidden + title-bar hamburger); DisplayModeChanged drives the
+             TitleBar flag (see ApplyShellAdaptivity). A manual pane collapse
+             is remembered across resizes (_paneUserOverride) and cleared only
+             on a Minimal crossing — see ApplyShellAdaptivity/OnPaneOpenChanged. -->
+        <TitleBar x:Name="AppTitleBar"
+                  Grid.Row="0"
+                  Title="PackagedCocoa"
+                  IsBackButtonVisible="True"
+                  IsBackButtonEnabled="{x:Bind CanGoBack, Mode=OneWay}"
+                  IsPaneToggleButtonVisible="False"
+                  PaneToggleRequested="TitleBar_PaneToggleRequested"
+                  BackRequested="TitleBar_BackRequested" />
+
+        <!-- PaneDisplayMode="Auto" = the WinUI-guide adaptive behaviour:
+             >=1008 the pane defaults to expanded (LeftOpen), 641-1007 a
+             compact rail with the pane's own toggle, <=640 hidden (LeftMinimal
+             — the TitleBar hamburger takes over). The width default applies
+             only until the user flips the pane; a manual collapse/expand then
+             wins across resizes until a Minimal crossing (MainWindow
+             ApplyShellAdaptivity). IsPaneToggleButtonVisible=True keeps the
+             sidebar's own internal toggle in every visible-sidebar state. -->
+        <NavigationView x:Name="Nav"
+                        Grid.Row="1"
+                        IsBackButtonVisible="Collapsed"
+                        IsBackEnabled="False"
+                        IsPaneToggleButtonVisible="True"
+                        IsSettingsVisible="False"
+                        PaneDisplayMode="Auto"
+                        OpenPaneLength="196"
+                        SelectionChanged="Nav_SelectionChanged">
+            <!-- One continuous Mica/Acrylic surface: the default content-area layer
+                 fill is what painted the sidebar/title region a different tone. -->
+            <NavigationView.Resources>
+                <ResourceDictionary>
+                    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                </ResourceDictionary>
+            </NavigationView.Resources>
+            <!-- Alt+Left is handled by Content.KeyDown in code-behind; a XAML
+                 KeyboardAccelerator here made WinUI show a floating "Alt+Left"
+                 tooltip over the whole NavView surface (batch 4 item 8). -->
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Home" Tag="home">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE80F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Built-in Keyboard" Tag="effects">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE790;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Power" Tag="battery">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE945;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <!-- Separator + group title render only while the pane is open -->
+                <NavigationViewItemSeparator />
+                <NavigationViewItemHeader Content="External devices" />
+                <NavigationViewItem x:Name="ExternalNavItem" Content="External Keyboard" Tag="external">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE765;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="SettingsNavItem" Content="Settings" Tag="settings">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" RenderTransformOrigin="0.5,0.5">
+                            <FontIcon.RenderTransform>
+                                <RotateTransform x:Name="GearRotate" Angle="0" />
+                            </FontIcon.RenderTransform>
+                        </FontIcon>
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Grid>
+                <!-- The old full-width helper status Border (batch 4 item 10) is
+                     gone; helper actions + a running/pid row now live in the
+                     Settings page "Helper actions" expander. -->
+                <Frame x:Name="PageHost" Grid.Row="0" />
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>

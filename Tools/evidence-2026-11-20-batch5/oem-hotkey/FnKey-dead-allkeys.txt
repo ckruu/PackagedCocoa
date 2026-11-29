@@ -1,0 +1,13 @@
+=== hotkey probe: FnKey-dead-allkeys @ 00:57:07.398 ===
+baseline OutLog id=19835  PowerBios id=448
+  [before] runtime.ini: Brightness=255 | Level=242 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19836] 00:57:35.565 Arg001^89
+  screenshot saved: FnKey-dead-allkeys-osd-0.png
+  screenshot saved: FnKey-dead-allkeys-osd-1.png
+  screenshot saved: FnKey-dead-allkeys-osd-2.png
+  screenshot saved: FnKey-dead-allkeys-osd-3.png
+  [after] runtime.ini: Brightness=255 | Level=172 | EcBrightness=-1 | Enabled=1
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

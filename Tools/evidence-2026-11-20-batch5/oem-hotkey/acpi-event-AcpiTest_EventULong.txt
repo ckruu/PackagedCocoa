@@ -1,0 +1,9 @@
+=== ACPI event probe: AcpiTest_EventULong @ 01:33:24 (window 90s) ===
+listener armed
+>>> PRESS THE HOTKEY A FEW TIMES NOW <<<
+  ANCHOR 01:33:40.408 Arg001^112
+  ANCHOR 01:33:44.735 Arg001^143
+  ANCHOR 01:33:48.902 Arg001^112
+  ANCHOR 01:33:54.828 Arg001^240
+  ANCHOR 01:33:55.910 Arg001^241
+=== probe end: 0 events ===

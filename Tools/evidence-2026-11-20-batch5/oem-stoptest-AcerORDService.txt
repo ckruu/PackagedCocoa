@@ -1,0 +1,10 @@
+=== stop-test AcerORDService @ 2026-11-28 22:16:40 ===
+[before] service=Running startMode=Auto pid=5472 FnKey=15256 helper=10800 lastEventId OutLog=17663 PowerBios=415
+stopping (elevated)...
+[stopped+3s] service=Stopped startMode=Auto pid=0 FnKey=15256 helper=10800 lastEventId OutLog=17663 PowerBios=415
+[stopped+13s] service=Stopped startMode=Auto pid=0 FnKey=15256 helper=10800 lastEventId OutLog=17663 PowerBios=415
+  PowerBios recent: 17:00:27.719 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\cc30wk.exe 0x0013 1
+  PowerBios recent: 14:49:16.723 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\cc30wk.exe 0x0014
+  PowerBios recent: 14:49:13.211 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\cc30wk.exe 0x0013 0
+restarting (elevated)...
+[restarted+3s] service=Running startMode=Auto pid=20560 FnKey=15256 helper=10800 lastEventId OutLog=17663 PowerBios=415

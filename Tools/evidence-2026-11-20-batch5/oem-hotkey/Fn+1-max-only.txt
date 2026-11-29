@@ -1,0 +1,18 @@
+=== hotkey probe: Fn+1-max-only @ 00:45:12.790 ===
+baseline OutLog id=19694  PowerBios id=444
+  [before] runtime.ini: Brightness=255 | Level=248 | EcBrightness=-1 | Enabled=1
+  [before] Fan1Info Data=6245119 (rpm=19199 duty=95)  Fan2Info Data=4801023
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19695] 00:45:32.650 Arg001^143
+  [OutLog +19696] 00:45:32.653 ShowOSD:osd_fan_speed_max
+  [OutLog +19697] 00:45:32.656 ScreenWidth=1920, ScreenHeight=1080
+  screenshot saved: Fn+1-max-only-osd-0.png
+  screenshot saved: Fn+1-max-only-osd-1.png
+  screenshot saved: Fn+1-max-only-osd-2.png
+  screenshot saved: Fn+1-max-only-osd-3.png
+  [OutLog +19698] 00:45:32.677 ShowOSD done:osd_fan_speed_max
+  [after] runtime.ini: Brightness=255 | Level=232 | EcBrightness=-1 | Enabled=1
+  [after] Fan1Info Data=5851903 (rpm=19199 duty=89)  Fan2Info Data=4735743
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

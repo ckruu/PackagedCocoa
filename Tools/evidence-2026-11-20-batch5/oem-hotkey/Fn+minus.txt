@@ -1,0 +1,17 @@
+=== hotkey probe: Fn+minus @ 00:51:35.211 ===
+baseline OutLog id=19787  PowerBios id=447
+  [before] runtime.ini: Brightness=255 | Level=219 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19796] 00:51:52.476 clevofnkey^201
+  [OutLog +19797] 00:51:52.587 clevofnkey^201
+  [OutLog +19798] 00:51:52.588 ShowOSD:osd_backlight_low
+  [OutLog +19799] 00:51:52.591 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19800] 00:51:52.609 ShowOSD done:osd_backlight_low
+  screenshot saved: Fn+minus-osd-0.png
+  screenshot saved: Fn+minus-osd-1.png
+  screenshot saved: Fn+minus-osd-2.png
+  screenshot saved: Fn+minus-osd-3.png
+  [after] runtime.ini: Brightness=255 | Level=209 | EcBrightness=-1 | Enabled=1
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

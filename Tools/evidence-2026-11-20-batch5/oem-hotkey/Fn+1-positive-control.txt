@@ -1,0 +1,62 @@
+=== hotkey probe: Fn+1-positive-control @ 00:42:41.940 ===
+baseline OutLog id=19567  PowerBios id=439
+  [before] runtime.ini: Brightness=255 | Level=247 | EcBrightness=-1 | Enabled=1
+  [before] Fan1Info Data=6245119 (rpm=19199 duty=95)  Fan2Info Data=4801279
+listener armed: ManagementEventWatcher on CLEVO_EVENT (root/wmi)
+>>> PRESS THE HOTKEY NOW <<<
+  [after] runtime.ini: Brightness=255 | Level=196 | EcBrightness=-1 | Enabled=1
+  [after] Fan1Info Data=6245119 (rpm=19199 duty=95)  Fan2Info Data=4801279
+  [OutLog +19694] 00:42:57.342 ShowOSD done:osd_fan_speed_auto
+  [OutLog +19693] 00:42:57.324 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19692] 00:42:57.322 ShowOSD:osd_fan_speed_auto
+  [OutLog +19691] 00:42:57.319 Arg001^112
+  [OutLog +19690] 00:42:53.963 ShowOSD done:osd_fan_speed_max
+  [OutLog +19689] 00:42:53.936 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19688] 00:42:53.925 ShowOSD:osd_fan_speed_max
+  [OutLog +19687] 00:42:53.899 Arg001^143
+  [OutLog +19686] 00:42:53.037 Change notifyIcon1.Icon=(Icon)
+  [OutLog +19685] 00:42:53.022 waiting for event...
+  [OutLog +19684] 00:42:52.955 OS is Windows 11, Listen Display Settings Change.
+  [OutLog +19683] 00:42:52.952 Log_Battery_PowerStatus
+, BatteryLifePercent = 80%
+, PowerLineStatus = Online
+, OLD_PowerLineStatus = Online
+, DCMode_PowerMode = 0
+  [OutLog +19682] 00:42:52.949 fnKeyStatus = OnReady
+  [OutLog +19681] 00:42:52.945 Current GPU Mode=3
+  [OutLog +19680] 00:42:52.943 Fnkey:WMI_Package_RW cmd=4 SubCMD=21 result=4
+Set Data List:
+	[0]=15
+Get Data List:
+	[0]=03	[1]=00
+  [OutLog +19679] 00:42:52.934 RemoveAPP latest version: 6.0.101.1, installed version: 6.0.101.1
+  [OutLog +19678] 00:42:52.925 AddFn latest version: 7.0.56.0, installed version: 7.0.56.0
+  [OutLog +19677] 00:42:52.919 LaunchFnKey latest version: 7.0.92.0, installed version: 7.0.92.0
+  [OutLog +19676] 00:42:52.871 DisplayState = MonitorOn
+  [OutLog +19675] 00:42:52.861 Arg001Event by DCHUService Send
+  [OutLog +19674] 00:42:47.302 WKUNBLOCK:app_startup
+  [OutLog +19673] 00:42:47.291 WKUNBLOCK:match Type1_Product or Type2_Product count: 0
+  [OutLog +19672] 00:42:47.288 WKUNBLOCK:Local info:
+Type1_Product=Aspire A715-59G
+Type2_Product=RTH
+BIOSVersion=1.08
+BIOSReleaseDate=01/15/2025
+  [OutLog +19671] 00:42:47.276 WKUNBLOCK:match SSID & SVID count: 2
+  [OutLog +19670] 00:42:47.271 WKUNBLOCK:Local SSID=0X1900 SVID=0X1025
+  [OutLog +19669] 00:42:47.131 clevofnkey^202
+  [OutLog +19668] 00:42:47.129 SetPanelRefreshRate
+, mode = entertainment
+, preMode=entertainment
+, SupportMonitorLowRefreshRate =True
+, IsLowRefreshRateChecked = True
+, Status
+  [OutLog +19667] 00:42:47.075 WKUNBLOCK:Check CSV exp=?? 'C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\WKUNBLOCK\wu_unblock.csv' ????????
+  [OutLog +19666] 00:42:47.031 OnStart, CustomerID != MCJ, ContextMenuStrip = ComboKeysMenu
+  [OutLog +19665] 00:42:47.017 OnStart, CustomerID != MCJ, UpdateLanguage
+  [PowerBiosServerLog +444] 00:42:52.863 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\cc30wk.exe 0x0014
+  [PowerBiosServerLog +443] 00:42:46.526 w_arg255^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\ControlGPU.exe^GC6:0
+  [PowerBiosServerLog +442] 00:42:46.276 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\WKUNBLOCK\WKUNBLOCK.exe
+  [PowerBiosServerLog +441] 00:42:46.132 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\CustomizeItem.exe
+  [PowerBiosServerLog +440] 00:42:46.066 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\cc30wk.exe 0x002e
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

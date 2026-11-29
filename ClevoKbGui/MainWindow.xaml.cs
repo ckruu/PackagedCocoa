@@ -1,0 +1,1154 @@
+﻿using ClevoKbGui.Services;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using System.ComponentModel;
+using Windows.UI;
+
+namespace ClevoKbGui
+{
+    /// <summary>
+    /// Navigation shell (Windows 11 Settings style): hosts the Effects / Settings /
+    /// About pages in a Frame with slide transitions, owns the shared KbState +
+    /// save throttle, the realtime keyboard preview feed, the backdrop setting and
+    /// the tray icon + close behavior (tray / keep helper / stop helper).
+    /// </summary>
+    public sealed partial class MainWindow : Window, INotifyPropertyChanged
+    {
+        private KbState _state;
+        private readonly Throttle _saveThrottle;
+
+        private string _currentPage = "";
+        private readonly List<string> _navHistory = new();
+
+        private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+
+        /// <summary>UI-thread DispatcherQueue for pages that own timers.</summary>
+        public DispatcherQueue UiDispatcher => _dispatcherQueue;
+
+        private DispatcherQueueTimer? _statusTimer;
+        private DispatcherQueueTimer? _previewTimer;
+        private TrayIcon? _tray;
+        private TrayFlyoutWindow? _flyout;
+        private OsdWindow? _osd;
+        private Services.HotkeyOsdService? _osdService;
+        private bool _reallyExiting;
+
+        /// <summary>The native hotkey OSD (null until the first pill shows).</summary>
+        public Services.HotkeyOsdService? OsdService => _osdService;
+
+        // Manual sidebar choice, applied across window resizes. null = follow the
+        // width-driven default (expanded at >= ShellExpandedWidth). Set when the
+        // user flips the pane; cleared when the sidebar crosses into the hidden
+        // (Minimal) state so a later wide layout auto-expands again.
+        private bool? _paneUserOverride;
+        private bool _syncingPaneOpen;
+
+        // When the app runs from the tray only (window hidden) and the helper
+        // stays stopped past this grace period, exit instead of leaving an
+        // orphaned, non-functional tray icon around.
+        private static readonly TimeSpan TrayAutoCloseGrace = TimeSpan.FromMinutes(2);
+        private DateTime? _helperStoppedSince;
+
+        /// <summary>External VIA keyboard transport + sync (created with the shell).</summary>
+        public ViaHidService ViaHid { get; private set; } = null!;
+        public ViaSyncService? SyncService { get; private set; }
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            this.ExtendsContentIntoTitleBar = true;
+            this.SetTitleBar(AppTitleBar);
+            this.AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
+            this.AppWindow.Title = "PackagedCocoa";
+            SetMinimumSize();
+
+            _state = StateStore.Load();
+            ApplyBackdrop();
+            _saveThrottle = new Throttle(_dispatcherQueue, TimeSpan.FromMilliseconds(60), apply => SaveNow(apply));
+
+            // Native hotkey OSD: the listener polls the CCDCHUService OutLog
+            // (stock stack alive) and the helper's fan duty feed (under Stash),
+            // and drives the pill window. Created lazily here on the UI thread;
+            // the OSD window itself is created on first pill display.
+            try
+            {
+                _osdService = new Services.HotkeyOsdService(
+                    () => { _osd ??= new OsdWindow(); return _osd; }, () => State);
+            }
+            catch (Exception ex)
+            {
+                App.Log("osd service init FAILED: " + ex);
+            }
+
+            // Page transitions: the standard entrance effect for top-level pages;
+            // backward moves get a custom reverse entrance (see NavigateToPage).
+            PageHost.ContentTransitions = new TransitionCollection
+            {
+                new NavigationThemeTransition(),
+            };
+
+            // Tray-mode close is intercepted (window hides instead of closing).
+            this.AppWindow.Closing += OnAppWindowClosing;
+            this.Closed += (_, _) => OnWindowClosed();
+
+            // Adaptive shell: NavigationView PaneDisplayMode="Auto" performs
+            // the WinUI-guide adaptive switching natively (>=1008 sidebar
+            // expanded, 641-1007 compact rail with the pane's own toggle,
+            // <=640 sidebar hidden — hamburger in the TitleBar). This shell
+            // only mirrors the resolved display mode into the TitleBar flag.
+            this.SizeChanged += OnWindowSizeChanged;
+
+            // The external nav item resumes the last connected keyboard's name
+            // (persisted by ExternalPage on connect).
+            ExternalNavItem.Content = string.IsNullOrWhiteSpace(State.ExternalDeviceName)
+                ? "External Keyboard"
+                : State.ExternalDeviceName;
+
+            // Window.SizeChanged does NOT fire for the initial (restored) window
+            // size — gui.log proved it ("HomePage adaptive: width=0 -> small"
+            // pre-activation on every session, correct state only after the
+            // first manual resize). Evaluate the shell + page states once
+            // against the real size as soon as the first layout exists
+            // (batch 4 item 1).
+            // Loaded lives on FrameworkElement (Content is typed UIElement).
+            ((FrameworkElement)Content).Loaded += (_, _) =>
+            {
+                ClientWidth = Bounds.Width;
+                ApplyShellAdaptivity(ClientWidth);
+                ShellWidthChanged?.Invoke(ClientWidth);
+            };
+
+            // Batch 4 item 3 (corrected after user review): the title-bar
+            // hamburger exists ONLY while the sidebar is hidden. NavView
+            // PaneDisplayMode="Auto" performs the WinUI-guide adaptive
+            // switching (>=1008 expanded / 641-1007 compact rail / <=640
+            // minimal); DisplayModeChanged keeps the TitleBar flag in sync.
+            Nav.DisplayModeChanged += (_, _) => ApplyShellAdaptivity(ClientWidth);
+
+            // Remember a manual pane collapse/expand so resizes don't undo it.
+            // WinUI-Gallery MainWindow.xaml.cs:325 registers this same
+            // IsPaneOpen callback (there for accessibility announcements).
+            Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnPaneOpenChanged);
+
+            // Alt+Left goes back WITHOUT a XAML KeyboardAccelerator: WinUI
+            // auto-shows the accelerator chord as a tooltip on the owning
+            // control, and the NavView fills the window, so the floating
+            // "Alt+Left" tooltip appeared everywhere (batch 4 item 8).
+            Content.KeyDown += OnContentKeyDown;
+            Content.KeyUp += OnContentKeyUp;
+
+            CreateTray();
+
+            ViaHid = new ViaHidService();
+            SyncService = new ViaSyncService(
+                ViaHid, _dispatcherQueue, () => _state,
+                // The sync service only saves when it mirrors a LIGHTING change
+                // (device-side effect/brightness edits, Fn-key EC brightness),
+                // so those always re-apply.
+                () => SaveNow(applyLighting: true));
+            SyncService.DeviceStateMirrored += () => UpdateStatusText();
+
+            // The charge watcher must exist before the first page load: setting
+            // the nav selection below navigates synchronously and Home reads it.
+            StartChargeWatcher();
+
+            Nav.SelectedItem = Nav.MenuItems[0];
+
+            StartStatusTimer();
+            StartPreviewTimer();
+
+            StateStore.Save(_state);
+            _ = System.Threading.Tasks.Task.Run(HelperProcess.EnsureRunning);
+
+            // The scheduled task points at the exe path; after the PackagedCocoa
+            // rename (or any move) re-register it so boot keeps working.
+            if (_state.RestoreOnBoot)
+            {
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        BootTaskService.Create();
+                        App.Log("Boot task re-registered for current exe path");
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log("Boot task re-registration failed: " + ex.Message);
+                    }
+                });
+            }
+        }
+
+        public KbState State => _state;
+
+        /// <summary>
+        /// Charge-state watcher (toasts + shared live battery snapshot for the
+        /// dashboard pages). Polls on a 2 s UI timer - Windows has no push event
+        /// for charging transitions.
+        /// </summary>
+        public ChargeNotifier ChargeNotifier { get; private set; } = null!;
+
+        private void StartChargeWatcher()
+        {
+            ChargeNotifier = new ChargeNotifier(() => _state);
+            var timer = _dispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(2);
+            timer.Tick += (_, _) => ChargeNotifier.Poll();
+            timer.Start();
+        }
+
+        /// <summary>
+        /// Throttled save: leading edge immediate, single trailing run.
+        /// <paramref name="applyLighting"/> only routes lighting UI changes
+        /// (see StateStore.Save) — fan/charge/profile/app settings persist
+        /// without re-sending the keyboard colour state.
+        /// </summary>
+        public void SaveState(bool applyLighting = true) => _saveThrottle.Notify(applyLighting);
+
+        public void SaveStateNow() => SaveNow(applyLighting: true);
+
+        private void SaveNow(bool applyLighting)
+        {
+            StateStore.Save(_state, applyLighting);
+            SyncService?.NotifyInternalStateChanged();
+        }
+
+        // ---------------------------------------------------------------- adaptive shell
+
+    private void OnWindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
+    {
+        ClientWidth = args.Size.Width;
+        ApplyShellAdaptivity(args.Size.Width);
+        ShellWidthChanged?.Invoke(args.Size.Width);
+    }
+
+    /// <summary>
+    /// Fired on every window resize with the client width (DIP). Pages derive
+    /// their adaptive layouts from this — XamlRoot.Changed proved unreliable
+    /// for resize notifications in this shell, while Window.SizeChanged drives
+    /// the shell states correctly.
+    /// </summary>
+    public event Action<double>? ShellWidthChanged;
+
+    /// <summary>Last known window client width (DIP); 0 before the first layout.</summary>
+    public double ClientWidth { get; private set; }
+
+    /// <summary>
+    /// Small shell: the NavView rail collapses entirely (PaneDisplayMode
+    /// Minimal — the pane opens as an overlay) and the hamburger moves into
+    /// the TitleBar right of the back button, left of the title. Wide shell:
+    /// the compact icon rail returns and the TitleBar toggle disappears.
+    /// </summary>
+    // WinUI design guidance: expand the nav pane once the window is wide
+    // enough (learn.microsoft.com NavigationView adaptive behaviour). The
+    // Auto display mode only alternates LeftMinimal/LeftCompact — the
+    // >=1008 expansion is ours to drive (measured: at 1426 Auto reported
+    // LeftCompact, PaneRoot 48px).
+    private const double ShellExpandedWidth = 1008;
+
+    private void ApplyShellAdaptivity(double width)
+    {
+        // PaneDisplayMode="Auto" (see MainWindow.xaml) switches natively
+        // between LeftCompact (rail + the pane's own toggle) and LeftMinimal
+        // (sidebar hidden — hamburger moves into the TitleBar).
+        // PaneDisplayMode stays the assigned "Auto"; the RESOLVED mode is
+        // Nav.DisplayMode (Minimal/Compact/Open) — measured: PaneDisplayMode
+        // reported "Auto" while the framework had already resolved Minimal,
+        // so the TitleBar flag must read DisplayMode.
+        var resolved = Nav.DisplayMode;
+        var minimal = resolved == NavigationViewDisplayMode.Minimal;
+        AppTitleBar.IsPaneToggleButtonVisible = minimal;
+        // The pane's own toggle belongs to the VISIBLE sidebar states (rail /
+        // expanded pane). In Minimal the overlay is opened and closed by the
+        // TitleBar hamburger alone — NavView's corner toggle would duplicate
+        // it (Windows 11 Settings shows one hamburger in the minimal state).
+        Nav.IsPaneToggleButtonVisible = !minimal;
+
+        if (minimal)
+        {
+            // Crossing into the hidden state forgets the manual choice, so a
+            // later wide layout auto-expands again (user-requested behaviour).
+            _paneUserOverride = null;
+        }
+        else
+        {
+            // Default: expanded only at the guidance width. A manual collapse or
+            // expand wins until a Minimal crossing clears it — otherwise every
+            // resize re-expanded the pane the user had just collapsed.
+            var desired = _paneUserOverride ?? (width >= ShellExpandedWidth);
+            if (Nav.IsPaneOpen != desired)
+            {
+                _syncingPaneOpen = true;
+                Nav.IsPaneOpen = desired;
+                _syncingPaneOpen = false;
+            }
+        }
+
+        App.Log($"shell adaptive: width={width:0} mode={resolved} titleHamburger={AppTitleBar.IsPaneToggleButtonVisible} paneOpen={Nav.IsPaneOpen} override={(_paneUserOverride.HasValue ? _paneUserOverride.Value.ToString() : "auto")}");
+    }
+
+    /// <summary>
+    /// Records the user's manual pane choice. Our own programmatic opens/closes
+    /// are ignored (<see cref="_syncingPaneOpen"/>); the Minimal overlay is
+    /// opened/closed by the TitleBar hamburger, which is not a collapse
+    /// preference (and is reset on the next breakpoint anyway).
+    /// </summary>
+    private void OnPaneOpenChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (_syncingPaneOpen)
+        {
+            return;
+        }
+
+        // Pre-layout (ClientWidth == 0) the framework may still settle the pane;
+        // that is not a user choice.
+        if (ClientWidth <= 0 || Nav.DisplayMode == NavigationViewDisplayMode.Minimal)
+        {
+            return;
+        }
+
+        _paneUserOverride = Nav.IsPaneOpen;
+        App.Log($"pane manual override: open={Nav.IsPaneOpen} width={ClientWidth:0} mode={Nav.DisplayMode}");
+    }
+
+    // ---------------------------------------------------------------- backdrop
+
+    private void SetMinimumSize()
+    {
+        try
+        {
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                // 600 lets the smallest mockup size (624 DIP, Mockup_Size 3.png)
+                // stay reachable; the previous 640 clamp swallowed it.
+                presenter.PreferredMinimumWidth = 600;
+                presenter.PreferredMinimumHeight = 500;
+            }
+        }
+        catch
+        {
+            // Preferred minimum size is cosmetic on this build; ignore failures.
+        }
+    }
+
+        /// <summary>Applies the persisted window backdrop (Mica / Mica Alt / Acrylic / None).</summary>
+        public void ApplyBackdrop()
+        {
+            try
+            {
+                this.SystemBackdrop = _state.Backdrop switch
+                {
+                    "micaalt" => new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt },
+                    "acrylic" => new DesktopAcrylicBackdrop(),
+                    "none" => null,
+                    _ => new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.Base },
+                };
+            }
+            catch
+            {
+                // A missing backdrop must never take the app down.
+                this.SystemBackdrop = null;
+            }
+        }
+
+        // ---------------------------------------------------------------- tray
+
+        private void CreateTray()
+        {
+            _tray = new TrayIcon();
+            _tray.LeftClickRequested += ToggleTrayFlyout;
+            _tray.RightClickRequested += ShowTrayContextMenu;
+            _tray.Create();
+        }
+
+        /// <summary>The tray icon handle holder (flyout reads the icon's screen
+        /// rect from here to anchor itself — batch item 3).</summary>
+        internal TrayIcon? TrayIconService => _tray;
+
+        public void ShowFromTray()
+        {
+            // The flyout is topmost; opening the main window must dismiss it.
+            _flyout?.Hide();
+            _contextMenu?.HideFromOutside();
+            this.AppWindow.Show();
+            this.Activate();
+        }
+
+        /// <summary>
+        /// Settings → On-screen display → Preview: a sample stack (one "on"
+        /// pill, one "off" pill) rendered with the currently selected style,
+        /// position and backdrop.
+        /// </summary>
+        public void OsdPreviewSample()
+        {
+            try
+            {
+                _osd ??= new OsdWindow();
+                _osd.ShowPills(new[]
+                {
+                    new OsdWindow.Pill("preview_on", "\uEC4A", "Fan Maximum", "Fan Max", true),
+                    new OsdWindow.Pill("preview_off", "\uE706", "Backlight Off", "Backlight", false),
+                }, State.OsdStyle, State.OsdBackdrop, State.OsdPosition);
+                App.Log($"osd preview shown (style={State.OsdStyle} pos={State.OsdPosition} backdrop={State.OsdBackdrop})");
+            }
+            catch (Exception ex)
+            {
+                App.Log("osd preview FAILED: " + ex);
+            }
+        }
+
+        /// <summary>Shows or hides the tray flyout (tray icon left click).</summary>
+        private void ToggleTrayFlyout()
+        {            try
+            {
+                _flyout ??= new TrayFlyoutWindow(this);
+                _contextMenu?.HideFromOutside();
+                if (_flyout.IsOpen)
+                {
+                    _flyout.Hide();
+                }
+                else
+                {
+                    _flyout.ShowAtTray();
+                }
+            }
+            catch (Exception ex)
+            {
+                // A flyout failure must never take the shell down.
+                App.Log("tray flyout toggle FAILED: " + ex);
+            }
+        }
+
+        /// <summary>
+        /// Batch item 2: tray icon RIGHT click opens the real context menu at
+        /// the cursor (the same actions as the "..." menu) — previously the
+        /// right click just toggled the same flyout as the left click.
+        /// </summary>
+        private void ShowTrayContextMenu(int x, int y)
+        {
+            try
+            {
+                _flyout?.Hide();
+                _contextMenu ??= new TrayContextMenuWindow(this);
+                _contextMenu.ShowAt(x, y);
+            }
+            catch (Exception ex)
+            {
+                // A context-menu failure must never take the shell down.
+                App.Log("tray context menu FAILED: " + ex);
+            }
+        }
+
+        private TrayContextMenuWindow? _contextMenu;
+
+        /// <summary>
+        /// Shared "Run at startup" toggle (flyout "..." menu + tray
+        /// right-click context menu): persists the flag, applies the scheduled
+        /// task, reverts on failure. Both menus re-render from the flag.
+        /// </summary>
+        public void SetRunAtStartup(bool wanted)
+        {
+            State.RestoreOnBoot = wanted;
+            SaveState(applyLighting: false);
+
+            _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        return wanted ? BootTaskService.Create() : BootTaskService.Delete();
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+                })
+                .ContinueWith(t =>
+                {
+                    if (!t.Result)
+                    {
+                        _dispatcherQueue.TryEnqueue(() =>
+                        {
+                            // UAC denied or the schtasks op failed: revert.
+                            State.RestoreOnBoot = !wanted;
+                            StateStore.Save(State, applyLighting: false);
+                            App.Log("Run-at-startup toggle failed; reverted");
+                        });
+                    }
+                });
+        }
+
+        /// <summary>
+        /// Starts the main window HIDDEN (scheduled-task boot, `--background`):
+        /// the window exists and holds the running state, but only the tray
+        /// icon is visible (batch item 10). Opening the app later picks up the
+        /// already-running instance through the single-instance handoff.
+        /// </summary>
+        public void StartHidden()
+        {
+            this.AppWindow.Hide();
+            App.Log("main window started hidden (background mode)");
+        }
+
+        /// <summary>
+        /// Full shutdown. <paramref name="stopHelper"/> also terminates the helper:
+        /// it writes Command=exit immediately, so the helper self-terminates on its
+        /// next poll even if the GUI exits first; Stop's kill fallback runs on a
+        /// worker in case the process is wedged.
+        /// </summary>
+        public void ExitApplication(bool stopHelper)
+        {
+            _reallyExiting = true;
+            _flyout?.Close();
+            if (stopHelper)
+            {
+                System.Threading.Tasks.Task.Run(HelperProcess.Stop);
+            }
+            Close();
+        }
+
+        // ---------------------------------------------------------------- close behavior
+
+        private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+        {
+            // Batch 4 item 11 (measured: a real window close EXITED the GUI
+            // process, killing the tray with it, while the helper survived).
+            // Closing the main window must only close the window: while the
+            // tray is alive the request is cancelled and the window hides —
+            // the same contract as "minimise to tray". The helper and tray
+            // keep running; the app is reopened from the tray.
+            if (!_reallyExiting && _tray is { Ready: true })
+            {
+                args.Cancel = true;
+                sender.Hide();
+            }
+        }
+
+        private void OnWindowClosed()
+        {
+            _statusTimer?.Stop();
+            _previewTimer?.Stop();
+            _tray?.Dispose();
+            _osdService?.Dispose();
+            _flyout?.Close();
+            _contextMenu?.Close();
+            _osd?.Close();
+
+            // Batch 4 item 11: the helper teardown coupling is REMOVED. This
+            // handler only runs on a real exit now (tray Exit, or the
+            // tray-not-ready fallback) — and an explicit tray "Exit" already
+            // stops the helper itself via ExitApplication(stopHelper: true).
+        }
+
+        // ---------------------------------------------------------------- navigation
+
+        private static int PageIndex(string tag) => tag switch
+        {
+            "home" => 0,
+            "effects" => 1,
+            "battery" => 2,
+            "external" => 3,
+            "settings" => 4,
+            _ => 0,
+        };
+
+        private static Type PageType(string tag) => tag switch
+        {
+            "home" => typeof(HomePage),
+            "external" => typeof(ExternalPage),
+            "battery" => typeof(BatteryPage),
+            "settings" => typeof(SettingsPage),
+            _ => typeof(EffectsPage),
+        };
+
+        /// <summary>The external-device nav item follows the connected keyboard's
+        /// name (VIA KB mockups: "Essential75", "Aula F75", ...). Falls back to
+        /// "VIA Keyboard" when nothing sensible is reported.</summary>
+        public void SetExternalNavTitle(string? deviceName)
+        {
+            var clean = string.IsNullOrWhiteSpace(deviceName)
+                ? null
+                : deviceName.Split(" (")[0].Trim();
+            if (string.IsNullOrWhiteSpace(clean) || clean == "Keyboard")
+            {
+                clean = "VIA Keyboard";
+            }
+            ExternalNavItem.Content = clean;
+        }
+
+        /// <summary>Programmatic navigation from pages (dashboard cross-links).</summary>
+        public void NavigateTo(string tag) => NavigateToPage(tag, backward: false);
+
+        private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        {
+            if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string tag)
+            {
+                return;
+            }
+
+            if (tag == _currentPage)
+            {
+                return; // initial selection echo or re-click
+            }
+
+            NavigateToPage(tag, backward: PageIndex(tag) < PageIndex(_currentPage));
+
+            if (tag == "settings")
+            {
+                SpinGear();
+            }
+        }
+
+        /// <summary>
+        /// Top-level page change with direction-aware transitions: forward moves
+        /// play the standard entrance (slight upward slide + fade); backward moves
+        /// (back button or a shallower nav item) play a custom reverse entrance,
+        /// because WinUI ships no reverse-entrance NavigationTransitionInfo.
+        /// </summary>
+        private void NavigateToPage(string tag, bool backward)
+        {
+            if (tag == _currentPage)
+            {
+                return;
+            }
+            App.Log($"nav: {tag} (backward={backward})");
+
+            if (backward)
+            {
+                // Returning to a shallower page: drop history entries above it.
+                var index = _navHistory.LastIndexOf(tag);
+                if (index >= 0)
+                {
+                    _navHistory.RemoveRange(index, _navHistory.Count - index);
+                }
+                else if (_navHistory.Count > 0)
+                {
+                    _navHistory.RemoveAt(_navHistory.Count - 1);
+                }
+            }
+            else
+            {
+                if (_currentPage.Length > 0)
+                {
+                    _navHistory.Add(_currentPage);
+                }
+            }
+
+            _currentPage = tag;
+
+            // The Frame journal is never used for state (it retained every visited
+            // page - visible memory growth); history lives in _navHistory instead.
+            try
+            {
+                if (backward)
+                {
+                    PageHost.Navigate(PageType(tag), this, new SuppressNavigationTransitionInfo());
+                    PageHost.BackStack.Clear();
+                    PlayReverseEntrance(PageHost.Content);
+                }
+                else
+                {
+                    PageHost.Navigate(PageType(tag), this, new EntranceNavigationTransitionInfo());
+                }
+            }
+            catch (Exception ex)
+            {
+                var scan = ex;
+                var depth = 0;
+                while (scan is not null && depth < 8)
+                {
+                    App.Log($"NAV FAILED[{depth}] hresult=0x{scan.HResult:X8} {scan.GetType().Name}: {scan.Message}");
+                    scan = scan.InnerException;
+                    depth++;
+                }
+            }
+
+            Nav.IsBackEnabled = _navHistory.Count > 0;
+            RaiseCanGoBackChanged();
+
+            // Cached pages keep their scroll offset; every top-level navigation
+            // starts at the top (the page's PageShell owns its ScrollViewer).
+            if (PageHost.Content is Page page && page.Content is Controls.PageShell shell)
+            {
+                shell.ScrollToTop();
+            }
+
+            // Keep the sidebar selection in sync after back-button navigation.
+            var item = FindNavItem(tag);
+            if (item is not null && !ReferenceEquals(Nav.SelectedItem, item))
+            {
+                Nav.SelectedItem = item; // handler no-ops: tag == _currentPage already
+            }
+        }
+
+        private NavigationViewItem? FindNavItem(string tag)
+        {
+            return Nav.MenuItems.OfType<NavigationViewItem>()
+                .Concat(Nav.FooterMenuItems.OfType<NavigationViewItem>())
+                .FirstOrDefault(i => i.Tag as string == tag);
+        }
+
+        // ---------------------------------------------------------------- back
+        // The back affordance lives in the title bar (WinUI-Gallery pattern).
+        // IsBackButtonVisible binds to this property, not PageHost.CanGoBack:
+        // the Frame journal is deliberately cleared on every navigate (below),
+        // so the frame's own CanGoBack is permanently false — _navHistory IS
+        // the app's real back state, and the title bar mirrors it.
+
+        /// <summary>INPC source for the TitleBar back-button visibility.</summary>
+        public bool CanGoBack => _navHistory.Count > 0;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private void RaiseCanGoBackChanged()
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanGoBack)));
+        }
+
+        // Title bar back button (WinUI-Gallery TitleBar.BackRequested pattern).
+        private void TitleBar_BackRequested(TitleBar sender, object args)
+        {
+            GoBack();
+        }
+
+        // Title bar hamburger (WinUI-Gallery TitleBarWindow.xaml.cs pattern:
+        // PaneToggleRequested flips the NavigationView pane). At the smallest
+        // window size the NavView rail is gone (Minimal) and this opens the
+        // overlay pane instead.
+        private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
+        {
+            Nav.IsPaneOpen = !Nav.IsPaneOpen;
+        }
+
+        // Mouse back button (WinUI-Gallery RootGrid_PointerPressed pattern).
+        private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            var props = e.GetCurrentPoint(null).Properties;
+            if (props.IsXButton1Pressed && GoBack())
+            {
+                e.Handled = true;
+            }
+        }
+
+        /// <summary>
+        /// Alt+Left back navigation via raw key handling. A XAML
+        /// KeyboardAccelerator made WinUI surface its chord as a floating
+        /// tooltip over the whole NavView (batch 4 item 8) — a plain KeyDown
+        /// handler keeps the shortcut without any tooltip machinery. Alt is
+        /// tracked explicitly (CorePhysicalKeyStatus's modifier field names
+        /// are ambiguous; this is deterministic).
+        /// </summary>
+        private bool _altHeld;
+
+        private void OnContentKeyDown(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key == Windows.System.VirtualKey.Menu)
+            {
+                _altHeld = true;
+                return;
+            }
+
+            if (_altHeld && args.Key == Windows.System.VirtualKey.Left && GoBack())
+            {
+                args.Handled = true;
+            }
+        }
+
+        private void OnContentKeyUp(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key == Windows.System.VirtualKey.Menu)
+            {
+                _altHeld = false;
+            }
+        }
+
+        private bool GoBack()
+        {
+            if (_navHistory.Count == 0 || PageHost.Content is null)
+            {
+                return false;
+            }
+
+            NavigateToPage(_navHistory[^1], backward: true);
+            return true;
+        }
+
+        /// <summary>
+        /// Mirror image of the built-in entrance: the incoming page fades in while
+        /// sliding down from slightly above. Runs after the suppressed transition.
+        /// </summary>
+        private void PlayReverseEntrance(object? content)
+        {
+            if (content is not FrameworkElement root)
+            {
+                return;
+            }
+
+            try
+            {
+                var translate = new TranslateTransform { Y = -28 };
+                root.Opacity = 0;
+                root.RenderTransform = translate;
+
+                var storyboard = new Storyboard();
+                var slide = new DoubleAnimation
+                {
+                    From = -28,
+                    To = 0,
+                    Duration = new Duration(TimeSpan.FromMilliseconds(250)),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                };
+                Storyboard.SetTarget(slide, translate);
+                Storyboard.SetTargetProperty(slide, "Y");
+
+                var fade = new DoubleAnimation
+                {
+                    From = 0,
+                    To = 1,
+                    Duration = new Duration(TimeSpan.FromMilliseconds(250)),
+                };
+                Storyboard.SetTarget(fade, root);
+                Storyboard.SetTargetProperty(fade, "Opacity");
+
+                storyboard.Children.Add(slide);
+                storyboard.Children.Add(fade);
+                storyboard.Completed += (_, _) =>
+                {
+                    root.Opacity = 1;
+                    root.RenderTransform = null;
+                };
+                storyboard.Begin();
+            }
+            catch
+            {
+                // The transition is cosmetic; never let it break navigation.
+                root.Opacity = 1;
+                root.RenderTransform = null;
+            }
+        }
+
+        private void SpinGear()
+        {
+            try
+            {
+                var storyboard = new Storyboard();
+                var animation = new DoubleAnimation
+                {
+                    To = GearRotate.Angle + 360,
+                    Duration = new Duration(TimeSpan.FromMilliseconds(700)),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                };
+                Storyboard.SetTarget(animation, GearRotate);
+                Storyboard.SetTargetProperty(animation, "Angle");
+                storyboard.Children.Add(animation);
+                storyboard.Begin();
+            }
+            catch
+            {
+                // The spin is decorative; never let it break navigation.
+            }
+        }
+
+        // ---------------------------------------------------------------- realtime preview
+
+        private void StartPreviewTimer()
+        {
+            _previewTimer = _dispatcherQueue.CreateTimer();
+            _previewTimer.Interval = TimeSpan.FromMilliseconds(33);
+            _previewTimer.Tick += (_, _) => PushPreviewState(false);
+            _previewTimer.Start();
+        }
+
+        /// <summary>
+        /// Pushes the current preview state to the Effects page. When
+        /// <paramref name="localOnly"/> is set (a GUI-side change), the shared state
+        /// is used directly so the preview reacts with zero lag; otherwise the
+        /// helper's runtime feed wins when it is fresh.
+        /// </summary>
+        public void UpdatePreviewState(bool localOnly)
+        {
+            // Only the Built-in page hosts this preview. Skip the runtime.ini
+            // read (and all per-frame work) entirely when it is not the visible
+            // page — the 33 ms timer used to hit the disk even on Home/Power/etc.
+            if (PageHost.Content is not EffectsPage page)
+            {
+                return;
+            }
+
+            var lit = _state.Mode != "off";
+            var percent = (int)Math.Round(_state.Brightness * 100.0 / 255.0);
+            var glow = _state.Color;
+
+            if (!localOnly)
+            {
+                (glow, percent, lit) = ReadRuntimePreview(glow, percent, lit);
+            }
+
+            page.UpdatePreviewState(glow, percent, lit);
+        }
+
+        // Last values the helper actually pushed; static sync sources only rewrite
+        // runtime.ini when the colour changes, so the tick goes stale on idle.
+        private (Color Glow, int Percent, bool Lit)? _lastRuntimeState;
+
+        /// <summary>One runtime-feed sample (the helper's actual current output).</summary>
+        public readonly record struct RuntimeSnapshot(
+            Color Color, int Brightness, int Level, int EcBrightness, bool Fresh);
+
+        // Last runtime snapshot; static sync modes only rewrite the feed when the
+        // colour changes, so consumers keep the cached look while the helper runs.
+        private static RuntimeSnapshot? _lastSnapshot;
+
+        // Cached raw parse of runtime.ini, keyed on the file's write stamp + length.
+        // Both the 30 fps preview and the 20 ms sync tick read this file, so without
+        // the cache they re-read + re-split it dozens of times a second even while
+        // the helper is idle (static colour). Nullable so each caller keeps its own
+        // historical defaults.
+        private static DateTime _rtStamp;
+        private static long _rtLen = -1;
+        private static bool _rtLoaded;
+        private static string? _rtColour;
+        private static int? _rtBrightness;
+        private static int? _rtLevel;
+        private static int? _rtEc;
+        private static int? _rtEnabled;
+        private static long? _rtTick;
+
+        private static void RefreshRuntimeFile()
+        {
+            var path = Path.Combine(StateStore.Directory, "runtime.ini");
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists)
+                {
+                    _rtLoaded = false;
+                    _rtStamp = default;
+                    _rtLen = -1;
+                    return;
+                }
+
+                var stamp = info.LastWriteTimeUtc;
+                var len = info.Length;
+                if (_rtLoaded && stamp == _rtStamp && len == _rtLen)
+                {
+                    return; // unchanged since the last parse
+                }
+
+                var text = File.ReadAllText(path);
+                string? colour = null;
+                int? brightness = null;
+                int? level = null;
+                int? ec = null;
+                int? enabled = null;
+                long? tick = null;
+
+                foreach (var rawLine in text.Split('\n'))
+                {
+                    var line = rawLine.Trim();
+                    var eq = line.IndexOf('=');
+                    if (eq <= 0)
+                    {
+                        continue;
+                    }
+
+                    var key = line[..eq].Trim();
+                    var value = line[(eq + 1)..].Trim();
+                    switch (key)
+                    {
+                        case "Color": colour = value; break;
+                        case "Brightness" when int.TryParse(value, out var b): brightness = b; break;
+                        case "Level" when int.TryParse(value, out var l): level = l; break;
+                        case "EcBrightness" when int.TryParse(value, out var e): ec = e; break;
+                        case "Enabled" when int.TryParse(value, out var en): enabled = en; break;
+                        case "Tick" when long.TryParse(value, out var t): tick = t; break;
+                    }
+                }
+
+                _rtColour = colour;
+                _rtBrightness = brightness;
+                _rtLevel = level;
+                _rtEc = ec;
+                _rtEnabled = enabled;
+                _rtTick = tick;
+                _rtStamp = stamp;
+                _rtLen = len;
+                _rtLoaded = true;
+            }
+            catch
+            {
+                _rtLoaded = false;
+            }
+        }
+
+        /// <summary>
+        /// The helper's actual current output (runtime feed): colour, brightness,
+        /// music level, device-side EC brightness and freshness. While the helper
+        /// is alive but idle the cached look is reported as fresh (static sync
+        /// sources rewrite the feed only when their colour changes). Used by the
+        /// preview and by the external-keyboard sync service (base-state target +
+        /// music streaming + built-in Fn brightness mirroring).
+        /// </summary>
+        public static RuntimeSnapshot ReadRuntimeSnapshot()
+        {
+            RefreshRuntimeFile();
+
+            if (_rtLoaded && _rtTick is { } tick && tick >= 0 && Environment.TickCount64 - tick < 3000)
+            {
+                var glow = StateStore.ParseColorSafe(_rtColour ?? "") ?? StateStore.FromRgb(0, 0, 0);
+                var snapshot = new RuntimeSnapshot(glow, _rtBrightness ?? 255, _rtLevel ?? 255, _rtEc ?? -1, true);
+                _lastSnapshot = snapshot;
+                return snapshot;
+            }
+
+            // Helper alive but idle: its last applied look is still the truth.
+            if (_lastSnapshot is { } cached && HelperProcess.IsRunning(out _))
+            {
+                return cached;
+            }
+
+            return new RuntimeSnapshot(StateStore.FromRgb(0, 0, 0), 255, 255, -1, false);
+        }
+
+        private (Color Glow, int Percent, bool Lit) ReadRuntimePreview(Color fallbackGlow, int fallbackPercent, bool fallbackLit)
+        {
+            RefreshRuntimeFile();
+
+            // Only trust the feed while the helper is actively writing it.
+            if (_rtLoaded && _rtTick is { } tick && tick >= 0 && Environment.TickCount64 - tick < 3000)
+            {
+                var glow = StateStore.ParseColorSafe(_rtColour ?? "") ?? fallbackGlow;
+                var percent = _rtBrightness is { } b && b >= 0 ? (int)Math.Round(b * 100.0 / 255.0) : fallbackPercent;
+                var result = (glow, percent, (_rtEnabled ?? -1) == 1);
+                _lastRuntimeState = result;
+                return result;
+            }
+
+            // Helper alive but idle (static sync unchanged): keep its last applied
+            // look instead of flashing the unrelated local state colour.
+            if (_lastRuntimeState is not null && HelperProcess.IsRunning(out _))
+            {
+                return _lastRuntimeState.Value;
+            }
+
+            return (fallbackGlow, fallbackPercent, fallbackLit);
+        }
+
+        private void PushPreviewState(bool localOnly)
+        {
+            try
+            {
+                UpdatePreviewState(localOnly);
+            }
+            catch
+            {
+                // Preview must never destabilise the shell.
+            }
+        }
+
+        // ---------------------------------------------------------------- status
+
+        private void StartStatusTimer()
+        {
+            _statusTimer = _dispatcherQueue.CreateTimer();
+            _statusTimer.Interval = TimeSpan.FromSeconds(2);
+            _statusTimer.Tick += (_, _) =>
+            {
+                CheckTrayAutoClose(HelperProcess.IsRunning(out _));
+                UpdateStatusText();
+            };
+            _statusTimer.Start();
+            UpdateStatusText();
+        }
+
+        /// <summary>
+        /// While the app runs from the tray only (main window hidden) and the
+        /// helper stays stopped past the grace period, shut everything down
+        /// instead of leaving an orphaned, non-functional tray icon. Opening the
+        /// main window cancels the countdown; the helper coming back clears it.
+        /// </summary>
+        private void CheckTrayAutoClose(bool helperRunning)
+        {
+            if (helperRunning || this.AppWindow.IsVisible)
+            {
+                _helperStoppedSince = null;
+                return;
+            }
+
+            _helperStoppedSince ??= DateTime.UtcNow;
+            if (DateTime.UtcNow - _helperStoppedSince.Value >= TrayAutoCloseGrace)
+            {
+                ExitApplication(stopHelper: false);
+            }
+        }
+
+        /// <summary>
+        /// Batch 4 item 10: the bottom status bar is gone — this now only
+        /// feeds the TRAY tooltip/state (the tray keeps the running/pid,
+        /// mode and sync facts; Settings shows a running+pid row only).
+        /// </summary>
+        public void UpdateStatusText()
+        {
+            var helperRunning = HelperProcess.IsRunning(out var pid);
+            var device = ReadRuntimeDevice();
+
+            var state = _state;
+            var modeName = state.Mode switch
+            {
+                "static" when state.SyncSource == "accent" => "static colour (Windows accent)",
+                "static" when state.SyncSource == "wallpaper" => "static colour (wallpaper)",
+                "static" => "static colour",
+                "dynamic" => "dynamic (schedule)",
+                "off" => "lights off",
+                "music" => "music pulse",
+                "breathe" or "colorbreathe" or "transform" or "blink" => $"{state.Mode} at {state.Speed:0.##}\u00d7",
+                _ => state.Mode,
+            };
+
+            var deviceWarning = device switch
+            {
+                "none" => " - InsydeDCHU.dll not found, keyboard writes disabled",
+                "fake" => " - TEST MODE (fake device)",
+                _ => "",
+            };
+
+            _tray?.SetHelperState(helperRunning, pid);
+            _tray?.SetTooltip(helperRunning
+                ? $"PackagedCocoa\nHelper running (pid {pid}){deviceWarning} - {modeName}"
+                : "PackagedCocoa\nHelper not running");
+        }
+
+        /// <summary>
+        /// The helper stamps every runtime-feed write with which write path is
+        /// live; <c>none</c> means InsydeDCHU.dll was not loadable and every
+        /// EC write no-ops, <c>fake</c> means test mode with no hardware writes.
+        /// </summary>
+        private string? ReadRuntimeDevice()
+        {
+            try
+            {
+                var text = File.ReadAllText(Path.Combine(StateStore.Directory, "runtime.ini"));
+                foreach (var rawLine in text.Split('\n'))
+                {
+                    var line = rawLine.Trim();
+                    if (line.StartsWith("Device=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return line[7..].Trim().ToLowerInvariant();
+                    }
+                }
+            }
+            catch
+            {
+                // No runtime file (helper stopped or never applied).
+            }
+
+            return null;
+        }
+    }
+}

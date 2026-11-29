@@ -1,0 +1,48 @@
+=== hotkey probe: Fn+slash @ 00:48:35.514 ===
+baseline OutLog id=19725  PowerBios id=444
+  [before] runtime.ini: Brightness=255 | Level=116 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19727] 00:48:49.774 DCHU Service, 253, subData length=1
+  [OutLog +19728] 00:48:49.796 DCHU Service, 253, Received data=C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.
+  [OutLog +19729] 00:48:49.862 GTP^1^0
+  [OutLog +19730] 00:48:49.884 Launch fnkey -kb
+  [OutLog +19731] 00:48:49.895 UpdateTouchPadStatus, status= 1
+  [OutLog +19739] 00:48:50.339 CC40:WMI_Package_RW cmd=4 SubCMD=3 result=4
+Set Data List:
+	[0]=03
+Get Data List:
+	[0]=00	[1]=00	[2]=00	[3]=c5	[4]=64	[5]=63	[6]=6
+  [OutLog +19740] 00:48:50.344 SSID=0x0
+  [OutLog +19741] 00:48:50.425 StartUpPage=kb
+  [OutLog +19742] 00:48:50.426 argsForCC40=-kb
+
+  [OutLog +19743] 00:48:50.426 CC40 VER:7.94.1.0
+  [OutLog +19744] 00:48:51.328 Set icon_C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\CC40\icon_style1.ico
+  [OutLog +19745] 00:48:51.863 CC40 Language charge = en-us
+  [OutLog +19746] 00:48:51.880 Monitor Brightness
+  [OutLog +19747] 00:48:51.896 Monitor Volume
+  [OutLog +19748] 00:48:51.915 Device Changed, Volume notification re-registered
+  [OutLog +19749] 00:48:52.975 LoadUI_END
+  [OutLog +19761] 00:48:53.775 KBLED:WMI_Write cmd=103 SubCMD=246 SetData=127,  result=103
+  [OutLog +19762] 00:48:53.799 KBLED:WMI_Write cmd=103 SubCMD=224 SetData=503809,  result=103
+  [OutLog +19763] 00:48:53.801 Keyboard_SleepTimer_30
+
+KB Type: 6
+Set SleepTimer: 0 -> 30
+  [OutLog +19764] 00:48:53.847 KBLED:WMI_Write cmd=121 SubCMD=24 SetData=0,  result=121
+  [OutLog +19765] 00:48:53.849 Keyboard_OverrideBootEffect_1
+
+KB Type: 6
+Set OverrideBootEffect: 0 -> 1
+  [OutLog +19771] 00:48:54.159 KBLED:WMI_Write cmd=103 SubCMD=244 SetData=191,  result=103
+  [OutLog +19772] 00:48:54.164 KBLED:WMI_Write cmd=103 SubCMD=224 SetData=503809,  result=103
+  [OutLog +19773] 00:48:54.164 CC40 Set KbBrightnessSlider=4
+  [OutLog +19774] 00:48:54.172 KBLED:WMI_Write cmd=121 SubCMD=24 SetData=0,  result=121
+  [OutLog +19775] 00:48:54.186 UpdateAllKBUI R=142 G=0 B=86
+  [after] runtime.ini: Brightness=255 | Level=164 | EcBrightness=-1 | Enabled=1
+  [PowerBiosServerLog +447] 00:48:50.299 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\CC40\loadui.exe
+  [PowerBiosServerLog +446] 00:48:49.883 w_arg254^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\CC40\CC40.exe -kb
+  [PowerBiosServerLog +445] 00:48:49.771 w_arg253^C:\Program Files\WindowsApps\CLEVOCO.FnhotkeysandOSD_7.101.0.0_x64__6h6z29zh29qx0\FnKey\TPStatus.exe 0
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

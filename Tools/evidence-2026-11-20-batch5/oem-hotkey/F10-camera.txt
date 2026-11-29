@@ -1,0 +1,17 @@
+=== hotkey probe: F10-camera @ 00:54:29.967 ===
+baseline OutLog id=19821  PowerBios id=448
+  [before] runtime.ini: Brightness=255 | Level=216 | EcBrightness=-1 | Enabled=1
+listener armed: OutLog trigger + CLEVO_EVENT watcher
+>>> PRESS THE HOTKEY ONCE NOW <<<
+  [OutLog +19823] 00:54:49.389 WriteCCD1
+  [OutLog +19824] 00:54:49.397 Fnkey:WMI_Write cmd=34 SetData=1,  result=34
+  [OutLog +19825] 00:54:49.407 ShowOSD:osd_camera_on
+  [OutLog +19826] 00:54:49.414 ScreenWidth=1920, ScreenHeight=1080
+  [OutLog +19827] 00:54:49.435 ShowOSD done:osd_camera_on
+  screenshot saved: F10-camera-osd-0.png
+  screenshot saved: F10-camera-osd-1.png
+  screenshot saved: F10-camera-osd-2.png
+  screenshot saved: F10-camera-osd-3.png
+  [after] runtime.ini: Brightness=255 | Level=246 | EcBrightness=-1 | Enabled=1
+summary: 0 CLEVO_EVENT(s) fired: 
+=== probe end ===

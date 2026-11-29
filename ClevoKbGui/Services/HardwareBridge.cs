@@ -1,0 +1,181 @@
+using System.Runtime.InteropServices;
+
+namespace ClevoKbGui.Services;
+
+/// <summary>
+/// File-based bridge to the helper's hardware module: reads the telemetry
+/// snapshot from %LocalAppData%\ClevoKb\hardware.ini (helper -> GUI) and sends
+/// commands via hardware-cmd.ini (GUI -> helper), mirroring the state.ini /
+/// runtime.ini contract the keyboard side already uses.
+/// </summary>
+public sealed class HardwareBridge
+{
+    public sealed record HardwareSnapshot(
+        bool FileExists,
+        string Device,        // "wmi" (live) | "wmi-denied" | "none"
+        bool Elevated,
+        bool Valid,
+        int Fan1Duty,         // raw 0-255
+        int Fan1Temp,
+        int Fan2Duty,
+        int Fan2Temp,
+        int Rpm1,
+        int Rpm2,
+        int Profile,          // 0-4, -1 unknown
+        int ChargeStatus,     // 0/1
+        int ChargeStart,
+        int ChargeEnd,
+        int Gc6,              // 0/1, -1 unknown
+        int FanOffset,        // EC fan offset percent, -1 unknown
+        int WinLock,          // 0/1, -1 unknown
+        int FanMode,          // 0 auto / 1 max / 2 custom
+        int CurveEnabled,
+        long AckGeneration,
+        string AckDetail);
+
+    private const string CmdFileName = "hardware-cmd.ini";
+    private const string TelemetryFileName = "hardware.ini";
+
+    private static int _generation;
+
+    public static bool ElevatedHint { get; private set; }
+
+    public static HardwareSnapshot Read()
+    {
+        var path = Path.Combine(StateStore.Directory, TelemetryFileName);
+        if (!File.Exists(path))
+        {
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, "");
+        }
+
+        ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
+        var device = Ini(path, "Hardware", "Device") is { Length: > 0 } d ? d : "none";
+        var valid = Ini(path, "Hardware", "Valid") == "1";
+
+        return new HardwareSnapshot(
+            true,
+            device,
+            ElevatedHint,
+            valid,
+            IniInt(path, "Hardware", "Fan1Duty"),
+            IniInt(path, "Hardware", "Fan1Temp"),
+            IniInt(path, "Hardware", "Fan2Duty"),
+            IniInt(path, "Hardware", "Fan2Temp"),
+            IniInt(path, "Hardware", "Rpm1"),
+            IniInt(path, "Hardware", "Rpm2"),
+            IniInt(path, "Hardware", "Profile"),
+            IniInt(path, "Hardware", "ChargeStatus"),
+            IniInt(path, "Hardware", "ChargeStart"),
+            IniInt(path, "Hardware", "ChargeEnd"),
+            IniInt(path, "Hardware", "Gc6"),
+            IniInt(path, "Hardware", "FanOffset"),
+            IniInt(path, "Hardware", "WinLock"),
+            IniInt(path, "Hardware", "FanMode"),
+            IniInt(path, "Hardware", "CurveEnabled"),
+            long.TryParse(Ini(path, "Ack", "Generation"), out var gen) ? gen : 0,
+            Ini(path, "Ack", "Detail") ?? "");
+    }
+
+    private static void Send(string action, Dictionary<string, string> args)
+    {
+        var path = Path.Combine(StateStore.Directory, CmdFileName);
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+
+            // Seed from tick count so a restarted GUI never re-issues a
+            // generation the already-running helper has acked.
+            if (_generation == 0)
+            {
+                _generation = Math.Abs(Environment.TickCount) + 1;
+            }
+
+            _generation++;
+            IniWrite(path, "Command", "Generation", _generation.ToString());
+            IniWrite(path, "Command", "Action", action);
+            foreach (var (key, value) in args)
+            {
+                IniWrite(path, "Command", key, value);
+            }
+        }
+        catch
+        {
+            // Command sends are best-effort; the helper polls defensively.
+        }
+    }
+
+    /// <summary>
+    /// Fan configuration. <paramref name="incrementPercent"/> (0-100) drives the
+    /// EC's automatic-mode fan offset (CCC parity); -1 leaves the EC value alone.
+    /// </summary>
+    public static void SendConfigure(string fanMode, string fanCurveCsv, bool curveEnabled, int incrementPercent = -1)
+    {
+        var args = new Dictionary<string, string>
+        {
+            ["FanMode"] = fanMode,
+            ["CurveEnabled"] = curveEnabled ? "1" : "0",
+            ["Curve"] = fanCurveCsv,
+        };
+        if (incrementPercent >= 0)
+        {
+            args["Increment"] = incrementPercent.ToString();
+        }
+
+        Send("configure", args);
+    }
+
+    /// <summary>Profile switch with an optional atomic dGPU detach/restore (0/1).</summary>
+    public static void SendProfile(int profile, int? dgpu = null)
+    {
+        var args = new Dictionary<string, string> { ["Profile"] = profile.ToString() };
+        if (dgpu is { } d)
+        {
+            args["Dgpu"] = d.ToString();
+        }
+
+        Send("setprofile", args);
+    }
+
+    public static void SendCharge(bool enabled, int start, int stop) =>
+        Send("setcharge", new Dictionary<string, string>
+        {
+            ["Enabled"] = enabled ? "1" : "0",
+            ["Start"] = start.ToString(),
+            ["End"] = stop.ToString(),
+        });
+
+    public static void SendGc6(bool enabled) =>
+        Send("setgc6", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Detaches (false) or restores (true) the dGPU via the OEM's own cc30wk tool.</summary>
+    public static void SendDgpu(bool enabled) =>
+        Send("setdgpu", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Windows-key suppression via the helper's low-level keyboard hook.</summary>
+    public static void SendWinLock(bool enabled) =>
+        Send("setwinlock", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    private static string? Ini(string file, string section, string key)
+    {
+        var buffer = new char[512];
+        var len = GetPrivateProfileStringW(section, key, "", buffer, (uint)buffer.Length, file);
+        return len > 0 ? new string(buffer, 0, (int)len) : null;
+    }
+
+    private static int IniInt(string file, string section, string key) =>
+        int.TryParse(Ini(file, section, key), out var value) ? value : -1;
+
+    private static void IniWrite(string file, string section, string key, string value) =>
+        WritePrivateProfileStringW(section, key, value, file);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint GetPrivateProfileStringW(
+        string section, string key, string fallback, char[] buffer, uint size, string file);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool WritePrivateProfileStringW(
+        string section, string key, string? value, string file);
+}

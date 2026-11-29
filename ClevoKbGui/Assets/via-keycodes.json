@@ -1,0 +1,2939 @@
+{
+ "version": "v12+v13",
+ "keycodes": [
+  {
+   "value": 0,
+   "code": "KC_NO",
+   "label": "Nothing",
+   "category": "Basic"
+  },
+  {
+   "value": 1,
+   "code": "KC_TRNS",
+   "label": "↓",
+   "category": "Basic"
+  },
+  {
+   "value": 4,
+   "code": "KC_A",
+   "label": "A",
+   "category": "Basic"
+  },
+  {
+   "value": 5,
+   "code": "KC_B",
+   "label": "B",
+   "category": "Basic"
+  },
+  {
+   "value": 6,
+   "code": "KC_C",
+   "label": "C",
+   "category": "Basic"
+  },
+  {
+   "value": 7,
+   "code": "KC_D",
+   "label": "D",
+   "category": "Basic"
+  },
+  {
+   "value": 8,
+   "code": "KC_E",
+   "label": "E",
+   "category": "Basic"
+  },
+  {
+   "value": 9,
+   "code": "KC_F",
+   "label": "F",
+   "category": "Basic"
+  },
+  {
+   "value": 10,
+   "code": "KC_G",
+   "label": "G",
+   "category": "Basic"
+  },
+  {
+   "value": 11,
+   "code": "KC_H",
+   "label": "H",
+   "category": "Basic"
+  },
+  {
+   "value": 12,
+   "code": "KC_I",
+   "label": "I",
+   "category": "Basic"
+  },
+  {
+   "value": 13,
+   "code": "KC_J",
+   "label": "J",
+   "category": "Basic"
+  },
+  {
+   "value": 14,
+   "code": "KC_K",
+   "label": "K",
+   "category": "Basic"
+  },
+  {
+   "value": 15,
+   "code": "KC_L",
+   "label": "L",
+   "category": "Basic"
+  },
+  {
+   "value": 16,
+   "code": "KC_M",
+   "label": "M",
+   "category": "Basic"
+  },
+  {
+   "value": 17,
+   "code": "KC_N",
+   "label": "N",
+   "category": "Basic"
+  },
+  {
+   "value": 18,
+   "code": "KC_O",
+   "label": "O",
+   "category": "Basic"
+  },
+  {
+   "value": 19,
+   "code": "KC_P",
+   "label": "P",
+   "category": "Basic"
+  },
+  {
+   "value": 20,
+   "code": "KC_Q",
+   "label": "Q",
+   "category": "Basic"
+  },
+  {
+   "value": 21,
+   "code": "KC_R",
+   "label": "R",
+   "category": "Basic"
+  },
+  {
+   "value": 22,
+   "code": "KC_S",
+   "label": "S",
+   "category": "Basic"
+  },
+  {
+   "value": 23,
+   "code": "KC_T",
+   "label": "T",
+   "category": "Basic"
+  },
+  {
+   "value": 24,
+   "code": "KC_U",
+   "label": "U",
+   "category": "Basic"
+  },
+  {
+   "value": 25,
+   "code": "KC_V",
+   "label": "V",
+   "category": "Basic"
+  },
+  {
+   "value": 26,
+   "code": "KC_W",
+   "label": "W",
+   "category": "Basic"
+  },
+  {
+   "value": 27,
+   "code": "KC_X",
+   "label": "X",
+   "category": "Basic"
+  },
+  {
+   "value": 28,
+   "code": "KC_Y",
+   "label": "Y",
+   "category": "Basic"
+  },
+  {
+   "value": 29,
+   "code": "KC_Z",
+   "label": "Z",
+   "category": "Basic"
+  },
+  {
+   "value": 30,
+   "code": "KC_1",
+   "label": "1",
+   "category": "Basic"
+  },
+  {
+   "value": 31,
+   "code": "KC_2",
+   "label": "2",
+   "category": "Basic"
+  },
+  {
+   "value": 32,
+   "code": "KC_3",
+   "label": "3",
+   "category": "Basic"
+  },
+  {
+   "value": 33,
+   "code": "KC_4",
+   "label": "4",
+   "category": "Basic"
+  },
+  {
+   "value": 34,
+   "code": "KC_5",
+   "label": "5",
+   "category": "Basic"
+  },
+  {
+   "value": 35,
+   "code": "KC_6",
+   "label": "6",
+   "category": "Basic"
+  },
+  {
+   "value": 36,
+   "code": "KC_7",
+   "label": "7",
+   "category": "Basic"
+  },
+  {
+   "value": 37,
+   "code": "KC_8",
+   "label": "8",
+   "category": "Basic"
+  },
+  {
+   "value": 38,
+   "code": "KC_9",
+   "label": "9",
+   "category": "Basic"
+  },
+  {
+   "value": 39,
+   "code": "KC_0",
+   "label": "0",
+   "category": "Basic"
+  },
+  {
+   "value": 40,
+   "code": "KC_ENT",
+   "label": "ENT",
+   "category": "Basic"
+  },
+  {
+   "value": 41,
+   "code": "KC_ESC",
+   "label": "ESC",
+   "category": "Basic"
+  },
+  {
+   "value": 42,
+   "code": "KC_BSPC",
+   "label": "BSPC",
+   "category": "Basic"
+  },
+  {
+   "value": 43,
+   "code": "KC_TAB",
+   "label": "TAB",
+   "category": "Basic"
+  },
+  {
+   "value": 44,
+   "code": "KC_SPC",
+   "label": "SPC",
+   "category": "Basic"
+  },
+  {
+   "value": 45,
+   "code": "KC_MINS",
+   "label": "MINS",
+   "category": "Basic"
+  },
+  {
+   "value": 46,
+   "code": "KC_EQL",
+   "label": "EQL",
+   "category": "Basic"
+  },
+  {
+   "value": 47,
+   "code": "KC_LBRC",
+   "label": "LBRC",
+   "category": "Basic"
+  },
+  {
+   "value": 48,
+   "code": "KC_RBRC",
+   "label": "RBRC",
+   "category": "Basic"
+  },
+  {
+   "value": 49,
+   "code": "KC_BSLS",
+   "label": "BSLS",
+   "category": "Basic"
+  },
+  {
+   "value": 50,
+   "code": "KC_NUHS",
+   "label": "NUHS",
+   "category": "Basic"
+  },
+  {
+   "value": 51,
+   "code": "KC_SCLN",
+   "label": "SCLN",
+   "category": "Basic"
+  },
+  {
+   "value": 52,
+   "code": "KC_QUOT",
+   "label": "QUOT",
+   "category": "Basic"
+  },
+  {
+   "value": 53,
+   "code": "KC_GRV",
+   "label": "GRV",
+   "category": "Basic"
+  },
+  {
+   "value": 54,
+   "code": "KC_COMM",
+   "label": "COMM",
+   "category": "Basic"
+  },
+  {
+   "value": 55,
+   "code": "KC_DOT",
+   "label": "DOT",
+   "category": "Basic"
+  },
+  {
+   "value": 56,
+   "code": "KC_SLSH",
+   "label": "SLSH",
+   "category": "Basic"
+  },
+  {
+   "value": 57,
+   "code": "KC_CAPS",
+   "label": "CAPS",
+   "category": "Basic"
+  },
+  {
+   "value": 58,
+   "code": "KC_F1",
+   "label": "F1",
+   "category": "Basic"
+  },
+  {
+   "value": 59,
+   "code": "KC_F2",
+   "label": "F2",
+   "category": "Basic"
+  },
+  {
+   "value": 60,
+   "code": "KC_F3",
+   "label": "F3",
+   "category": "Basic"
+  },
+  {
+   "value": 61,
+   "code": "KC_F4",
+   "label": "F4",
+   "category": "Basic"
+  },
+  {
+   "value": 62,
+   "code": "KC_F5",
+   "label": "F5",
+   "category": "Basic"
+  },
+  {
+   "value": 63,
+   "code": "KC_F6",
+   "label": "F6",
+   "category": "Basic"
+  },
+  {
+   "value": 64,
+   "code": "KC_F7",
+   "label": "F7",
+   "category": "Basic"
+  },
+  {
+   "value": 65,
+   "code": "KC_F8",
+   "label": "F8",
+   "category": "Basic"
+  },
+  {
+   "value": 66,
+   "code": "KC_F9",
+   "label": "F9",
+   "category": "Basic"
+  },
+  {
+   "value": 67,
+   "code": "KC_F10",
+   "label": "F10",
+   "category": "Basic"
+  },
+  {
+   "value": 68,
+   "code": "KC_F11",
+   "label": "F11",
+   "category": "Basic"
+  },
+  {
+   "value": 69,
+   "code": "KC_F12",
+   "label": "F12",
+   "category": "Basic"
+  },
+  {
+   "value": 70,
+   "code": "KC_PSCR",
+   "label": "PSCR",
+   "category": "Basic"
+  },
+  {
+   "value": 71,
+   "code": "KC_SLCK",
+   "label": "SLCK",
+   "category": "Basic"
+  },
+  {
+   "value": 72,
+   "code": "KC_PAUS",
+   "label": "PAUS",
+   "category": "Basic"
+  },
+  {
+   "value": 73,
+   "code": "KC_INS",
+   "label": "INS",
+   "category": "Basic"
+  },
+  {
+   "value": 74,
+   "code": "KC_HOME",
+   "label": "HOME",
+   "category": "Basic"
+  },
+  {
+   "value": 75,
+   "code": "KC_PGUP",
+   "label": "PGUP",
+   "category": "Basic"
+  },
+  {
+   "value": 76,
+   "code": "KC_DEL",
+   "label": "DEL",
+   "category": "Basic"
+  },
+  {
+   "value": 77,
+   "code": "KC_END",
+   "label": "END",
+   "category": "Basic"
+  },
+  {
+   "value": 78,
+   "code": "KC_PGDN",
+   "label": "PGDN",
+   "category": "Basic"
+  },
+  {
+   "value": 79,
+   "code": "KC_RGHT",
+   "label": "→",
+   "category": "Basic"
+  },
+  {
+   "value": 80,
+   "code": "KC_LEFT",
+   "label": "←",
+   "category": "Basic"
+  },
+  {
+   "value": 81,
+   "code": "KC_DOWN",
+   "label": "↓",
+   "category": "Basic"
+  },
+  {
+   "value": 82,
+   "code": "KC_UP",
+   "label": "↑",
+   "category": "Basic"
+  },
+  {
+   "value": 83,
+   "code": "KC_NLCK",
+   "label": "NLCK",
+   "category": "Basic"
+  },
+  {
+   "value": 84,
+   "code": "KC_PSLS",
+   "label": "PSLS",
+   "category": "Basic"
+  },
+  {
+   "value": 85,
+   "code": "KC_PAST",
+   "label": "PAST",
+   "category": "Basic"
+  },
+  {
+   "value": 86,
+   "code": "KC_PMNS",
+   "label": "PMNS",
+   "category": "Basic"
+  },
+  {
+   "value": 87,
+   "code": "KC_PPLS",
+   "label": "PPLS",
+   "category": "Basic"
+  },
+  {
+   "value": 88,
+   "code": "KC_PENT",
+   "label": "PENT",
+   "category": "Basic"
+  },
+  {
+   "value": 89,
+   "code": "KC_P1",
+   "label": "P1",
+   "category": "Basic"
+  },
+  {
+   "value": 90,
+   "code": "KC_P2",
+   "label": "P2",
+   "category": "Basic"
+  },
+  {
+   "value": 91,
+   "code": "KC_P3",
+   "label": "P3",
+   "category": "Basic"
+  },
+  {
+   "value": 92,
+   "code": "KC_P4",
+   "label": "P4",
+   "category": "Basic"
+  },
+  {
+   "value": 93,
+   "code": "KC_P5",
+   "label": "P5",
+   "category": "Basic"
+  },
+  {
+   "value": 94,
+   "code": "KC_P6",
+   "label": "P6",
+   "category": "Basic"
+  },
+  {
+   "value": 95,
+   "code": "KC_P7",
+   "label": "P7",
+   "category": "Basic"
+  },
+  {
+   "value": 96,
+   "code": "KC_P8",
+   "label": "P8",
+   "category": "Basic"
+  },
+  {
+   "value": 97,
+   "code": "KC_P9",
+   "label": "P9",
+   "category": "Basic"
+  },
+  {
+   "value": 98,
+   "code": "KC_P0",
+   "label": "P0",
+   "category": "Basic"
+  },
+  {
+   "value": 99,
+   "code": "KC_PDOT",
+   "label": "PDOT",
+   "category": "Basic"
+  },
+  {
+   "value": 100,
+   "code": "KC_NUBS",
+   "label": "NUBS",
+   "category": "Basic"
+  },
+  {
+   "value": 101,
+   "code": "KC_APP",
+   "label": "APP",
+   "category": "Basic"
+  },
+  {
+   "value": 102,
+   "code": "KC_POWER",
+   "label": "POWER",
+   "category": "Basic"
+  },
+  {
+   "value": 103,
+   "code": "KC_PEQL",
+   "label": "PEQL",
+   "category": "Basic"
+  },
+  {
+   "value": 104,
+   "code": "KC_F13",
+   "label": "F13",
+   "category": "Basic"
+  },
+  {
+   "value": 105,
+   "code": "KC_F14",
+   "label": "F14",
+   "category": "Basic"
+  },
+  {
+   "value": 106,
+   "code": "KC_F15",
+   "label": "F15",
+   "category": "Basic"
+  },
+  {
+   "value": 107,
+   "code": "KC_F16",
+   "label": "F16",
+   "category": "Basic"
+  },
+  {
+   "value": 108,
+   "code": "KC_F17",
+   "label": "F17",
+   "category": "Basic"
+  },
+  {
+   "value": 109,
+   "code": "KC_F18",
+   "label": "F18",
+   "category": "Basic"
+  },
+  {
+   "value": 110,
+   "code": "KC_F19",
+   "label": "F19",
+   "category": "Basic"
+  },
+  {
+   "value": 111,
+   "code": "KC_F20",
+   "label": "F20",
+   "category": "Basic"
+  },
+  {
+   "value": 112,
+   "code": "KC_F21",
+   "label": "F21",
+   "category": "Basic"
+  },
+  {
+   "value": 113,
+   "code": "KC_F22",
+   "label": "F22",
+   "category": "Basic"
+  },
+  {
+   "value": 114,
+   "code": "KC_F23",
+   "label": "F23",
+   "category": "Basic"
+  },
+  {
+   "value": 115,
+   "code": "KC_F24",
+   "label": "F24",
+   "category": "Basic"
+  },
+  {
+   "value": 116,
+   "code": "KC_EXECUTE",
+   "label": "EXECUTE",
+   "category": "Basic"
+  },
+  {
+   "value": 117,
+   "code": "KC_HELP",
+   "label": "HELP",
+   "category": "Basic"
+  },
+  {
+   "value": 118,
+   "code": "KC_MENU",
+   "label": "MENU",
+   "category": "Basic"
+  },
+  {
+   "value": 119,
+   "code": "KC_SELECT",
+   "label": "SELECT",
+   "category": "Basic"
+  },
+  {
+   "value": 120,
+   "code": "KC_STOP",
+   "label": "STOP",
+   "category": "Basic"
+  },
+  {
+   "value": 121,
+   "code": "KC_AGAIN",
+   "label": "AGAIN",
+   "category": "Basic"
+  },
+  {
+   "value": 122,
+   "code": "KC_UNDO",
+   "label": "UNDO",
+   "category": "Basic"
+  },
+  {
+   "value": 123,
+   "code": "KC_CUT",
+   "label": "CUT",
+   "category": "Basic"
+  },
+  {
+   "value": 124,
+   "code": "KC_COPY",
+   "label": "COPY",
+   "category": "Basic"
+  },
+  {
+   "value": 125,
+   "code": "KC_PASTE",
+   "label": "PASTE",
+   "category": "Basic"
+  },
+  {
+   "value": 126,
+   "code": "KC_FIND",
+   "label": "FIND",
+   "category": "Basic"
+  },
+  {
+   "value": 130,
+   "code": "KC_LCAP",
+   "label": "LCAP",
+   "category": "Basic"
+  },
+  {
+   "value": 131,
+   "code": "KC_LNUM",
+   "label": "LNUM",
+   "category": "Basic"
+  },
+  {
+   "value": 132,
+   "code": "KC_LSCR",
+   "label": "LSCR",
+   "category": "Basic"
+  },
+  {
+   "value": 133,
+   "code": "KC_PCMM",
+   "label": "PCMM",
+   "category": "Basic"
+  },
+  {
+   "value": 134,
+   "code": "KC_KP_EQUAL_AS400",
+   "label": "KP EQUAL AS400",
+   "category": "Basic"
+  },
+  {
+   "value": 135,
+   "code": "KC_RO",
+   "label": "RO",
+   "category": "Basic"
+  },
+  {
+   "value": 136,
+   "code": "KC_KANA",
+   "label": "KANA",
+   "category": "Basic"
+  },
+  {
+   "value": 137,
+   "code": "KC_JYEN",
+   "label": "JYEN",
+   "category": "Basic"
+  },
+  {
+   "value": 138,
+   "code": "KC_HENK",
+   "label": "HENK",
+   "category": "Basic"
+  },
+  {
+   "value": 139,
+   "code": "KC_MHEN",
+   "label": "MHEN",
+   "category": "Basic"
+  },
+  {
+   "value": 140,
+   "code": "KC_INT6",
+   "label": "INT6",
+   "category": "Basic"
+  },
+  {
+   "value": 141,
+   "code": "KC_INT7",
+   "label": "INT7",
+   "category": "Basic"
+  },
+  {
+   "value": 142,
+   "code": "KC_INT8",
+   "label": "INT8",
+   "category": "Basic"
+  },
+  {
+   "value": 143,
+   "code": "KC_INT9",
+   "label": "INT9",
+   "category": "Basic"
+  },
+  {
+   "value": 144,
+   "code": "KC_HAEN",
+   "label": "HAEN",
+   "category": "Basic"
+  },
+  {
+   "value": 145,
+   "code": "KC_HANJ",
+   "label": "HANJ",
+   "category": "Basic"
+  },
+  {
+   "value": 146,
+   "code": "KC_LANG3",
+   "label": "LANG3",
+   "category": "Basic"
+  },
+  {
+   "value": 147,
+   "code": "KC_LANG4",
+   "label": "LANG4",
+   "category": "Basic"
+  },
+  {
+   "value": 148,
+   "code": "KC_LANG5",
+   "label": "LANG5",
+   "category": "Basic"
+  },
+  {
+   "value": 149,
+   "code": "KC_LANG6",
+   "label": "LANG6",
+   "category": "Basic"
+  },
+  {
+   "value": 150,
+   "code": "KC_LANG7",
+   "label": "LANG7",
+   "category": "Basic"
+  },
+  {
+   "value": 151,
+   "code": "KC_LANG8",
+   "label": "LANG8",
+   "category": "Basic"
+  },
+  {
+   "value": 152,
+   "code": "KC_LANG9",
+   "label": "LANG9",
+   "category": "Basic"
+  },
+  {
+   "value": 153,
+   "code": "KC_ERAS",
+   "label": "ERAS",
+   "category": "Basic"
+  },
+  {
+   "value": 154,
+   "code": "KC_SYSREQ",
+   "label": "SYSREQ",
+   "category": "Basic"
+  },
+  {
+   "value": 155,
+   "code": "KC_CANCEL",
+   "label": "CANCEL",
+   "category": "Basic"
+  },
+  {
+   "value": 156,
+   "code": "KC_CLR",
+   "label": "CLR",
+   "category": "Basic"
+  },
+  {
+   "value": 157,
+   "code": "KC_PRIOR",
+   "label": "PRIOR",
+   "category": "Basic"
+  },
+  {
+   "value": 160,
+   "code": "KC_OUT",
+   "label": "OUT",
+   "category": "Basic"
+  },
+  {
+   "value": 161,
+   "code": "KC_OPER",
+   "label": "OPER",
+   "category": "Basic"
+  },
+  {
+   "value": 162,
+   "code": "KC_CLEAR_AGAIN",
+   "label": "CLEAR AGAIN",
+   "category": "Basic"
+  },
+  {
+   "value": 163,
+   "code": "KC_CRSEL",
+   "label": "CRSEL",
+   "category": "Basic"
+  },
+  {
+   "value": 164,
+   "code": "KC_EXSEL",
+   "label": "EXSEL",
+   "category": "Basic"
+  },
+  {
+   "value": 165,
+   "code": "KC_PWR",
+   "label": "PWR",
+   "category": "Media"
+  },
+  {
+   "value": 166,
+   "code": "KC_SLEP",
+   "label": "SLEP",
+   "category": "Media"
+  },
+  {
+   "value": 167,
+   "code": "KC_WAKE",
+   "label": "WAKE",
+   "category": "Media"
+  },
+  {
+   "value": 168,
+   "code": "KC_MUTE",
+   "label": "MUTE",
+   "category": "Media"
+  },
+  {
+   "value": 169,
+   "code": "KC_VOLU",
+   "label": "VOLU",
+   "category": "Media"
+  },
+  {
+   "value": 170,
+   "code": "KC_VOLD",
+   "label": "VOLD",
+   "category": "Media"
+  },
+  {
+   "value": 171,
+   "code": "KC_MNXT",
+   "label": "MNXT",
+   "category": "Media"
+  },
+  {
+   "value": 172,
+   "code": "KC_MPRV",
+   "label": "MPRV",
+   "category": "Media"
+  },
+  {
+   "value": 173,
+   "code": "KC_MSTP",
+   "label": "MSTP",
+   "category": "Media"
+  },
+  {
+   "value": 174,
+   "code": "KC_MPLY",
+   "label": "MPLY",
+   "category": "Media"
+  },
+  {
+   "value": 175,
+   "code": "KC_MSEL",
+   "label": "MSEL",
+   "category": "Media"
+  },
+  {
+   "value": 176,
+   "code": "KC_EJCT",
+   "label": "EJCT",
+   "category": "Media"
+  },
+  {
+   "value": 177,
+   "code": "KC_MAIL",
+   "label": "MAIL",
+   "category": "Media"
+  },
+  {
+   "value": 178,
+   "code": "KC_CALC",
+   "label": "CALC",
+   "category": "Media"
+  },
+  {
+   "value": 179,
+   "code": "KC_MYCM",
+   "label": "MYCM",
+   "category": "Media"
+  },
+  {
+   "value": 180,
+   "code": "KC_WWW_SEARCH",
+   "label": "WWW SEARCH",
+   "category": "Media"
+  },
+  {
+   "value": 181,
+   "code": "KC_WWW_HOME",
+   "label": "WWW HOME",
+   "category": "Media"
+  },
+  {
+   "value": 182,
+   "code": "KC_WWW_BACK",
+   "label": "WWW BACK",
+   "category": "Media"
+  },
+  {
+   "value": 183,
+   "code": "KC_WWW_FORWARD",
+   "label": "WWW FORWARD",
+   "category": "Media"
+  },
+  {
+   "value": 184,
+   "code": "KC_WWW_STOP",
+   "label": "WWW STOP",
+   "category": "Media"
+  },
+  {
+   "value": 185,
+   "code": "KC_WWW_REFRESH",
+   "label": "WWW REFRESH",
+   "category": "Media"
+  },
+  {
+   "value": 186,
+   "code": "KC_WWW_FAVORITES",
+   "label": "WWW FAVORITES",
+   "category": "Media"
+  },
+  {
+   "value": 187,
+   "code": "KC_MFFD",
+   "label": "MFFD",
+   "category": "Media"
+  },
+  {
+   "value": 188,
+   "code": "KC_MRWD",
+   "label": "MRWD",
+   "category": "Media"
+  },
+  {
+   "value": 189,
+   "code": "KC_BRIU",
+   "label": "BRIU",
+   "category": "Media"
+  },
+  {
+   "value": 190,
+   "code": "KC_BRID",
+   "label": "BRID",
+   "category": "Media"
+  },
+  {
+   "value": 193,
+   "code": "KC_MCTL",
+   "label": "MCTL",
+   "category": "Media"
+  },
+  {
+   "value": 194,
+   "code": "KC_LPAD",
+   "label": "LPAD",
+   "category": "Media"
+  },
+  {
+   "value": 205,
+   "code": "KC_MS_UP",
+   "label": "MS UP",
+   "category": "Media"
+  },
+  {
+   "value": 206,
+   "code": "KC_MS_DOWN",
+   "label": "MS DOWN",
+   "category": "Media"
+  },
+  {
+   "value": 207,
+   "code": "KC_MS_LEFT",
+   "label": "MS LEFT",
+   "category": "Media"
+  },
+  {
+   "value": 208,
+   "code": "KC_MS_RIGHT",
+   "label": "MS RIGHT",
+   "category": "Media"
+  },
+  {
+   "value": 209,
+   "code": "KC_MS_BTN1",
+   "label": "MS BTN1",
+   "category": "Media"
+  },
+  {
+   "value": 210,
+   "code": "KC_MS_BTN2",
+   "label": "MS BTN2",
+   "category": "Media"
+  },
+  {
+   "value": 211,
+   "code": "KC_MS_BTN3",
+   "label": "MS BTN3",
+   "category": "Media"
+  },
+  {
+   "value": 212,
+   "code": "KC_MS_BTN4",
+   "label": "MS BTN4",
+   "category": "Media"
+  },
+  {
+   "value": 213,
+   "code": "KC_MS_BTN5",
+   "label": "MS BTN5",
+   "category": "Media"
+  },
+  {
+   "value": 214,
+   "code": "KC_MS_BTN6",
+   "label": "MS BTN6",
+   "category": "Media"
+  },
+  {
+   "value": 215,
+   "code": "KC_MS_BTN7",
+   "label": "MS BTN7",
+   "category": "Media"
+  },
+  {
+   "value": 216,
+   "code": "KC_MS_BTN8",
+   "label": "MS BTN8",
+   "category": "Media"
+  },
+  {
+   "value": 217,
+   "code": "KC_MS_WH_UP",
+   "label": "MS WH UP",
+   "category": "Media"
+  },
+  {
+   "value": 218,
+   "code": "KC_MS_WH_DOWN",
+   "label": "MS WH DOWN",
+   "category": "Media"
+  },
+  {
+   "value": 219,
+   "code": "KC_MS_WH_LEFT",
+   "label": "MS WH LEFT",
+   "category": "Media"
+  },
+  {
+   "value": 220,
+   "code": "KC_MS_WH_RIGHT",
+   "label": "MS WH RIGHT",
+   "category": "Media"
+  },
+  {
+   "value": 221,
+   "code": "KC_MS_ACCEL0",
+   "label": "MS ACCEL0",
+   "category": "Media"
+  },
+  {
+   "value": 222,
+   "code": "KC_MS_ACCEL1",
+   "label": "MS ACCEL1",
+   "category": "Media"
+  },
+  {
+   "value": 223,
+   "code": "KC_MS_ACCEL2",
+   "label": "MS ACCEL2",
+   "category": "Media"
+  },
+  {
+   "value": 224,
+   "code": "KC_LCTL",
+   "label": "LCTL",
+   "category": "Basic"
+  },
+  {
+   "value": 225,
+   "code": "KC_LSFT",
+   "label": "LSFT",
+   "category": "Basic"
+  },
+  {
+   "value": 226,
+   "code": "KC_LALT",
+   "label": "LALT",
+   "category": "Basic"
+  },
+  {
+   "value": 227,
+   "code": "KC_LGUI",
+   "label": "LGUI",
+   "category": "Basic"
+  },
+  {
+   "value": 228,
+   "code": "KC_RCTL",
+   "label": "RCTL",
+   "category": "Basic"
+  },
+  {
+   "value": 229,
+   "code": "KC_RSFT",
+   "label": "RSFT",
+   "category": "Basic"
+  },
+  {
+   "value": 230,
+   "code": "KC_RALT",
+   "label": "RALT",
+   "category": "Basic"
+  },
+  {
+   "value": 231,
+   "code": "KC_RGUI",
+   "label": "RGUI",
+   "category": "Basic"
+  },
+  {
+   "value": 28677,
+   "code": "MAGIC_SWAP_LALT_LGUI",
+   "label": "MAGIC SWAP LALT LGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28678,
+   "code": "MAGIC_UNSWAP_LALT_LGUI",
+   "label": "MAGIC UNSWAP LALT LGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28679,
+   "code": "MAGIC_SWAP_RALT_RGUI",
+   "label": "MAGIC SWAP RALT RGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28680,
+   "code": "MAGIC_UNSWAP_RALT_RGUI",
+   "label": "MAGIC UNSWAP RALT RGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28681,
+   "code": "MAGIC_GUI_ON",
+   "label": "MAGIC GUI ON",
+   "category": "Special"
+  },
+  {
+   "value": 28682,
+   "code": "MAGIC_GUI_OFF",
+   "label": "MAGIC GUI OFF",
+   "category": "Special"
+  },
+  {
+   "value": 28683,
+   "code": "MAGIC_TOGGLE_GUI",
+   "label": "MAGIC TOGGLE GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28691,
+   "code": "MAGIC_TOGGLE_NKRO",
+   "label": "MAGIC TOGGLE NKRO",
+   "category": "Special"
+  },
+  {
+   "value": 28692,
+   "code": "MAGIC_SWAP_ALT_GUI",
+   "label": "MAGIC SWAP ALT GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28693,
+   "code": "MAGIC_UNSWAP_ALT_GUI",
+   "label": "MAGIC UNSWAP ALT GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28694,
+   "code": "MAGIC_TOGGLE_ALT_GUI",
+   "label": "MAGIC TOGGLE ALT GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28695,
+   "code": "MAGIC_SWAP_LCTL_LGUI",
+   "label": "MAGIC SWAP LCTL LGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28696,
+   "code": "MAGIC_UNSWAP_LCTL_LGUI",
+   "label": "MAGIC UNSWAP LCTL LGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28697,
+   "code": "MAGIC_SWAP_RCTL_RGUI",
+   "label": "MAGIC SWAP RCTL RGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28698,
+   "code": "MAGIC_UNSWAP_RCTL_RGUI",
+   "label": "MAGIC UNSWAP RCTL RGUI",
+   "category": "Special"
+  },
+  {
+   "value": 28699,
+   "code": "MAGIC_SWAP_CTL_GUI",
+   "label": "MAGIC SWAP CTL GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28700,
+   "code": "MAGIC_UNSWAP_CTL_GUI",
+   "label": "MAGIC UNSWAP CTL GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28701,
+   "code": "MAGIC_TOGGLE_CTL_GUI",
+   "label": "MAGIC TOGGLE CTL GUI",
+   "category": "Special"
+  },
+  {
+   "value": 28702,
+   "code": "MAGIC_EE_HANDS_LEFT",
+   "label": "MAGIC EE HANDS LEFT",
+   "category": "Special"
+  },
+  {
+   "value": 28703,
+   "code": "MAGIC_EE_HANDS_RIGHT",
+   "label": "MAGIC EE HANDS RIGHT",
+   "category": "Special"
+  },
+  {
+   "value": 28928,
+   "code": "MI_ON",
+   "label": "MI ON",
+   "category": "Custom"
+  },
+  {
+   "value": 28929,
+   "code": "MI_OFF",
+   "label": "MI OFF",
+   "category": "Custom"
+  },
+  {
+   "value": 28930,
+   "code": "MI_TOG",
+   "label": "MI TOG",
+   "category": "Custom"
+  },
+  {
+   "value": 28944,
+   "code": "MI_C",
+   "label": "MI C",
+   "category": "Custom"
+  },
+  {
+   "value": 28945,
+   "code": "MI_Cs",
+   "label": "MI Cs",
+   "category": "Custom"
+  },
+  {
+   "value": 28946,
+   "code": "MI_D",
+   "label": "MI D",
+   "category": "Custom"
+  },
+  {
+   "value": 28947,
+   "code": "MI_Ds",
+   "label": "MI Ds",
+   "category": "Custom"
+  },
+  {
+   "value": 28948,
+   "code": "MI_E",
+   "label": "MI E",
+   "category": "Custom"
+  },
+  {
+   "value": 28949,
+   "code": "MI_F",
+   "label": "MI F",
+   "category": "Custom"
+  },
+  {
+   "value": 28950,
+   "code": "MI_Fs",
+   "label": "MI Fs",
+   "category": "Custom"
+  },
+  {
+   "value": 28951,
+   "code": "MI_G",
+   "label": "MI G",
+   "category": "Custom"
+  },
+  {
+   "value": 28952,
+   "code": "MI_Gs",
+   "label": "MI Gs",
+   "category": "Custom"
+  },
+  {
+   "value": 28953,
+   "code": "MI_A",
+   "label": "MI A",
+   "category": "Custom"
+  },
+  {
+   "value": 28954,
+   "code": "MI_As",
+   "label": "MI As",
+   "category": "Custom"
+  },
+  {
+   "value": 28955,
+   "code": "MI_B",
+   "label": "MI B",
+   "category": "Custom"
+  },
+  {
+   "value": 28960,
+   "code": "MI_C_1",
+   "label": "MI C 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28961,
+   "code": "MI_Cs_1",
+   "label": "MI Cs 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28962,
+   "code": "MI_D_1",
+   "label": "MI D 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28963,
+   "code": "MI_Ds_1",
+   "label": "MI Ds 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28964,
+   "code": "MI_E_1",
+   "label": "MI E 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28965,
+   "code": "MI_F_1",
+   "label": "MI F 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28966,
+   "code": "MI_Fs_1",
+   "label": "MI Fs 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28967,
+   "code": "MI_G_1",
+   "label": "MI G 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28968,
+   "code": "MI_Gs_1",
+   "label": "MI Gs 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28969,
+   "code": "MI_A_1",
+   "label": "MI A 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28970,
+   "code": "MI_As_1",
+   "label": "MI As 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28971,
+   "code": "MI_B_1",
+   "label": "MI B 1",
+   "category": "Custom"
+  },
+  {
+   "value": 28976,
+   "code": "MI_C_2",
+   "label": "MI C 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28977,
+   "code": "MI_Cs_2",
+   "label": "MI Cs 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28978,
+   "code": "MI_D_2",
+   "label": "MI D 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28979,
+   "code": "MI_Ds_2",
+   "label": "MI Ds 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28980,
+   "code": "MI_E_2",
+   "label": "MI E 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28981,
+   "code": "MI_F_2",
+   "label": "MI F 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28982,
+   "code": "MI_Fs_2",
+   "label": "MI Fs 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28983,
+   "code": "MI_G_2",
+   "label": "MI G 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28984,
+   "code": "MI_Gs_2",
+   "label": "MI Gs 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28985,
+   "code": "MI_A_2",
+   "label": "MI A 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28986,
+   "code": "MI_As_2",
+   "label": "MI As 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28987,
+   "code": "MI_B_2",
+   "label": "MI B 2",
+   "category": "Custom"
+  },
+  {
+   "value": 28992,
+   "code": "MI_C_3",
+   "label": "MI C 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28993,
+   "code": "MI_Cs_3",
+   "label": "MI Cs 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28994,
+   "code": "MI_D_3",
+   "label": "MI D 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28995,
+   "code": "MI_Ds_3",
+   "label": "MI Ds 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28996,
+   "code": "MI_E_3",
+   "label": "MI E 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28997,
+   "code": "MI_F_3",
+   "label": "MI F 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28998,
+   "code": "MI_Fs_3",
+   "label": "MI Fs 3",
+   "category": "Custom"
+  },
+  {
+   "value": 28999,
+   "code": "MI_G_3",
+   "label": "MI G 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29000,
+   "code": "MI_Gs_3",
+   "label": "MI Gs 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29001,
+   "code": "MI_A_3",
+   "label": "MI A 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29002,
+   "code": "MI_As_3",
+   "label": "MI As 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29003,
+   "code": "MI_B_3",
+   "label": "MI B 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29008,
+   "code": "MI_C_4",
+   "label": "MI C 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29009,
+   "code": "MI_Cs_4",
+   "label": "MI Cs 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29010,
+   "code": "MI_D_4",
+   "label": "MI D 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29011,
+   "code": "MI_Ds_4",
+   "label": "MI Ds 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29012,
+   "code": "MI_E_4",
+   "label": "MI E 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29013,
+   "code": "MI_F_4",
+   "label": "MI F 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29014,
+   "code": "MI_Fs_4",
+   "label": "MI Fs 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29015,
+   "code": "MI_G_4",
+   "label": "MI G 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29016,
+   "code": "MI_Gs_4",
+   "label": "MI Gs 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29017,
+   "code": "MI_A_4",
+   "label": "MI A 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29018,
+   "code": "MI_As_4",
+   "label": "MI As 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29019,
+   "code": "MI_B_4",
+   "label": "MI B 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29024,
+   "code": "MI_C_5",
+   "label": "MI C 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29025,
+   "code": "MI_Cs_5",
+   "label": "MI Cs 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29026,
+   "code": "MI_D_5",
+   "label": "MI D 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29027,
+   "code": "MI_Ds_5",
+   "label": "MI Ds 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29028,
+   "code": "MI_E_5",
+   "label": "MI E 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29029,
+   "code": "MI_F_5",
+   "label": "MI F 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29030,
+   "code": "MI_Fs_5",
+   "label": "MI Fs 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29031,
+   "code": "MI_G_5",
+   "label": "MI G 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29032,
+   "code": "MI_Gs_5",
+   "label": "MI Gs 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29033,
+   "code": "MI_A_5",
+   "label": "MI A 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29034,
+   "code": "MI_As_5",
+   "label": "MI As 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29035,
+   "code": "MI_B_5",
+   "label": "MI B 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29040,
+   "code": "MI_OCT_N2",
+   "label": "MI OCT N2",
+   "category": "Custom"
+  },
+  {
+   "value": 29041,
+   "code": "MI_OCT_N1",
+   "label": "MI OCT N1",
+   "category": "Custom"
+  },
+  {
+   "value": 29042,
+   "code": "MI_OCT_0",
+   "label": "MI OCT 0",
+   "category": "Custom"
+  },
+  {
+   "value": 29043,
+   "code": "MI_OCT_1",
+   "label": "MI OCT 1",
+   "category": "Custom"
+  },
+  {
+   "value": 29044,
+   "code": "MI_OCT_2",
+   "label": "MI OCT 2",
+   "category": "Custom"
+  },
+  {
+   "value": 29045,
+   "code": "MI_OCT_3",
+   "label": "MI OCT 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29046,
+   "code": "MI_OCT_4",
+   "label": "MI OCT 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29047,
+   "code": "MI_OCT_5",
+   "label": "MI OCT 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29048,
+   "code": "MI_OCT_6",
+   "label": "MI OCT 6",
+   "category": "Custom"
+  },
+  {
+   "value": 29049,
+   "code": "MI_OCT_7",
+   "label": "MI OCT 7",
+   "category": "Custom"
+  },
+  {
+   "value": 29050,
+   "code": "MI_OCTD",
+   "label": "MI OCTD",
+   "category": "Custom"
+  },
+  {
+   "value": 29051,
+   "code": "MI_OCTU",
+   "label": "MI OCTU",
+   "category": "Custom"
+  },
+  {
+   "value": 29056,
+   "code": "MI_TRNS_N6",
+   "label": "MI TRNS N6",
+   "category": "Custom"
+  },
+  {
+   "value": 29057,
+   "code": "MI_TRNS_N5",
+   "label": "MI TRNS N5",
+   "category": "Custom"
+  },
+  {
+   "value": 29058,
+   "code": "MI_TRNS_N4",
+   "label": "MI TRNS N4",
+   "category": "Custom"
+  },
+  {
+   "value": 29059,
+   "code": "MI_TRNS_N3",
+   "label": "MI TRNS N3",
+   "category": "Custom"
+  },
+  {
+   "value": 29060,
+   "code": "MI_TRNS_N2",
+   "label": "MI TRNS N2",
+   "category": "Custom"
+  },
+  {
+   "value": 29061,
+   "code": "MI_TRNS_N1",
+   "label": "MI TRNS N1",
+   "category": "Custom"
+  },
+  {
+   "value": 29062,
+   "code": "MI_TRNS_0",
+   "label": "MI TRNS 0",
+   "category": "Custom"
+  },
+  {
+   "value": 29063,
+   "code": "MI_TRNS_1",
+   "label": "MI TRNS 1",
+   "category": "Custom"
+  },
+  {
+   "value": 29064,
+   "code": "MI_TRNS_2",
+   "label": "MI TRNS 2",
+   "category": "Custom"
+  },
+  {
+   "value": 29065,
+   "code": "MI_TRNS_3",
+   "label": "MI TRNS 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29066,
+   "code": "MI_TRNS_4",
+   "label": "MI TRNS 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29067,
+   "code": "MI_TRNS_5",
+   "label": "MI TRNS 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29068,
+   "code": "MI_TRNS_6",
+   "label": "MI TRNS 6",
+   "category": "Custom"
+  },
+  {
+   "value": 29069,
+   "code": "MI_TRNSD",
+   "label": "MI TRNSD",
+   "category": "Custom"
+  },
+  {
+   "value": 29070,
+   "code": "MI_TRNSU",
+   "label": "MI TRNSU",
+   "category": "Custom"
+  },
+  {
+   "value": 29072,
+   "code": "MI_VEL_0",
+   "label": "MI VEL 0",
+   "category": "Custom"
+  },
+  {
+   "value": 29073,
+   "code": "MI_VEL_1",
+   "label": "MI VEL 1",
+   "category": "Custom"
+  },
+  {
+   "value": 29074,
+   "code": "MI_VEL_2",
+   "label": "MI VEL 2",
+   "category": "Custom"
+  },
+  {
+   "value": 29075,
+   "code": "MI_VEL_3",
+   "label": "MI VEL 3",
+   "category": "Custom"
+  },
+  {
+   "value": 29076,
+   "code": "MI_VEL_4",
+   "label": "MI VEL 4",
+   "category": "Custom"
+  },
+  {
+   "value": 29077,
+   "code": "MI_VEL_5",
+   "label": "MI VEL 5",
+   "category": "Custom"
+  },
+  {
+   "value": 29078,
+   "code": "MI_VEL_6",
+   "label": "MI VEL 6",
+   "category": "Custom"
+  },
+  {
+   "value": 29079,
+   "code": "MI_VEL_7",
+   "label": "MI VEL 7",
+   "category": "Custom"
+  },
+  {
+   "value": 29080,
+   "code": "MI_VEL_8",
+   "label": "MI VEL 8",
+   "category": "Custom"
+  },
+  {
+   "value": 29081,
+   "code": "MI_VEL_9",
+   "label": "MI VEL 9",
+   "category": "Custom"
+  },
+  {
+   "value": 29082,
+   "code": "MI_VEL_10",
+   "label": "MI VEL 10",
+   "category": "Custom"
+  },
+  {
+   "value": 29083,
+   "code": "MI_VELD",
+   "label": "MI VELD",
+   "category": "Custom"
+  },
+  {
+   "value": 29084,
+   "code": "MI_VELU",
+   "label": "MI VELU",
+   "category": "Custom"
+  },
+  {
+   "value": 29088,
+   "code": "MI_CH1",
+   "label": "MI CH1",
+   "category": "Custom"
+  },
+  {
+   "value": 29089,
+   "code": "MI_CH2",
+   "label": "MI CH2",
+   "category": "Custom"
+  },
+  {
+   "value": 29090,
+   "code": "MI_CH3",
+   "label": "MI CH3",
+   "category": "Custom"
+  },
+  {
+   "value": 29091,
+   "code": "MI_CH4",
+   "label": "MI CH4",
+   "category": "Custom"
+  },
+  {
+   "value": 29092,
+   "code": "MI_CH5",
+   "label": "MI CH5",
+   "category": "Custom"
+  },
+  {
+   "value": 29093,
+   "code": "MI_CH6",
+   "label": "MI CH6",
+   "category": "Custom"
+  },
+  {
+   "value": 29094,
+   "code": "MI_CH7",
+   "label": "MI CH7",
+   "category": "Custom"
+  },
+  {
+   "value": 29095,
+   "code": "MI_CH8",
+   "label": "MI CH8",
+   "category": "Custom"
+  },
+  {
+   "value": 29096,
+   "code": "MI_CH9",
+   "label": "MI CH9",
+   "category": "Custom"
+  },
+  {
+   "value": 29097,
+   "code": "MI_CH10",
+   "label": "MI CH10",
+   "category": "Custom"
+  },
+  {
+   "value": 29098,
+   "code": "MI_CH11",
+   "label": "MI CH11",
+   "category": "Custom"
+  },
+  {
+   "value": 29099,
+   "code": "MI_CH12",
+   "label": "MI CH12",
+   "category": "Custom"
+  },
+  {
+   "value": 29100,
+   "code": "MI_CH13",
+   "label": "MI CH13",
+   "category": "Custom"
+  },
+  {
+   "value": 29101,
+   "code": "MI_CH14",
+   "label": "MI CH14",
+   "category": "Custom"
+  },
+  {
+   "value": 29102,
+   "code": "MI_CH15",
+   "label": "MI CH15",
+   "category": "Custom"
+  },
+  {
+   "value": 29103,
+   "code": "MI_CH16",
+   "label": "MI CH16",
+   "category": "Custom"
+  },
+  {
+   "value": 29104,
+   "code": "MI_CHD",
+   "label": "MI CHD",
+   "category": "Custom"
+  },
+  {
+   "value": 29105,
+   "code": "MI_CHU",
+   "label": "MI CHU",
+   "category": "Custom"
+  },
+  {
+   "value": 29120,
+   "code": "MI_ALLOFF",
+   "label": "MI ALLOFF",
+   "category": "Custom"
+  },
+  {
+   "value": 29121,
+   "code": "MI_SUST",
+   "label": "MI SUST",
+   "category": "Custom"
+  },
+  {
+   "value": 29122,
+   "code": "MI_PORT",
+   "label": "MI PORT",
+   "category": "Custom"
+  },
+  {
+   "value": 29123,
+   "code": "MI_SOST",
+   "label": "MI SOST",
+   "category": "Custom"
+  },
+  {
+   "value": 29124,
+   "code": "MI_SOFT",
+   "label": "MI SOFT",
+   "category": "Custom"
+  },
+  {
+   "value": 29125,
+   "code": "MI_LEG",
+   "label": "MI LEG",
+   "category": "Custom"
+  },
+  {
+   "value": 29126,
+   "code": "MI_MOD",
+   "label": "MI MOD",
+   "category": "Custom"
+  },
+  {
+   "value": 29127,
+   "code": "MI_MODSD",
+   "label": "MI MODSD",
+   "category": "Custom"
+  },
+  {
+   "value": 29128,
+   "code": "MI_MODSU",
+   "label": "MI MODSU",
+   "category": "Custom"
+  },
+  {
+   "value": 29129,
+   "code": "MI_BENDD",
+   "label": "MI BENDD",
+   "category": "Custom"
+  },
+  {
+   "value": 29130,
+   "code": "MI_BENDU",
+   "label": "MI BENDU",
+   "category": "Custom"
+  },
+  {
+   "value": 29824,
+   "code": "AU_ON",
+   "label": "AU ON",
+   "category": "Custom"
+  },
+  {
+   "value": 29825,
+   "code": "AU_OFF",
+   "label": "AU OFF",
+   "category": "Custom"
+  },
+  {
+   "value": 29826,
+   "code": "AU_TOG",
+   "label": "AU TOG",
+   "category": "Custom"
+  },
+  {
+   "value": 29834,
+   "code": "CLICKY_TOGGLE",
+   "label": "CLICKY TOGGLE",
+   "category": "Custom"
+  },
+  {
+   "value": 29835,
+   "code": "CLICKY_ENABLE",
+   "label": "CLICKY ENABLE",
+   "category": "Custom"
+  },
+  {
+   "value": 29836,
+   "code": "CLICKY_DISABLE",
+   "label": "CLICKY DISABLE",
+   "category": "Custom"
+  },
+  {
+   "value": 29837,
+   "code": "CLICKY_UP",
+   "label": "CLICKY UP",
+   "category": "Custom"
+  },
+  {
+   "value": 29838,
+   "code": "CLICKY_DOWN",
+   "label": "CLICKY DOWN",
+   "category": "Custom"
+  },
+  {
+   "value": 29839,
+   "code": "CLICKY_RESET",
+   "label": "CLICKY RESET",
+   "category": "Custom"
+  },
+  {
+   "value": 29840,
+   "code": "MU_ON",
+   "label": "MU ON",
+   "category": "Custom"
+  },
+  {
+   "value": 29841,
+   "code": "MU_OFF",
+   "label": "MU OFF",
+   "category": "Custom"
+  },
+  {
+   "value": 29842,
+   "code": "MU_TOG",
+   "label": "MU TOG",
+   "category": "Custom"
+  },
+  {
+   "value": 29843,
+   "code": "MU_MOD",
+   "label": "MU MOD",
+   "category": "Custom"
+  },
+  {
+   "value": 30464,
+   "code": "QK_MACRO_0",
+   "label": "M0",
+   "category": "Macro"
+  },
+  {
+   "value": 30465,
+   "code": "QK_MACRO_1",
+   "label": "M1",
+   "category": "Macro"
+  },
+  {
+   "value": 30466,
+   "code": "QK_MACRO_2",
+   "label": "M2",
+   "category": "Macro"
+  },
+  {
+   "value": 30467,
+   "code": "QK_MACRO_3",
+   "label": "M3",
+   "category": "Macro"
+  },
+  {
+   "value": 30468,
+   "code": "QK_MACRO_4",
+   "label": "M4",
+   "category": "Macro"
+  },
+  {
+   "value": 30469,
+   "code": "QK_MACRO_5",
+   "label": "M5",
+   "category": "Macro"
+  },
+  {
+   "value": 30470,
+   "code": "QK_MACRO_6",
+   "label": "M6",
+   "category": "Macro"
+  },
+  {
+   "value": 30471,
+   "code": "QK_MACRO_7",
+   "label": "M7",
+   "category": "Macro"
+  },
+  {
+   "value": 30472,
+   "code": "QK_MACRO_8",
+   "label": "M8",
+   "category": "Macro"
+  },
+  {
+   "value": 30473,
+   "code": "QK_MACRO_9",
+   "label": "M9",
+   "category": "Macro"
+  },
+  {
+   "value": 30474,
+   "code": "QK_MACRO_10",
+   "label": "M10",
+   "category": "Macro"
+  },
+  {
+   "value": 30475,
+   "code": "QK_MACRO_11",
+   "label": "M11",
+   "category": "Macro"
+  },
+  {
+   "value": 30476,
+   "code": "QK_MACRO_12",
+   "label": "M12",
+   "category": "Macro"
+  },
+  {
+   "value": 30477,
+   "code": "QK_MACRO_13",
+   "label": "M13",
+   "category": "Macro"
+  },
+  {
+   "value": 30478,
+   "code": "QK_MACRO_14",
+   "label": "M14",
+   "category": "Macro"
+  },
+  {
+   "value": 30479,
+   "code": "QK_MACRO_15",
+   "label": "M15",
+   "category": "Macro"
+  },
+  {
+   "value": 30720,
+   "code": "BL_ON",
+   "label": "BL ON",
+   "category": "Lightning"
+  },
+  {
+   "value": 30721,
+   "code": "BL_OFF",
+   "label": "BL OFF",
+   "category": "Lightning"
+  },
+  {
+   "value": 30722,
+   "code": "BL_TOGG",
+   "label": "BL TOGG",
+   "category": "Lightning"
+  },
+  {
+   "value": 30723,
+   "code": "BL_DEC",
+   "label": "BL DEC",
+   "category": "Lightning"
+  },
+  {
+   "value": 30724,
+   "code": "BL_INC",
+   "label": "BL INC",
+   "category": "Lightning"
+  },
+  {
+   "value": 30725,
+   "code": "BL_STEP",
+   "label": "BL STEP",
+   "category": "Lightning"
+  },
+  {
+   "value": 30726,
+   "code": "BL_BRTG",
+   "label": "BL BRTG",
+   "category": "Lightning"
+  },
+  {
+   "value": 30752,
+   "code": "RGB_TOG",
+   "label": "RGB TOG",
+   "category": "Lightning"
+  },
+  {
+   "value": 30753,
+   "code": "RGB_MOD",
+   "label": "RGB MOD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30754,
+   "code": "RGB_RMOD",
+   "label": "RGB RMOD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30755,
+   "code": "RGB_HUI",
+   "label": "RGB HUI",
+   "category": "Lightning"
+  },
+  {
+   "value": 30756,
+   "code": "RGB_HUD",
+   "label": "RGB HUD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30757,
+   "code": "RGB_SAI",
+   "label": "RGB SAI",
+   "category": "Lightning"
+  },
+  {
+   "value": 30758,
+   "code": "RGB_SAD",
+   "label": "RGB SAD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30759,
+   "code": "RGB_VAI",
+   "label": "RGB VAI",
+   "category": "Lightning"
+  },
+  {
+   "value": 30760,
+   "code": "RGB_VAD",
+   "label": "RGB VAD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30761,
+   "code": "RGB_SPI",
+   "label": "RGB SPI",
+   "category": "Lightning"
+  },
+  {
+   "value": 30762,
+   "code": "RGB_SPD",
+   "label": "RGB SPD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30763,
+   "code": "RGB_M_P",
+   "label": "RGB M P",
+   "category": "Lightning"
+  },
+  {
+   "value": 30764,
+   "code": "RGB_M_B",
+   "label": "RGB M B",
+   "category": "Lightning"
+  },
+  {
+   "value": 30765,
+   "code": "RGB_M_R",
+   "label": "RGB M R",
+   "category": "Lightning"
+  },
+  {
+   "value": 30766,
+   "code": "RGB_M_SW",
+   "label": "RGB M SW",
+   "category": "Lightning"
+  },
+  {
+   "value": 30767,
+   "code": "RGB_M_SN",
+   "label": "RGB M SN",
+   "category": "Lightning"
+  },
+  {
+   "value": 30768,
+   "code": "RGB_M_K",
+   "label": "RGB M K",
+   "category": "Lightning"
+  },
+  {
+   "value": 30769,
+   "code": "RGB_M_X",
+   "label": "RGB M X",
+   "category": "Lightning"
+  },
+  {
+   "value": 30770,
+   "code": "RGB_M_G",
+   "label": "RGB M G",
+   "category": "Lightning"
+  },
+  {
+   "value": 30771,
+   "code": "RGB_MODE_RGBTEST",
+   "label": "RGB MODE RGBTEST",
+   "category": "Lightning"
+  },
+  {
+   "value": 30784,
+   "code": "RM_ON",
+   "label": "RM ON",
+   "category": "Lightning"
+  },
+  {
+   "value": 30785,
+   "code": "RM_OFF",
+   "label": "RM OFF",
+   "category": "Lightning"
+  },
+  {
+   "value": 30786,
+   "code": "RM_TOGG",
+   "label": "RM TOGG",
+   "category": "Lightning"
+  },
+  {
+   "value": 30787,
+   "code": "RM_NEXT",
+   "label": "RM NEXT",
+   "category": "Lightning"
+  },
+  {
+   "value": 30788,
+   "code": "RM_PREV",
+   "label": "RM PREV",
+   "category": "Lightning"
+  },
+  {
+   "value": 30789,
+   "code": "RM_HUEU",
+   "label": "RM HUEU",
+   "category": "Lightning"
+  },
+  {
+   "value": 30790,
+   "code": "RM_HUED",
+   "label": "RM HUED",
+   "category": "Lightning"
+  },
+  {
+   "value": 30791,
+   "code": "RM_SATU",
+   "label": "RM SATU",
+   "category": "Lightning"
+  },
+  {
+   "value": 30792,
+   "code": "RM_SATD",
+   "label": "RM SATD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30793,
+   "code": "RM_VALU",
+   "label": "RM VALU",
+   "category": "Lightning"
+  },
+  {
+   "value": 30794,
+   "code": "RM_VALD",
+   "label": "RM VALD",
+   "category": "Lightning"
+  },
+  {
+   "value": 30795,
+   "code": "RM_SPDU",
+   "label": "RM SPDU",
+   "category": "Lightning"
+  },
+  {
+   "value": 30796,
+   "code": "RM_SPDD",
+   "label": "RM SPDD",
+   "category": "Lightning"
+  },
+  {
+   "value": 31744,
+   "code": "RESET",
+   "label": "RESET",
+   "category": "Special"
+  },
+  {
+   "value": 31746,
+   "code": "DEBUG",
+   "label": "DEBUG",
+   "category": "Special"
+  },
+  {
+   "value": 31747,
+   "code": "QK_CLEAR_EEPROM",
+   "label": "CLEAR EEPROM",
+   "category": "Special"
+  },
+  {
+   "value": 31760,
+   "code": "KC_ASDN",
+   "label": "ASDN",
+   "category": "Special"
+  },
+  {
+   "value": 31761,
+   "code": "KC_ASUP",
+   "label": "ASUP",
+   "category": "Special"
+  },
+  {
+   "value": 31762,
+   "code": "KC_ASRP",
+   "label": "ASRP",
+   "category": "Special"
+  },
+  {
+   "value": 31763,
+   "code": "KC_ASON",
+   "label": "ASON",
+   "category": "Special"
+  },
+  {
+   "value": 31764,
+   "code": "KC_ASOFF",
+   "label": "ASOFF",
+   "category": "Special"
+  },
+  {
+   "value": 31765,
+   "code": "KC_ASTG",
+   "label": "ASTG",
+   "category": "Special"
+  },
+  {
+   "value": 31766,
+   "code": "KC_GESC",
+   "label": "GESC",
+   "category": "Custom"
+  },
+  {
+   "value": 31767,
+   "code": "VLK_TOG",
+   "label": "VLK TOG",
+   "category": "Special"
+  },
+  {
+   "value": 31768,
+   "code": "KC_LCPO",
+   "label": "LCPO",
+   "category": "Custom"
+  },
+  {
+   "value": 31769,
+   "code": "KC_RCPC",
+   "label": "RCPC",
+   "category": "Custom"
+  },
+  {
+   "value": 31770,
+   "code": "KC_LSPO",
+   "label": "LSPO",
+   "category": "Custom"
+  },
+  {
+   "value": 31771,
+   "code": "KC_RSPC",
+   "label": "RSPC",
+   "category": "Custom"
+  },
+  {
+   "value": 31772,
+   "code": "KC_LAPO",
+   "label": "LAPO",
+   "category": "Custom"
+  },
+  {
+   "value": 31773,
+   "code": "KC_RAPC",
+   "label": "RAPC",
+   "category": "Custom"
+  },
+  {
+   "value": 31774,
+   "code": "KC_SFTENT",
+   "label": "SFTENT",
+   "category": "Special"
+  },
+  {
+   "value": 31776,
+   "code": "OUT_AUTO",
+   "label": "OUT AUTO",
+   "category": "Custom"
+  },
+  {
+   "value": 31777,
+   "code": "OUT_USB",
+   "label": "OUT USB",
+   "category": "Custom"
+  },
+  {
+   "value": 31808,
+   "code": "HPT_ON",
+   "label": "HPT ON",
+   "category": "Custom"
+  },
+  {
+   "value": 31809,
+   "code": "HPT_OFF",
+   "label": "HPT OFF",
+   "category": "Custom"
+  },
+  {
+   "value": 31810,
+   "code": "HPT_TOG",
+   "label": "HPT TOG",
+   "category": "Custom"
+  },
+  {
+   "value": 31811,
+   "code": "HPT_RST",
+   "label": "HPT RST",
+   "category": "Custom"
+  },
+  {
+   "value": 31812,
+   "code": "HPT_FBK",
+   "label": "HPT FBK",
+   "category": "Custom"
+  },
+  {
+   "value": 31813,
+   "code": "HPT_BUZ",
+   "label": "HPT BUZ",
+   "category": "Custom"
+  },
+  {
+   "value": 31814,
+   "code": "HPT_MODI",
+   "label": "HPT MODI",
+   "category": "Custom"
+  },
+  {
+   "value": 31815,
+   "code": "HPT_MODD",
+   "label": "HPT MODD",
+   "category": "Custom"
+  },
+  {
+   "value": 31816,
+   "code": "HPT_CONT",
+   "label": "HPT CONT",
+   "category": "Custom"
+  },
+  {
+   "value": 31817,
+   "code": "HPT_CONI",
+   "label": "HPT CONI",
+   "category": "Custom"
+  },
+  {
+   "value": 31818,
+   "code": "HPT_COND",
+   "label": "HPT COND",
+   "category": "Custom"
+  },
+  {
+   "value": 31819,
+   "code": "HPT_DWLI",
+   "label": "HPT DWLI",
+   "category": "Custom"
+  },
+  {
+   "value": 31820,
+   "code": "HPT_DWLD",
+   "label": "HPT DWLD",
+   "category": "Custom"
+  },
+  {
+   "value": 31824,
+   "code": "CMB_ON",
+   "label": "CMB ON",
+   "category": "Special"
+  },
+  {
+   "value": 31825,
+   "code": "CMB_OFF",
+   "label": "CMB OFF",
+   "category": "Special"
+  },
+  {
+   "value": 31826,
+   "code": "CMB_TOG",
+   "label": "CMB TOG",
+   "category": "Special"
+  },
+  {
+   "value": 31827,
+   "code": "DYN_REC_START1",
+   "label": "DYN REC START1",
+   "category": "Macro"
+  },
+  {
+   "value": 31828,
+   "code": "DYN_REC_START2",
+   "label": "DYN REC START2",
+   "category": "Macro"
+  },
+  {
+   "value": 31829,
+   "code": "DYN_REC_STOP",
+   "label": "DYN REC STOP",
+   "category": "Macro"
+  },
+  {
+   "value": 31830,
+   "code": "DYN_MACRO_PLAY1",
+   "label": "DYN MACRO PLAY1",
+   "category": "Macro"
+  },
+  {
+   "value": 31831,
+   "code": "DYN_MACRO_PLAY2",
+   "label": "DYN MACRO PLAY2",
+   "category": "Macro"
+  },
+  {
+   "value": 31863,
+   "code": "FN_MO13",
+   "label": "FN MO13",
+   "category": "Layers"
+  },
+  {
+   "value": 31864,
+   "code": "FN_MO23",
+   "label": "FN MO23",
+   "category": "Layers"
+  }
+ ]
+}
