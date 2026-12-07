@@ -47,10 +47,25 @@ public sealed class KbState
     public List<int> ExternalDisabledEffects { get; set; } = new(); // trim editor
     public string ExternalDevice { get; set; } = "";   // "VID:PID" of the last device
     public string ExternalDeviceName { get; set; } = ""; // friendly name ("Essential75 Keyboard")
-    // Tray flyout control visibility (Settings page "Tray flyout" section): each
-    // element of a device block can be hidden from the flyout entirely. Defaults
-    // are all-on (a fresh install shows everything the current build shows).
-    public bool TrayShowSyncButton { get; set; } = true;   // global Keyboard Sync row
+    // Tray flyout layout (Settings > Customization > Tray flyout controls).
+    // Pages can be disabled, their sections reordered / hidden, and the shared
+    // keyboard controls are toggled once for every device block.
+    public bool TrayShowLaptopPage { get; set; } = true;
+    public bool TrayShowKeyboardPage { get; set; } = true;
+    public string TrayLastPage { get; set; } = "laptop";             // laptop | keyboard
+    public string TrayLaptopOrder { get; set; } = "profile;fanmode;builtinkb;flexicharge;osd";
+    public string TrayLaptopHidden { get; set; } = "";
+    public string TrayKeyboardOrder { get; set; } = "builtinkb;external";
+    public string TrayKeyboardHidden { get; set; } = "";
+    public bool TrayShowBacklightSwitch { get; set; } = true;
+    public bool TrayShowBrightness { get; set; } = true;
+    public bool TrayShowSpeed { get; set; } = true;
+    public bool TrayShowRecent { get; set; } = true;
+    public bool TrayShowFavorite { get; set; } = true;
+
+    // Retired per-device / global-sync visibility flags. Parsed only so old
+    // state.ini files can migrate into the unified TrayShow* flags above.
+    public bool TrayShowSyncButton { get; set; } = true;
     public bool TrayInternalBrightness { get; set; } = true;
     public bool TrayInternalSpeed { get; set; } = true;
     public bool TrayInternalRecent { get; set; } = true;
@@ -83,7 +98,17 @@ public sealed class KbState
     public bool OsdEnabled { get; set; } = true;
     public string OsdStyle { get; set; } = "full";       // full | compact
     public string OsdPosition { get; set; } = "bottom-center"; // bottom-left/center/right, top-left/center/right
-    public string OsdBackdrop { get; set; } = "acrylic"; // acrylic | dark
+    public string OsdBackdrop { get; set; } = "acrylic"; // acrylic | mica | micaAlt | none
+    public string OsdAnimation { get; set; } = "win11";  // win11 (slide from behind the taskbar) | fade
+    public bool OsdPauseInGames { get; set; } = true;    // hide the pill while a full-screen app runs
+
+    // Per lock key (Caps / Num / Scroll Lock, Insert), read from Windows itself.
+    // On by default (full replacement of the stock OSD and FluentFlyout); each
+    // can be switched off so another app's flyout is not duplicated.
+    public bool OsdLockCaps { get; set; } = true;
+    public bool OsdLockNum { get; set; } = true;
+    public bool OsdLockScroll { get; set; } = true;
+    public bool OsdLockInsert { get; set; } = true;
 }
 
 public static class StateStore
@@ -134,6 +159,14 @@ public static class StateStore
 
             string? section = null;
             var palettes = new Dictionary<string, string>();
+
+            // Nullable so an explicit new key wins over the retired pair; absent
+            // keys fall back to the defaults (all shown).
+            bool? showBright = null, showSpeed = null, showRecent = null, showFav = null;
+            bool? oldIntBright = null, oldExtBright = null;
+            bool? oldIntSpeed = null, oldExtSpeed = null;
+            bool? oldIntRecent = null, oldExtRecent = null;
+            bool? oldIntFav = null, oldExtFav = null;
 
             foreach (var rawLine in File.ReadAllLines(FilePath))
             {
@@ -300,32 +333,82 @@ public static class StateStore
                     case ("External", "DeviceName"):
                         state.ExternalDeviceName = value;
                         break;
+                    // New unified layout keys.
+                    case ("Tray", "ShowLaptopPage"):
+                        state.TrayShowLaptopPage = value == "1";
+                        break;
+                    case ("Tray", "ShowKeyboardPage"):
+                        state.TrayShowKeyboardPage = value == "1";
+                        break;
+                    case ("Tray", "LastPage"):
+                        state.TrayLastPage = value.ToLowerInvariant() switch
+                        {
+                            "laptop" or "keyboard" => value.ToLowerInvariant(),
+                            _ => "laptop",
+                        };
+                        break;
+                    case ("Tray", "LaptopOrder"):
+                        state.TrayLaptopOrder = value;
+                        break;
+                    case ("Tray", "LaptopHidden"):
+                        state.TrayLaptopHidden = value;
+                        break;
+                    case ("Tray", "KeyboardOrder"):
+                        state.TrayKeyboardOrder = value;
+                        break;
+                    case ("Tray", "KeyboardHidden"):
+                        state.TrayKeyboardHidden = value;
+                        break;
+                    case ("Tray", "ShowBacklightSwitch"):
+                        state.TrayShowBacklightSwitch = value == "1";
+                        break;
+                    case ("Tray", "ShowBrightness"):
+                        showBright = value == "1";
+                        break;
+                    case ("Tray", "ShowSpeed"):
+                        showSpeed = value == "1";
+                        break;
+                    case ("Tray", "ShowRecent"):
+                        showRecent = value == "1";
+                        break;
+                    case ("Tray", "ShowFavorite"):
+                        showFav = value == "1";
+                        break;
+                    // Retired keys: captured for one-version migration only.
                     case ("Tray", "SyncButton"):
                         state.TrayShowSyncButton = value == "1";
                         break;
                     case ("Tray", "InternalBrightness"):
                         state.TrayInternalBrightness = value == "1";
+                        oldIntBright = state.TrayInternalBrightness;
                         break;
                     case ("Tray", "InternalSpeed"):
                         state.TrayInternalSpeed = value == "1";
+                        oldIntSpeed = state.TrayInternalSpeed;
                         break;
                     case ("Tray", "InternalRecent"):
                         state.TrayInternalRecent = value == "1";
+                        oldIntRecent = state.TrayInternalRecent;
                         break;
                     case ("Tray", "InternalFavorite"):
                         state.TrayInternalFavorite = value == "1";
+                        oldIntFav = state.TrayInternalFavorite;
                         break;
                     case ("Tray", "ExternalBrightness"):
                         state.TrayExternalBrightness = value == "1";
+                        oldExtBright = state.TrayExternalBrightness;
                         break;
                     case ("Tray", "ExternalSpeed"):
                         state.TrayExternalSpeed = value == "1";
+                        oldExtSpeed = state.TrayExternalSpeed;
                         break;
                     case ("Tray", "ExternalRecent"):
                         state.TrayExternalRecent = value == "1";
+                        oldExtRecent = state.TrayExternalRecent;
                         break;
                     case ("Tray", "ExternalFavorite"):
                         state.TrayExternalFavorite = value == "1";
+                        oldExtFav = state.TrayExternalFavorite;
                         break;
                     case ("Osd", "Enabled"):
                         state.OsdEnabled = value == "1";
@@ -337,8 +420,30 @@ public static class StateStore
                         or "top-left" or "top-center" or "top-right":
                         state.OsdPosition = value;
                         break;
-                    case ("Osd", "Backdrop") when value is "acrylic" or "dark":
+                    case ("Osd", "Backdrop") when value is "acrylic" or "mica" or "micaAlt" or "none":
                         state.OsdBackdrop = value;
+                        break;
+                    case ("Osd", "Backdrop") when value == "dark":
+                        // The opaque "Dark" option was removed; the default material replaces it.
+                        state.OsdBackdrop = "acrylic";
+                        break;
+                    case ("Osd", "Animation") when value is "win11" or "fade":
+                        state.OsdAnimation = value;
+                        break;
+                    case ("Osd", "PauseInGames"):
+                        state.OsdPauseInGames = value == "1";
+                        break;
+                    case ("Osd", "LockCaps"):
+                        state.OsdLockCaps = value == "1";
+                        break;
+                    case ("Osd", "LockNum"):
+                        state.OsdLockNum = value == "1";
+                        break;
+                    case ("Osd", "LockScroll"):
+                        state.OsdLockScroll = value == "1";
+                        break;
+                    case ("Osd", "LockInsert"):
+                        state.OsdLockInsert = value == "1";
                         break;
                     default:
                         if (section.StartsWith("Palette_") && key == "Colors")
@@ -348,6 +453,31 @@ public static class StateStore
                         break;
                 }
             }
+
+            // Tray migration: the retired per-device flags collapse into one
+            // switch per shared keyboard-control row. An explicit new key wins;
+            // otherwise show the row if either device previously showed it.
+            if (showBright is null && (oldIntBright is not null || oldExtBright is not null))
+            {
+                showBright = (oldIntBright ?? false) || (oldExtBright ?? false);
+            }
+            if (showSpeed is null && (oldIntSpeed is not null || oldExtSpeed is not null))
+            {
+                showSpeed = (oldIntSpeed ?? false) || (oldExtSpeed ?? false);
+            }
+            if (showRecent is null && (oldIntRecent is not null || oldExtRecent is not null))
+            {
+                showRecent = (oldIntRecent ?? false) || (oldExtRecent ?? false);
+            }
+            if (showFav is null && (oldIntFav is not null || oldExtFav is not null))
+            {
+                showFav = (oldIntFav ?? false) || (oldExtFav ?? false);
+            }
+
+            state.TrayShowBrightness = showBright ?? state.TrayShowBrightness;
+            state.TrayShowSpeed = showSpeed ?? state.TrayShowSpeed;
+            state.TrayShowRecent = showRecent ?? state.TrayShowRecent;
+            state.TrayShowFavorite = showFav ?? state.TrayShowFavorite;
 
             // Explicit palettes from the file replace the defaults; missing ones keep them.
             foreach (var (key, iniName) in new[]
@@ -468,21 +598,30 @@ public static class StateStore
                 sb.AppendLine($"DeviceName={state.ExternalDeviceName}");
                 sb.AppendLine();
                 sb.AppendLine("[Tray]");
-                sb.AppendLine($"SyncButton={(state.TrayShowSyncButton ? 1 : 0)}");
-                sb.AppendLine($"InternalBrightness={(state.TrayInternalBrightness ? 1 : 0)}");
-                sb.AppendLine($"InternalSpeed={(state.TrayInternalSpeed ? 1 : 0)}");
-                sb.AppendLine($"InternalRecent={(state.TrayInternalRecent ? 1 : 0)}");
-                sb.AppendLine($"InternalFavorite={(state.TrayInternalFavorite ? 1 : 0)}");
-                sb.AppendLine($"ExternalBrightness={(state.TrayExternalBrightness ? 1 : 0)}");
-                sb.AppendLine($"ExternalSpeed={(state.TrayExternalSpeed ? 1 : 0)}");
-                sb.AppendLine($"ExternalRecent={(state.TrayExternalRecent ? 1 : 0)}");
-                sb.AppendLine($"ExternalFavorite={(state.TrayExternalFavorite ? 1 : 0)}");
+                sb.AppendLine($"ShowLaptopPage={(state.TrayShowLaptopPage ? 1 : 0)}");
+                sb.AppendLine($"ShowKeyboardPage={(state.TrayShowKeyboardPage ? 1 : 0)}");
+                sb.AppendLine($"LastPage={state.TrayLastPage}");
+                sb.AppendLine($"LaptopOrder={state.TrayLaptopOrder}");
+                sb.AppendLine($"LaptopHidden={state.TrayLaptopHidden}");
+                sb.AppendLine($"KeyboardOrder={state.TrayKeyboardOrder}");
+                sb.AppendLine($"KeyboardHidden={state.TrayKeyboardHidden}");
+                sb.AppendLine($"ShowBacklightSwitch={(state.TrayShowBacklightSwitch ? 1 : 0)}");
+                sb.AppendLine($"ShowBrightness={(state.TrayShowBrightness ? 1 : 0)}");
+                sb.AppendLine($"ShowSpeed={(state.TrayShowSpeed ? 1 : 0)}");
+                sb.AppendLine($"ShowRecent={(state.TrayShowRecent ? 1 : 0)}");
+                sb.AppendLine($"ShowFavorite={(state.TrayShowFavorite ? 1 : 0)}");
                 sb.AppendLine();
                 sb.AppendLine("[Osd]");
                 sb.AppendLine($"Enabled={(state.OsdEnabled ? 1 : 0)}");
                 sb.AppendLine($"Style={state.OsdStyle}");
                 sb.AppendLine($"Position={state.OsdPosition}");
                 sb.AppendLine($"Backdrop={state.OsdBackdrop}");
+                sb.AppendLine($"Animation={state.OsdAnimation}");
+                sb.AppendLine($"PauseInGames={(state.OsdPauseInGames ? 1 : 0)}");
+                sb.AppendLine($"LockCaps={(state.OsdLockCaps ? 1 : 0)}");
+                sb.AppendLine($"LockNum={(state.OsdLockNum ? 1 : 0)}");
+                sb.AppendLine($"LockScroll={(state.OsdLockScroll ? 1 : 0)}");
+                sb.AppendLine($"LockInsert={(state.OsdLockInsert ? 1 : 0)}");
 
                 // Write to a temp file and move over the top so the helper never
                 // reads a half-written file.
@@ -554,6 +693,14 @@ public static class StateStore
            .ToList();
 
     public static Color? ParseColorSafe(string hex) => ParseColor(hex);
+
+    /// <summary>Splits a semicolon-separated layout key list, dropping blanks.</summary>
+    public static List<string> ParseKeys(string csv) => csv
+        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToList();
+
+    /// <summary>Joins layout keys into the canonical semicolon-separated form.</summary>
+    public static string JoinKeys(IEnumerable<string> keys) => string.Join(';', keys);
 
     public static List<Color> ParseRecentColors(string csv) => csv
         .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

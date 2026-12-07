@@ -7,6 +7,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
@@ -25,10 +26,12 @@ namespace ClevoKbGui
     /// </summary>
     public sealed partial class TrayFlyoutWindow : Window
     {
-        private const int FlyoutWidth = 380;
-        // 380 - 2x16 page padding - 2x12 layer padding - 2x16 card padding
+        // Matches the Windows 11 Quick Settings panel width (reference ~360dp;
+        // the live Win+A measurement could not be automated on this machine).
+        private const int FlyoutWidth = 360;
+        // 360 - 2x16 page padding - 2x12 layer padding - 2x16 card padding
         // - 2x1 card border - fudge.
-        private const double ChipAreaWidth = 286;
+        private const double ChipAreaWidth = 266;
         private const double ChipGap = 6.0;   // app chip-gap token
         private const int ChipMaxLines = 2;
         // Vertical gap the flyout floats above the taskbar with (Quick
@@ -87,7 +90,17 @@ namespace ClevoKbGui
         // Frame navigation; AttachKeyboardTab re-binds the host's builders to
         // the new instance (the ExternalPage RegisterTab pattern).
         private TrayKeyboardTabPage? _keyboardTab;
+        private TrayLaptopTabPage? _laptopTab;
         private int _previousTabIndex = 1; // Keyboard is the default tab
+        private bool _onLaptopTab;
+        private bool _suppressTabSelection;
+        private readonly List<ToggleButton> _laptopProfileTiles = new();
+        private readonly List<ToggleButton> _laptopFanTiles = new();
+        private readonly List<ToggleButton> _laptopChargeTiles = new();
+        private ToggleSwitch? _laptopOsdToggle;
+        private Slider? _laptopFanOffsetSlider;
+        private TextBlock? _laptopFanOffsetLabel;
+        private readonly DispatcherQueueTimer _laptopFanDebounce;
 
         // Flyout anchor (batch item 3): the tray icon's screen rect, captured
         // ONCE per open from Shell_NotifyIconGetRect. Every later resize
@@ -195,8 +208,13 @@ namespace ClevoKbGui
             _extApplyDebounce.IsRepeating = false;
             _extApplyDebounce.Tick += async (_, _) => await ApplyExternalNow();
 
-            // Batch item 1: open on the Keyboard tab (Laptop has no content yet).
-            NavigateToTabIndex(1);
+            _laptopFanDebounce = _dispatcher.CreateTimer();
+            _laptopFanDebounce.Interval = TimeSpan.FromMilliseconds(400);
+            _laptopFanDebounce.IsRepeating = false;
+            _laptopFanDebounce.Tick += (_, _) => ApplyLaptopFanOffset();
+
+            // Restore the last page the user viewed, honouring page enablement.
+            ApplyPageEnablement();
 
             // Batch item 4d: render the backlight toggle from the persisted
             // last-known value immediately (brightness 0 == the off state, the
@@ -214,8 +232,65 @@ namespace ClevoKbGui
                 return;
             }
 
+            if (_suppressTabSelection)
+            {
+                return;
+            }
+
             var index = sender.Items.IndexOf(sender.SelectedItem);
-            NavigateToTabIndex(index < 0 ? 1 : index);
+            if (index < 0)
+            {
+                index = 1;
+            }
+
+            // Disabled pages cannot be selected even if the bar is visible.
+            if ((index == 0 && !State.TrayShowLaptopPage) || (index == 1 && !State.TrayShowKeyboardPage))
+            {
+                ApplyPageEnablement();
+                return;
+            }
+
+            State.TrayLastPage = index == 0 ? "laptop" : "keyboard";
+            _shell.SaveState(applyLighting: false);
+            NavigateToTabIndex(index);
+        }
+
+        /// <summary>Shows/hides the tabs from Settings and keeps the current page valid.</summary>
+        private void ApplyPageEnablement()
+        {
+            var laptop = State.TrayShowLaptopPage;
+            var keyboard = State.TrayShowKeyboardPage;
+
+            TabSelector.Visibility = laptop && keyboard ? Visibility.Visible : Visibility.Collapsed;
+            TabFrame.Visibility = laptop || keyboard ? Visibility.Visible : Visibility.Collapsed;
+            EmptyState.Visibility = laptop || keyboard ? Visibility.Collapsed : Visibility.Visible;
+
+            if (!laptop && !keyboard)
+            {
+                return;
+            }
+
+            var index = State.TrayLastPage == "laptop" ? 0 : 1;
+            if (laptop && !keyboard)
+            {
+                index = 0;
+            }
+            else if (!laptop && keyboard)
+            {
+                index = 1;
+            }
+
+            _suppressTabSelection = true;
+            try
+            {
+                TabSelector.SelectedItem = index == 0 ? SelectorBarItemLaptop : SelectorBarItemKeyboard;
+            }
+            finally
+            {
+                _suppressTabSelection = false;
+            }
+
+            NavigateToTabIndex(index);
         }
 
         /// <summary>
@@ -262,16 +337,53 @@ namespace ClevoKbGui
         internal void AttachKeyboardTab(TrayKeyboardTabPage page)
         {
             _keyboardTab = page;
-            // Batch item 8: the global sync row hides entirely when the
-            // Settings toggle is off (not greyed out).
-            page.SyncRow.Visibility = State.TrayShowSyncButton ? Visibility.Visible : Visibility.Collapsed;
+            _onLaptopTab = false;
             RenderBlocks();
             UpdateHeader();
             UpdateMenuStates();
-            SyncToggleEcho(State.ExternalSync);
             // The attach already rendered exactly this layout; reset the
             // signature so the next poll tick does not rebuild again.
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+        }
+
+        /// <summary>Called by TrayLaptopTabPage.OnNavigatedTo on every show.</summary>
+        internal void AttachLaptopTab(TrayLaptopTabPage page)
+        {
+            _laptopTab = page;
+            _onLaptopTab = true;
+            RenderLaptop();
+            UpdateHeader();
+            UpdateMenuStates();
+            _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+        }
+
+        /// <summary>Re-applies the tray layout after Settings changed pages/order/visibility.</summary>
+        public void ReloadLayout()
+        {
+            ApplyPageEnablement();
+            RenderActiveTab();
+            UpdateHeader();
+            UpdateMenuStates();
+            _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+
+            if (_shown && AppWindow.IsVisible && !_animatingSize)
+            {
+                FitToContent();
+                AnimateFlyoutHeight(MeasureContentHeightPx());
+                PositionAtTray();
+            }
+        }
+
+        private void RenderActiveTab()
+        {
+            if (_onLaptopTab)
+            {
+                RenderLaptop();
+            }
+            else
+            {
+                RenderBlocks();
+            }
         }
 
         // ---------------------------------------------------------------- show / hide
@@ -335,10 +447,10 @@ namespace ClevoKbGui
             // icon's actual screen rect (taskbar position + orientation aware),
             // never from the cursor. Later content resizes reuse this anchor.
             ComputeTrayAnchor();
-            RenderBlocks();
+            ApplyPageEnablement();
+            RenderActiveTab();
             UpdateHeader();
             UpdateMenuStates();
-            SyncToggleEcho(State.ExternalSync);
             // The show path already rendered exactly this layout; without this
             // the first poll tick would rebuild again and fire a bottom-pinned
             // resize animation off the stale pre-content position (observed:
@@ -662,9 +774,9 @@ namespace ClevoKbGui
             if (signature != _blockSignature)
             {
                 _blockSignature = signature;
-                if (_keyboardTab is not null)
+                if (_onLaptopTab ? _laptopTab is not null : _keyboardTab is not null)
                 {
-                    RenderBlocks();
+                    RenderActiveTab();
                     var measured = MeasureContentHeightPx();
                     App.Log($"flyout: rebuild blocks, measured h={measured} (window {AppWindow.Size.Height})");
                     AnimateFlyoutHeight(measured);
@@ -683,10 +795,11 @@ namespace ClevoKbGui
         private string ComputeSignature(bool helperRunning) =>
             $"{helperRunning}|{State.ExternalSync}|{_shell.ViaHid.IsConnected}|{ProductName()}"
             + $"|{State.PinnedEffects}|{State.ExternalPinnedEffects}"
-            + $"|{State.TrayShowSyncButton}|{State.TrayInternalBrightness}|{State.TrayInternalSpeed}"
-            + $"|{State.TrayInternalRecent}|{State.TrayInternalFavorite}"
-            + $"|{State.TrayExternalBrightness}|{State.TrayExternalSpeed}"
-            + $"|{State.TrayExternalRecent}|{State.TrayExternalFavorite}";
+            + $"|{State.TrayShowBacklightSwitch}|{State.TrayShowBrightness}|{State.TrayShowSpeed}"
+            + $"|{State.TrayShowRecent}|{State.TrayShowFavorite}"
+            + $"|{State.TrayShowLaptopPage}|{State.TrayShowKeyboardPage}"
+            + $"|{State.TrayLaptopOrder}|{State.TrayLaptopHidden}"
+            + $"|{State.TrayKeyboardOrder}|{State.TrayKeyboardHidden}";
 
         private string ProductName()
         {
@@ -761,20 +874,42 @@ namespace ClevoKbGui
             {
                 var helperRunning = HelperProcess.IsRunning(out _);
                 var hid = _shell.ViaHid;
+                var order = NormalizeOrder(State.TrayKeyboardOrder, KeyboardKeys);
+                var hidden = new HashSet<string>(
+                    StateStore.ParseKeys(State.TrayKeyboardHidden),
+                    StringComparer.OrdinalIgnoreCase);
 
-                if (IsSynced())
+                foreach (var key in order)
                 {
-                    AddBlock(BuildBlock(BlockKind.Internal, $"Built-in & {ExternalBlockName()}", helperRunning, unified: true));
-                }
-                else
-                {
-                    AddBlock(BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning));
-                    if (hid.IsConnected)
+                    if (hidden.Contains(key))
+                    {
+                        continue;
+                    }
+
+                    if (key == "builtinkb")
+                    {
+                        AddBlock(IsSynced()
+                            ? BuildBlock(BlockKind.Internal, $"Built-in & {ProductName()}", helperRunning, unified: true)
+                            : BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning));
+                    }
+                    else if (key == "external" && !IsSynced() && hid.IsConnected)
                     {
                         // The external board is written directly over HID and keeps
                         // working even while the helper is stopped.
                         AddBlock(BuildBlock(BlockKind.External, ExternalBlockName(), true));
                     }
+                }
+
+                if (_blocks.Count == 0)
+                {
+                    _keyboardTab.DeviceHost.Children.Add(new TextBlock
+                    {
+                        Text = "No keyboard sections shown. Enable them in Settings > Customization > Tray flyout controls.",
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(4, 16, 4, 16),
+                        Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+                    });
                 }
             }
             finally
@@ -789,37 +924,532 @@ namespace ClevoKbGui
             _keyboardTab?.DeviceHost.Children.Add(b.Root);
         }
 
-        /// <summary>
-        /// Batch item 8: which controls a device block shows, from the Settings
-        /// page "Tray flyout" toggles. The unified synced block shows a control
-        /// when EITHER device keeps it visible (the block drives both boards).
-        /// </summary>
-        private (bool Brightness, bool Speed, bool Recent, bool Favorite) BlockVisibility(BlockKind kind, bool unified)
+        private static readonly string[] KeyboardKeys = { "builtinkb", "external" };
+        private static readonly string[] LaptopKeys = { "profile", "fanmode", "builtinkb", "flexicharge", "osd" };
+
+        /// <summary>Persisted order, pruned to known keys, then unknown/new keys appended.</summary>
+        private static List<string> NormalizeOrder(string csv, IReadOnlyList<string> known)
         {
-            if (unified)
+            var order = new List<string>();
+            foreach (var key in StateStore.ParseKeys(csv))
             {
-                return (
-                    State.TrayInternalBrightness || State.TrayExternalBrightness,
-                    State.TrayInternalSpeed || State.TrayExternalSpeed,
-                    State.TrayInternalRecent,
-                    State.TrayInternalFavorite);
+                if (known.Contains(key, StringComparer.OrdinalIgnoreCase) && !order.Contains(key, StringComparer.OrdinalIgnoreCase))
+                {
+                    order.Add(key.ToLowerInvariant());
+                }
+            }
+            foreach (var key in known)
+            {
+                if (!order.Contains(key, StringComparer.OrdinalIgnoreCase))
+                {
+                    order.Add(key);
+                }
+            }
+            return order;
+        }
+
+        // ---------------------------------------------------------------- laptop page
+
+        private void RenderLaptop()
+        {
+            if (_laptopTab is null)
+            {
+                return;
             }
 
-            return kind == BlockKind.External
-                ? (State.TrayExternalBrightness, State.TrayExternalSpeed, State.TrayExternalRecent, State.TrayExternalFavorite)
-                : (State.TrayInternalBrightness, State.TrayInternalSpeed, State.TrayInternalRecent, State.TrayInternalFavorite);
+            _updatingUi = true;
+            _laptopTab.LaptopHost.Children.Clear();
+            _blocks.Clear();
+            _laptopProfileTiles.Clear();
+            _laptopFanTiles.Clear();
+            _laptopChargeTiles.Clear();
+            _laptopFanOffsetSlider = null;
+            _laptopFanOffsetLabel = null;
+            _laptopOsdToggle = null;
+
+            try
+            {
+                var helperRunning = HelperProcess.IsRunning(out _);
+                var order = NormalizeOrder(State.TrayLaptopOrder, LaptopKeys);
+                var hidden = new HashSet<string>(
+                    StateStore.ParseKeys(State.TrayLaptopHidden),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var key in order)
+                {
+                    if (hidden.Contains(key))
+                    {
+                        continue;
+                    }
+
+                    switch (key)
+                    {
+                        case "profile":
+                            _laptopTab.LaptopHost.Children.Add(BuildProfileSection());
+                            break;
+                        case "fanmode":
+                            _laptopTab.LaptopHost.Children.Add(BuildFanSection());
+                            break;
+                        case "builtinkb":
+                            var block = BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning);
+                            block.Root.Margin = new Thickness(0, 0, 0, 4);
+                            _blocks.Add(block);
+                            _laptopTab.LaptopHost.Children.Add(block.Root);
+                            break;
+                        case "flexicharge":
+                            _laptopTab.LaptopHost.Children.Add(BuildChargeSection());
+                            break;
+                        case "osd":
+                            _laptopTab.LaptopHost.Children.Add(BuildOsdSection());
+                            break;
+                    }
+                }
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+
+            SyncLaptopProfile();
+            SyncLaptopFan();
+            SyncLaptopCharge();
         }
+
+        private FrameworkElement BuildProfileSection()
+        {
+            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
+            section.Children.Add(SectionLabel("\uE9E9", "Profile"));
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            for (var i = 0; i < 4; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            var tiles = new (string Name, string Glyph, int Tag)[]
+            {
+                ("Balanced", "\uE9E9", 3),
+                ("Turbo", "\uEC4A", 2),
+                ("Battery", "\uE8BE", 1),
+                ("Quiet", "\uE708", 0),
+            };
+
+            for (var i = 0; i < tiles.Length; i++)
+            {
+                var (name, glyph, tag) = tiles[i];
+                var tile = new ToggleButton
+                {
+                    Style = (Style)Application.Current.Resources["TileToggleStyle"],
+                    Tag = tag,
+                    Content = new StackPanel
+                    {
+                        Spacing = 8,
+                        Children =
+                        {
+                            new FontIcon { Glyph = glyph, FontSize = 20 },
+                            new TextBlock { Text = name, FontSize = 12 },
+                        },
+                    },
+                };
+                tile.Click += LaptopProfile_Click;
+                Grid.SetColumn(tile, i);
+                grid.Children.Add(tile);
+                _laptopProfileTiles.Add(tile);
+            }
+
+            section.Children.Add(grid);
+            return section;
+        }
+
+        private FrameworkElement BuildFanSection()
+        {
+            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
+            section.Children.Add(SectionLabel("\uE9CA", "Fan Mode"));
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            for (var i = 0; i < 3; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            var modes = new (string Label, string Key)[]
+            {
+                ("Automatic", "auto"),
+                ("Maximum", "max"),
+                ("Custom", "custom"),
+            };
+
+            for (var i = 0; i < modes.Length; i++)
+            {
+                var (label, mode) = modes[i];
+                var pill = new ToggleButton
+                {
+                    Style = (Style)Application.Current.Resources["SegmentToggleStyle"],
+                    MinWidth = 0,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Content = label,
+                    Tag = mode,
+                };
+                pill.Click += LaptopFan_Click;
+                Grid.SetColumn(pill, i);
+                grid.Children.Add(pill);
+                _laptopFanTiles.Add(pill);
+            }
+
+            section.Children.Add(grid);
+
+            var sliderRow = new Grid { ColumnSpacing = 10 };
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+
+            var caption = new TextBlock
+            {
+                Text = "Fan increment",
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+            };
+
+            var slider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                StepFrequency = 1,
+                Value = State.FanOffset,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            slider.ValueChanged += LaptopFanOffset_ValueChanged;
+
+            var value = new TextBlock
+            {
+                Text = $"{State.FanOffset}%",
+                FontSize = 12,
+                MinWidth = 34,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+            };
+
+            Grid.SetColumn(caption, 0);
+            Grid.SetColumn(slider, 1);
+            Grid.SetColumn(value, 2);
+            sliderRow.Children.Add(caption);
+            sliderRow.Children.Add(slider);
+            sliderRow.Children.Add(value);
+            section.Children.Add(sliderRow);
+
+            _laptopFanOffsetSlider = slider;
+            _laptopFanOffsetLabel = value;
+            return section;
+        }
+
+        private FrameworkElement BuildChargeSection()
+        {
+            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
+            section.Children.Add(SectionLabel("\uE945", "FlexiCharge"));
+
+            var grid = new Grid { ColumnSpacing = 8 };
+            for (var i = 0; i < 3; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            var modes = new (string Label, string Key)[]
+            {
+                ("Maximum", "maximum"),
+                ("Optimal", "recommended"),
+                ("Custom", "custom"),
+            };
+
+            for (var i = 0; i < modes.Length; i++)
+            {
+                var (label, mode) = modes[i];
+                var pill = new ToggleButton
+                {
+                    Style = (Style)Application.Current.Resources["SegmentToggleStyle"],
+                    MinWidth = 0,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Content = label,
+                    Tag = mode,
+                };
+                pill.Click += LaptopCharge_Click;
+                Grid.SetColumn(pill, i);
+                grid.Children.Add(pill);
+                _laptopChargeTiles.Add(pill);
+            }
+
+            section.Children.Add(grid);
+            return section;
+        }
+
+        private FrameworkElement BuildOsdSection()
+        {
+            var grid = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 4, 0, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+
+            var icon = new FontIcon { Glyph = "\uE7F4", FontSize = 14, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock
+            {
+                Text = "On-screen display",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var toggle = new ToggleSwitch
+            {
+                OnContent = string.Empty,
+                OffContent = string.Empty,
+                Margin = new Thickness(0),
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsOn = State.OsdEnabled,
+            };
+            toggle.Toggled += LaptopOsd_Toggled;
+
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(toggle, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(label);
+            grid.Children.Add(toggle);
+
+            _laptopOsdToggle = toggle;
+            return grid;
+        }
+
+        private async void LaptopProfile_Click(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleButton tile || tile.Tag is not int profile)
+            {
+                SyncLaptopProfile();
+                return;
+            }
+
+            int? dgpuAction = null;
+            if (profile == 1 && State.DgpuEnabled)
+            {
+                if (State.DgpuAskBeforeSwitch)
+                {
+                    var confirmed = await ConfirmLaptopPowerSavingAsync();
+                    if (confirmed is null)
+                    {
+                        SyncLaptopProfile();
+                        return;
+                    }
+
+                    if (confirmed.Value.DontAsk)
+                    {
+                        State.DgpuAskBeforeSwitch = false;
+                    }
+                }
+
+                State.DgpuEnabled = false;
+                dgpuAction = 0;
+            }
+            else if (profile != 1 && !State.DgpuEnabled)
+            {
+                State.DgpuEnabled = true;
+                dgpuAction = 1;
+            }
+
+            State.PowerProfile = profile;
+            _shell.SaveState(applyLighting: false);
+            HardwareBridge.SendProfile(profile, dgpuAction);
+            _shell.SyncPageState();
+            SyncLaptopProfile();
+        }
+
+        private async Task<(bool Confirmed, bool DontAsk)?> ConfirmLaptopPowerSavingAsync()
+        {
+            if (_laptopTab?.XamlRoot is null)
+            {
+                return (true, false);
+            }
+
+            var checkBox = new CheckBox
+            {
+                Content = "Don't remind me again",
+                Margin = new Thickness(0, 12, 0, 0),
+            };
+            var body = new StackPanel { Spacing = 0 };
+            body.Children.Add(new TextBlock
+            {
+                Text = "Switching to Battery mode disables your NVIDIA GPU. Apps currently using it will lose access immediately. Save your work before continuing.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+            body.Children.Add(checkBox);
+
+            var dialog = new ContentDialog
+            {
+                Title = "Switch to Battery mode?",
+                Content = body,
+                PrimaryButtonText = "Switch",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = _laptopTab.XamlRoot,
+            };
+            var result = await dialog.ShowAsync();
+            return result == ContentDialogResult.Primary
+                ? (true, checkBox.IsChecked == true)
+                : null;
+        }
+
+        private void SyncLaptopProfile()
+        {
+            _updatingUi = true;
+            try
+            {
+                foreach (var tile in _laptopProfileTiles)
+                {
+                    tile.IsChecked = tile.Tag is int tag && tag == State.PowerProfile;
+                }
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+        }
+
+        private void LaptopFan_Click(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleButton pill || pill.Tag is not string mode)
+            {
+                SyncLaptopFan();
+                return;
+            }
+
+            State.FanMode = mode;
+            _shell.SaveState(applyLighting: false);
+            HardwareActions.ApplyFan(State);
+            _shell.SyncPageState();
+            SyncLaptopFan();
+        }
+
+        private void SyncLaptopFan()
+        {
+            _updatingUi = true;
+            try
+            {
+                foreach (var pill in _laptopFanTiles)
+                {
+                    pill.IsChecked = pill.Tag is string mode && mode == State.FanMode;
+                }
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+        }
+
+        private void LaptopFanOffset_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            if (_updatingUi)
+            {
+                return;
+            }
+
+            if (_laptopFanOffsetLabel is not null)
+            {
+                _laptopFanOffsetLabel.Text = $"{(int)e.NewValue}%";
+            }
+
+            _laptopFanDebounce.Stop();
+            _laptopFanDebounce.Start();
+        }
+
+        private void ApplyLaptopFanOffset()
+        {
+            if (_laptopFanOffsetSlider is null)
+            {
+                return;
+            }
+
+            State.FanOffset = (int)Math.Clamp(Math.Round(_laptopFanOffsetSlider.Value), 0, 100);
+            _shell.SaveState(applyLighting: false);
+            HardwareActions.ApplyFan(State);
+            _shell.SyncPageState();
+        }
+
+        private void LaptopCharge_Click(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleButton pill || pill.Tag is not string mode)
+            {
+                SyncLaptopCharge();
+                return;
+            }
+
+            State.ChargeMode = mode;
+            if (mode == "recommended")
+            {
+                State.ChargeStart = 70;
+                State.ChargeStop = 80;
+            }
+
+            _shell.SaveState(applyLighting: false);
+            HardwareActions.ApplyCharge(State);
+            _shell.SyncPageState();
+            SyncLaptopCharge();
+        }
+
+        private void SyncLaptopCharge()
+        {
+            _updatingUi = true;
+            try
+            {
+                foreach (var pill in _laptopChargeTiles)
+                {
+                    pill.IsChecked = pill.Tag is string mode && mode == State.ChargeMode;
+                }
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+        }
+
+        private void LaptopOsd_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi)
+            {
+                return;
+            }
+
+            State.OsdEnabled = ((ToggleSwitch)sender).IsOn;
+            _shell.SaveState(applyLighting: false);
+            _shell.SyncPageState();
+            // The switch answers with its own pill ("OSD On" / "OSD Off").
+            _shell.OsdMasterToggled(State.OsdEnabled);
+        }
+
+        /// <summary>
+        /// Which controls every block shows, from the Settings "Tray flyout
+        /// controls" toggles. The five keyboard controls are shared by both
+        /// boards (one switch each in the redesign).
+        /// </summary>
+        private (bool Brightness, bool Speed, bool Recent, bool Favorite) BlockVisibility() =>
+            (State.TrayShowBrightness, State.TrayShowSpeed, State.TrayShowRecent, State.TrayShowFavorite);
 
         private BlockRefs BuildBlock(BlockKind kind, string title, bool controlsEnabled, bool unified = false)
         {
             var b = new BlockRefs { Kind = kind };
-            var (showBrightness, showSpeed, showRecent, showFavorite) = BlockVisibility(kind, unified);
-
             var host = new StackPanel { Spacing = 8 };
+            host.Children.Add(BuildBlockHeader(b, kind, title, controlsEnabled, unified));
+            host.Children.Add(BuildControlsCard(b, kind, controlsEnabled, unified));
+            b.Root = host;
+            RenderChips(b);
+            return b;
+        }
 
-            // Header row: keyboard icon + name ... sun icon + backlight toggle.
-            // Batch item 4c: the name row sits with NO card/background of its
-            // own — only the controls below live in the card.
+        /// <summary>
+        /// Header row: keyboard icon + name ... sun icon + backlight toggle.
+        /// The name row sits with NO card/background of its own — only the
+        /// controls below live in the card.
+        /// </summary>
+        private FrameworkElement BuildBlockHeader(BlockRefs b, BlockKind kind, string title, bool controlsEnabled, bool unified)
+        {
             var header = new Grid { ColumnSpacing = 10 };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -867,14 +1497,27 @@ namespace ClevoKbGui
             header.Children.Add(name);
             header.Children.Add(sun);
             header.Children.Add(toggle);
-            host.Children.Add(header);
+
+            b.Backlight = toggle;
+            if (!State.TrayShowBacklightSwitch)
+            {
+                sun.Visibility = Visibility.Collapsed;
+                toggle.Visibility = Visibility.Collapsed;
+            }
+
+            return header;
+        }
+
+        /// <summary>Controls card: brightness, speed, recent + favorite effects.</summary>
+        private FrameworkElement BuildControlsCard(BlockRefs b, BlockKind kind, bool controlsEnabled, bool unified)
+        {
+            var (showBrightness, showSpeed, showRecent, showFavorite) = BlockVisibility();
 
             // Card: brightness, speed, recent + favorite effects — ONE card,
-            // nothing nested inside it (batch item 4c).
+            // nothing nested inside it.
             var card = new Border { Style = (Style)Application.Current.Resources["FlyoutCard"] };
             var cardStack = new StackPanel { Spacing = 8 };
             card.Child = cardStack;
-            host.Children.Add(card);
 
             Slider? brightness = null;
             if (showBrightness)
@@ -1006,14 +1649,10 @@ namespace ClevoKbGui
                 }
             }
 
-            b.Backlight = toggle;
             b.Brightness = brightness;
             b.Speed = speed;
-            b.Root = host;
 
-            RenderChips(b);
-
-            return b;
+            return card;
         }
 
         /// <summary>
@@ -1513,7 +2152,6 @@ namespace ClevoKbGui
             _updatingUi = true;
             try
             {
-                SyncToggleEcho(State.ExternalSync);
                 foreach (var b in _blocks)
                 {
                     if (b.Kind == BlockKind.External)
@@ -1571,57 +2209,6 @@ namespace ClevoKbGui
             {
                 RenderChips(b);
             }
-        }
-
-        // ---------------------------------------------------------------- sync toggle
-
-        /// <summary>Sets the sync toggle without firing its Toggled handler.</summary>
-        private void SyncToggleEcho(bool on)
-        {
-            var toggle = _keyboardTab?.SyncToggle;
-            if (toggle is null || toggle.IsOn == on)
-            {
-                return;
-            }
-
-            _updatingUi = true;
-            try
-            {
-                toggle.IsOn = on;
-            }
-            finally
-            {
-                _updatingUi = false;
-            }
-        }
-
-        /// <summary>
-        /// Sync on/off straight from the flyout. Mirrors
-        /// ExternalPage.Sync_Toggled (including the single-colour breathe
-        /// palette so both keyboards truly match), then immediately swaps the
-        /// unified/per-device layout with the smooth resize.
-        /// </summary>
-        internal void SyncToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            if (_updatingUi)
-            {
-                return;
-            }
-
-            State.ExternalSync = ((ToggleSwitch)sender).IsOn;
-            if (State.ExternalSync && State.Palettes.TryGetValue("breathe", out var breathe) && breathe.Count > 1)
-            {
-                // The VIA breathing effect is single-colour; keep the internal
-                // breathe palette to one colour so both keyboards match.
-                State.Palettes["breathe"] = new List<Windows.UI.Color> { breathe[0] };
-            }
-
-            SaveState();
-            _shell.UpdateStatusText();
-
-            _blockSignature = "";
-            RenderBlocks();
-            AnimateFlyoutHeight(MeasureContentHeightPx());
         }
 
         // ---------------------------------------------------------------- menu

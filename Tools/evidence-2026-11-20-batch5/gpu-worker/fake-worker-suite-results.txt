@@ -1,0 +1,93 @@
+GpuTelemetryClient supervisor - fake-worker suite - 2026-12-05 20:41-20:49, run alone
+Source under test: ClevoKbGui\Services\GpuTelemetryClient.cs as built into PackagedCocoa.dll at 20:40:26
+Harness: throwaway console project compiling that same file + a stub App.Log; worker = fake speaking the GpuWorker line protocol, exiting on demand
+
+### av: worker faults with 0xC0000005 after every single sample (crash loop -> backoff to the 30 s cap)
+--- av: 47 fresh readings, 22 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] the crash loop is logged every time (11 crashes in 150 s)
+    [PASS] every crash line carries the worker's real exit code (codes seen: code=0xC0000005)
+    [PASS] no exit code was lost (no 0xFFFFFFFF placeholder)
+    [PASS] each crash line carries the worker's last responses
+    [PASS] crash 2 came 0.68 s after crash 1 (backoff 0.4 s + start-up)
+    [PASS] crash 3 came 1.05 s after crash 2 (backoff 0.8 s + start-up)
+    [PASS] crash 4 came 1.77 s after crash 3 (backoff 1.6 s + start-up)
+    [PASS] crash 5 came 3.48 s after crash 4 (backoff 3.2 s + start-up)
+    [PASS] crash 6 came 6.66 s after crash 5 (backoff 6.4 s + start-up)
+    [PASS] crash 7 came 12.94 s after crash 6 (backoff 12.8 s + start-up)
+    [PASS] crash 8 came 25.90 s after crash 7 (backoff 25.6 s + start-up)
+    [PASS] crash 9 came 30.10 s after crash 8 (backoff 30.0 s + start-up)
+    [PASS] crash 10 came 30.11 s after crash 9 (backoff 30.0 s + start-up)
+    [PASS] the backoff stops growing at the 30 s cap (a crash loop cannot spin)
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### exit0: worker exits cleanly (code 0) after a sample
+--- exit0: 39 fresh readings, 11 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] a clean exit is logged as 'closed'
+    [PASS] a clean exit is not logged as a crash
+    [PASS] nothing had to be terminated
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### reset: worker asks for a fresh NVML state (no|resetting, exit code 3)
+--- reset: 0 fresh readings, 6 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] exit code 3 is logged as 'asked for a fresh NVML state'
+    [PASS] with its exit code
+    [PASS] not logged as a crash
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### bad: worker reports a broken NVML field (bad|...), exit code 3
+--- bad: 0 fresh readings, 12 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] the broken state is logged with the call and the NVML code
+    [PASS] and the worker's restart is logged as asked-for
+    [PASS] not logged as a crash
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### hang: worker stops answering (a call into nvml.dll hanging on a sleeping GPU)
+--- hang: 531 fresh readings, 10 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] a worker that stops answering is terminated after the 3 s timeout (5 in 24 s)
+    [PASS] with the reason logged
+    [PASS] the kill the supervisor asked for is not reported again as a crash
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### nohandshake: worker starts but never says hello
+--- nohandshake: 0 fresh readings, 4 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] a worker that never says hello is reported (4 in 16 s)
+    [PASS] not logged as a crash (nothing was lost: it never served)
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### die-at-start: worker dies with 0xC0000005 before its handshake line
+--- die-at-start: 0 fresh readings, 7 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] a worker that dies before its handshake is logged as a crash (7 in 26 s)
+    [PASS] with the real exit code
+    [PASS] an already-dead worker is not 'terminated'
+    [PASS] it backs off too (first gaps 0.49, 0.89, 1.69, 3.29 s)
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### die-hello: worker says hello, then dies with 0xC0000005 at once
+--- die-hello: 0 fresh readings, 6 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] a worker that dies right after its handshake is logged as a crash
+    [PASS] with the real exit code
+    [PASS] not as a handshake failure
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### wrongproto: worker speaks another protocol version
+--- wrongproto: 0 fresh readings, 6 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] the answer and the expected protocol are logged
+    [PASS] not logged as a crash
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### av-then-live: two crashes, then a worker that lives 25 s (past the 20 s stable threshold) and dies: the next start is NOT pushed further back
+--- av-then-live: 1224 fresh readings, 7 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] three crashes happened (3)
+    [PASS] the first two follow each other with growing delay (0.71, 25.87 s)
+    [PASS] the third worker lived 25.9 s before dying (past the 20 s stable threshold)
+    [PASS] its replacement served 0.49 s later (0.4 s: the backoff starts over after a stable worker, it does not resume at 1.6 s)
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### av-15s: a worker that dies every 15 s (below the stable threshold): the backoff keeps growing
+--- av-15s: 1893 fresh readings, 7 supervisor log lines, values shown after an exit and before the replacement's first sample: 0 (0 expected), worker processes left after Dispose: 0 (0 expected)
+    [PASS] workers keep dying every 15 s (3 crashes in 62 s)
+    [PASS] crash 2 came 15.7 s after crash 1: 0.74 s of restart delay (expected 0.4 s, i.e. still growing)
+    [PASS] crash 3 came 16.1 s after crash 2: 1.09 s of restart delay (expected 0.8 s, i.e. still growing)
+    [PASS] no frozen value: every reading after an exit and before the replacement's first sample is unavailable
+    [PASS] no worker process is left behind after Dispose
+### FAKE-WORKER RESULT: 66/66 checks passed, 0 failed

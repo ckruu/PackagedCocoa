@@ -631,15 +631,13 @@ bottom y1019 in the rebuilt flyout).
    live here." placeholder. The Keyboard page instance is recreated per
    navigation; `AttachKeyboardTab` re-binds the host's block builders (the
    ExternalPage RegisterTab pattern).
-2. **Tray right-click context menu**: a real acrylic window whose CONTENT is the
-   menu (rows built from Buttons carrying icon+text StackPanels) — NOT a
-   MenuFlyout popup. Three popup attempts failed live (XamlRoot ArgumentException
-   on a never-laid-out host; a "shown" popup that rendered nothing even with
-   Placement=Top); MenuFlyoutItem.Icon additionally never renders outside a
-   MenuFlyout popup. Helper actions are flattened as an indented group under a
-   static header (a nested flyout would reintroduce the popup problem). Light
-   dismiss = Deactivated → hide. TrayIcon now raises LeftClickRequested /
-   RightClickRequested(cursor) separately.
+2. **Tray right-click context menu** (rewritten Dec 3 — see "Tray redesign"
+   below): a real WinUI `MenuFlyout` anchored to a dedicated 1×1 topmost host
+   window (`TrayMenuHost`) placed at the cursor. The earlier acrylic content
+   window was removed; a `MenuFlyout` attached directly to the (hidden) main
+   window logs "shown" but renders nothing, which is why the host exists.
+   Helper actions use a nested `MenuFlyoutSubItem`. Light dismiss = `Closed` →
+   hide host. TrayIcon raises LeftClickRequested / RightClickRequested(cursor).
 3. **Flyout anchor**: Shell_NotifyIconGetRect (via TrayIcon.TryGetScreenRect)
    captures the tray icon's screen rect ONCE per open; every resize repositions
    from that rect with taskbar-edge detection (bottom/top/left/right). Cursor is
@@ -726,3 +724,43 @@ InsydeDCHU.dll→AcpiBridge.sys + CLEVO_GET directly, no WMI event watchers).
   written) → Restore (exact baseline incl. UEIPSvc Stopped/Manual) → Stop only
   (Stopped but still Automatic, no record) → baseline restored. Uninstall
   verified up to its dialog (destructive — not executed).
+
+### Tray redesign (Dec 3) — layout dialog, real tray menu, uninstall CLI
+
+**Tray layout dialog** (`Controls/TrayLayoutDialog.cs`, `Controls/DragReorderPanel.cs`):
+page enablement rows ("Show Laptop page" / "Show Keyboards page"), reorderable
+page sections under "Laptop sections" / "Keyboard sections" (press-hold pointer
+drag + live insert indicator), and 5 FIXED keyboard-control visibility toggles
+(Backlight switch, Brightness, Effect speed, Recent effects, Favorite effects)
+under "Keyboard control". ScrollViewer `MaxHeight = 560`; reaching the keyboard
+rows takes a long wheel scroll (not clipped). Footer = Done + Reset defaults.
+Live-verified: dragging kicked `LaptopOrder` from `profile;fanmode;…` to
+`fanmode;profile;…` in `state.ini` (visually reordered, Reset restored);
+toggling Brightness off wrote `TrayShowBrightness=0` and removed the brightness
+slider from the flyout (effect-speed slider remains); Backlight switch off wrote
+`TrayShowBacklightSwitch=0` and removed the header echo toggle; Reset restored
+all values to 1.
+
+**Real tray right-click menu** (`MainWindow.xaml.cs`, `TrayMenuHost.cs`):
+`MenuFlyout` items — Open PackagedCocoa (E8A7), Helper actions submenu (E8B7:
+Start E768 / Restart E72C / Terminate E711), Run at startup toggle, Close (E711).
+`Opening` syncs the startup checkmark and helper enablement. The 1×1 transparent
+topmost host window is shown at the cursor as the XamlRoot anchor and hidden on
+`Closed`. Live-verified with the main window BOTH visible and hidden: menu
+renders, submenu works, checkmark tracks state, outside-click light-dismisses,
+"Open PackagedCocoa" restores the main window and leaves no stray host.
+
+**Adopt-once clobber fix** (`HomePage.xaml.cs`, ~653-670): `_profileAdopted` /
+`_fanOffsetAdopted` are now set on the first valid read regardless of divergence.
+Previously a late adopt (hardware == state at first read, divergence later) could
+revert a user/tray change. Live-verified: Battery now holds `PowerProfile=1`
+(and dGPU off) at 1 s and 7 s instead of reverting to 2.
+
+**Uninstall CLI** (`App.xaml.cs`, `OemCenterService.DescribeUninstall`):
+`PackagedCocoa.exe --uninstall-ccc` removes the stock CLEVO/Acer stack through
+`OemCenterService.RunWithElevation("uninstall")` (direct if elevated, otherwise a
+one-shot `--oem-op uninstall` self-launch with `Verb=runas` → one UAC prompt).
+`--uninstall-ccc --dry-run` only logs the plan and changes nothing — verified
+live (exit 0; logs each package/MSI/InstallShield/stash item; "no changes made").
+The destructive apply path is NOT exercised here: UAC is disabled system-wide on
+this machine and the operation removes the OEM stack (flagged as untested).

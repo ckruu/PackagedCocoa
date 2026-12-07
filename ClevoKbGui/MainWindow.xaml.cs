@@ -37,6 +37,7 @@ namespace ClevoKbGui
         private TrayFlyoutWindow? _flyout;
         private OsdWindow? _osd;
         private Services.HotkeyOsdService? _osdService;
+        private Services.LockKeyMonitor? _lockKeys;
         private bool _reallyExiting;
 
         /// <summary>The native hotkey OSD (null until the first pill shows).</summary>
@@ -85,6 +86,26 @@ namespace ClevoKbGui
             catch (Exception ex)
             {
                 App.Log("osd service init FAILED: " + ex);
+            }
+
+            // Lock keys (Caps / Num / Scroll Lock, Insert): a keyboard hook that
+            // reads Windows itself - no OEM service, log or helper involved, so
+            // it works the same whether the stock stack runs or is stashed.
+            // Same service, same pill window as the Fn-key sources.
+            try
+            {
+                _lockKeys = new Services.LockKeyMonitor();
+                _lockKeys.Pressed += (vk, toggled, timing) => _osdService?.ShowLockKey(vk, toggled, timing);
+                // Raised only when Windows ended up in another toggle state
+                // than the pill announced: the pill is corrected.
+                _lockKeys.Settled += (vk, toggled) => _osdService?.ConfirmLockKey(vk, toggled);
+                // Insert only (diagnostic line).
+                _lockKeys.Released += (vk, toggled) => _osdService?.ConfirmLockKey(vk, toggled);
+                _lockKeys.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Log("lock-key monitor init FAILED: " + ex);
             }
 
             // Page transitions: the standard entrance effect for top-level pages;
@@ -376,27 +397,58 @@ namespace ClevoKbGui
         {
             // The flyout is topmost; opening the main window must dismiss it.
             _flyout?.Hide();
-            _contextMenu?.HideFromOutside();
+            _trayMenu?.Hide();
             this.AppWindow.Show();
             this.Activate();
         }
 
+        /// <summary>Re-applies the tray layout after the customization dialog
+        /// changed page enablement, section order or control visibility.</summary>
+        public void RefreshTrayLayout()
+        {
+            try
+            {
+                _flyout?.ReloadLayout();
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray layout refresh FAILED: " + ex.Message);
+            }
+        }
+
+        /// <summary>Re-reads shared state into the cached page after the tray
+        /// flyout changed a profile, fan mode, charge mode or OSD setting.</summary>
+        public void SyncPageState()
+        {
+            switch (PageHost.Content)
+            {
+                case HomePage home:
+                    home.RefreshFromState();
+                    break;
+                case BatteryPage battery:
+                    battery.RefreshFromState();
+                    break;
+            }
+
+            UpdateStatusText();
+        }
+
         /// <summary>
-        /// Settings → On-screen display → Preview: a sample stack (one "on"
-        /// pill, one "off" pill) rendered with the currently selected style,
-        /// position and backdrop.
+        /// Settings → On-screen display → Preview: ONE sample pill (the OSD's
+        /// only display mode), alternating lit/dim underline states per click
+        /// so both states are demoable with the current style/position/backdrop.
         /// </summary>
         public void OsdPreviewSample()
         {
             try
             {
                 _osd ??= new OsdWindow();
-                _osd.ShowPills(new[]
-                {
-                    new OsdWindow.Pill("preview_on", "\uEC4A", "Fan Maximum", "Fan Max", true),
-                    new OsdWindow.Pill("preview_off", "\uE706", "Backlight Off", "Backlight", false),
-                }, State.OsdStyle, State.OsdBackdrop, State.OsdPosition);
-                App.Log($"osd preview shown (style={State.OsdStyle} pos={State.OsdPosition} backdrop={State.OsdBackdrop})");
+                _osdPreviewOn = !_osdPreviewOn;
+                var pill = _osdPreviewOn
+                    ? new OsdWindow.Pill("preview_on", "\uEC4A", "Fan Maximum", "Fan Max", true)
+                    : new OsdWindow.Pill("preview_off", "\uE706", "Backlight Off", "Backlight", false);
+                _osd.ShowPill(pill, State.OsdStyle, State.OsdBackdrop, State.OsdPosition, State.OsdAnimation);
+                App.Log($"osd preview shown (style={State.OsdStyle} pos={State.OsdPosition} backdrop={State.OsdBackdrop} anim={State.OsdAnimation} accent={pill.Accent})");
             }
             catch (Exception ex)
             {
@@ -404,12 +456,30 @@ namespace ClevoKbGui
             }
         }
 
+        /// <summary>
+        /// The OSD on/off switch (Settings page or tray flyout) answers with
+        /// its own "OSD On" / "OSD Off" pill.
+        /// </summary>
+        public void OsdMasterToggled(bool on)
+        {
+            try
+            {
+                _osdService?.ShowMasterState(on);
+            }
+            catch (Exception ex)
+            {
+                App.Log("osd master pill FAILED: " + ex);
+            }
+        }
+
+        private bool _osdPreviewOn;
+
         /// <summary>Shows or hides the tray flyout (tray icon left click).</summary>
         private void ToggleTrayFlyout()
         {            try
             {
                 _flyout ??= new TrayFlyoutWindow(this);
-                _contextMenu?.HideFromOutside();
+                _trayMenu?.Hide();
                 if (_flyout.IsOpen)
                 {
                     _flyout.Hide();
@@ -427,17 +497,26 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Batch item 2: tray icon RIGHT click opens the real context menu at
-        /// the cursor (the same actions as the "..." menu) — previously the
-        /// right click just toggled the same flyout as the left click.
+        /// Tray icon RIGHT click opens a real WinUI <see cref="MenuFlyout"/> at
+        /// the cursor with the same actions as the "..." menu. A MenuFlyout
+        /// needs a *visible* XamlRoot owner (a hidden main window renders
+        /// nothing), so a tiny transparent <see cref="TrayMenuHost"/> is shown at
+        /// the cursor purely as the anchor, then hidden when the menu closes.
         /// </summary>
-        private void ShowTrayContextMenu(int x, int y)
+        private async void ShowTrayContextMenu(int x, int y)
         {
             try
             {
                 _flyout?.Hide();
-                _contextMenu ??= new TrayContextMenuWindow(this);
-                _contextMenu.ShowAt(x, y);
+                _trayMenu ??= BuildTrayMenu();
+                _menuHost ??= new TrayMenuHost();
+
+                var anchor = await _menuHost.ShowAtAsync(x, y);
+                _trayMenu.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+                {
+                    Position = new Windows.Foundation.Point(0, 0),
+                });
+                App.Log($"tray menu: shown at {x},{y}");
             }
             catch (Exception ex)
             {
@@ -446,7 +525,79 @@ namespace ClevoKbGui
             }
         }
 
-        private TrayContextMenuWindow? _contextMenu;
+        private MenuFlyout? _trayMenu;
+        private ToggleMenuFlyoutItem? _trayStartupItem;
+        private TrayMenuHost? _menuHost;
+
+        /// <summary>Builds the tray right-click menu (built once, reused).</summary>
+        private MenuFlyout BuildTrayMenu()
+        {
+            var menu = new MenuFlyout();
+
+            var openItem = new MenuFlyoutItem
+            {
+                Text = "Open PackagedCocoa",
+                Icon = TrayMenuIcon("\uE8A7"),
+            };
+            openItem.Click += (_, _) => ShowFromTray();
+            menu.Items.Add(openItem);
+            menu.Items.Add(new MenuFlyoutSeparator());
+
+            var helperMenu = new MenuFlyoutSubItem
+            {
+                Text = "Helper actions",
+                Icon = TrayMenuIcon("\uE8B7"),
+            };
+            var startItem = new MenuFlyoutItem { Text = "Start", Icon = TrayMenuIcon("\uE768") };
+            startItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.EnsureRunning);
+            var restartItem = new MenuFlyoutItem { Text = "Restart", Icon = TrayMenuIcon("\uE72C") };
+            restartItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.Restart);
+            var terminateItem = new MenuFlyoutItem { Text = "Terminate", Icon = TrayMenuIcon("\uE711") };
+            terminateItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.Stop);
+            helperMenu.Items.Add(startItem);
+            helperMenu.Items.Add(restartItem);
+            helperMenu.Items.Add(terminateItem);
+            menu.Items.Add(helperMenu);
+            menu.Items.Add(new MenuFlyoutSeparator());
+
+            _trayStartupItem = new ToggleMenuFlyoutItem
+            {
+                Text = "Run at startup",
+                IsChecked = State.RestoreOnBoot,
+            };
+            // ToggleMenuFlyoutItem flips IsChecked before Click fires.
+            _trayStartupItem.Click += (_, _) => SetRunAtStartup(_trayStartupItem.IsChecked);
+            menu.Items.Add(_trayStartupItem);
+            menu.Items.Add(new MenuFlyoutSeparator());
+
+            var closeItem = new MenuFlyoutItem { Text = "Close", Icon = TrayMenuIcon("\uE711") };
+            closeItem.Click += (_, _) => ExitApplication(stopHelper: true);
+            menu.Items.Add(closeItem);
+
+            // Keep the check + helper-dependent enablement in step per open.
+            menu.Opening += (_, _) =>
+            {
+                var running = Services.HelperProcess.IsRunning(out _);
+                startItem.IsEnabled = !running;
+                terminateItem.IsEnabled = running;
+                if (_trayStartupItem is not null)
+                {
+                    _trayStartupItem.IsChecked = State.RestoreOnBoot;
+                }
+            };
+
+            // The host window exists only to own the popup; hide it with the menu.
+            menu.Closed += (_, _) => _menuHost?.HideHost();
+
+            return menu;
+        }
+
+        private static FontIcon TrayMenuIcon(string glyph) => new()
+        {
+            Glyph = glyph,
+            FontFamily = new FontFamily("Segoe Fluent Icons"),
+            FontSize = 16,
+        };
 
         /// <summary>
         /// Shared "Run at startup" toggle (flyout "..." menu + tray
@@ -457,6 +608,10 @@ namespace ClevoKbGui
         {
             State.RestoreOnBoot = wanted;
             SaveState(applyLighting: false);
+            if (_trayStartupItem is not null)
+            {
+                _trayStartupItem.IsChecked = wanted;
+            }
 
             _ = System.Threading.Tasks.Task.Run(() =>
                 {
@@ -478,6 +633,10 @@ namespace ClevoKbGui
                             // UAC denied or the schtasks op failed: revert.
                             State.RestoreOnBoot = !wanted;
                             StateStore.Save(State, applyLighting: false);
+                            if (_trayStartupItem is not null)
+                            {
+                                _trayStartupItem.IsChecked = !wanted;
+                            }
                             App.Log("Run-at-startup toggle failed; reverted");
                         });
                     }
@@ -536,9 +695,10 @@ namespace ClevoKbGui
             _previewTimer?.Stop();
             _tray?.Dispose();
             _osdService?.Dispose();
+            _lockKeys?.Dispose();
             _flyout?.Close();
-            _contextMenu?.Close();
-            _osd?.Close();
+            _menuHost?.Close();
+            _osd?.CloseAll();
 
             // Batch 4 item 11: the helper teardown coupling is REMOVED. This
             // handler only runs on a real exit now (tray Exit, or the

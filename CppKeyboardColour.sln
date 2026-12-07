@@ -9,6 +9,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "CppKbDeviceIdComWrapper", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ClevoKbGui", "ClevoKbGui\ClevoKbGui.csproj", "{17BC9D5C-506F-4CC9-98D7-2E69E3C8EA64}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GpuWorker", "GpuWorker\GpuWorker.csproj", "{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|ARM64 = Debug|ARM64
@@ -69,6 +71,22 @@ Global
 		{17BC9D5C-506F-4CC9-98D7-2E69E3C8EA64}.Release|x86.Build.0 = Release|x64
 		{17BC9D5C-506F-4CC9-98D7-2E69E3C8EA64}.Release|Any CPU.ActiveCfg = Release|x64
 		{17BC9D5C-506F-4CC9-98D7-2E69E3C8EA64}.Release|Any CPU.Build.0 = Release|x64
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|x64.ActiveCfg = Debug|x64
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|x64.Build.0 = Debug|x64
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|x86.Build.0 = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|ARM64.Build.0 = Release|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|x64.ActiveCfg = Release|x64
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|x64.Build.0 = Release|x64
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|x86.ActiveCfg = Release|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|x86.Build.0 = Release|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E5306B9B-C0D8-4BD6-B91E-1030EC7DE119}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

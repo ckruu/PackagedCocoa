@@ -7,26 +7,15 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <!-- Laptop tab of the tray flyout (batch item 1): placeholder for the
-         future fan / power / battery controls (the CLEVO Control Center
-         replacement work). The layer treatment matches the Keyboard tab. -->
+    <!-- Laptop tab of the tray flyout: profile, fan mode, built-in keyboard,
+         FlexiCharge and the OSD toggle, built by TrayFlyoutWindow into
+         LaptopHost on the same lighter layer as the Keyboard tab. -->
     <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
             CornerRadius="8"
             Margin="0,12,0,12"
             Padding="12">
-        <StackPanel MinHeight="96" VerticalAlignment="Center" Spacing="6">
-            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                      Glyph="&#xE950;" FontSize="24"
-                      HorizontalAlignment="Center"
-                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock Text="Laptop controls"
-                       FontSize="14"
-                       FontWeight="SemiBold"
-                       HorizontalAlignment="Center" />
-            <TextBlock Text="Fan, power and battery modes will live here."
-                       FontSize="12"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       HorizontalAlignment="Center" />
-        </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Hidden" MaxHeight="640">
+            <StackPanel x:Name="LaptopHost" x:FieldModifier="internal" Spacing="6" />
+        </ScrollViewer>
     </Border>
 </Page>

@@ -362,6 +362,46 @@ public sealed class OemCenterService
         return failures.Count == 0 ? 0 : 2;
     }
 
+    /// <summary>`--uninstall-ccc --dry-run`: reports what <see cref="Uninstall"/>
+    /// would remove without changing anything. Always returns 0.</summary>
+    public static int DescribeUninstall()
+    {
+        var status = GetStatus();
+        App.Log("oem: uninstall-ccc dry run — current status: " + status.OverallText);
+        foreach (var item in status.Items)
+        {
+            App.Log($"oem:   {item.Name} = {item.State} ({item.Detail})");
+        }
+
+        if (PackageFamilyPresent(FnHotkeyPackageFamily))
+        {
+            App.Log("oem: would remove package " + FnHotkeyPackageFamily);
+        }
+
+        if (PackageFamilyPresent(AcerUeipPackageFamily))
+        {
+            App.Log("oem: would remove package " + AcerUeipPackageFamily);
+        }
+
+        if (MsiProductPresent(AcerConfigManagerMsiCode))
+        {
+            App.Log("oem: would uninstall MSI " + AcerConfigManagerMsiCode);
+        }
+
+        if (File.Exists(ControlCenterSetupExe))
+        {
+            App.Log("oem: would run Control Center remove-only setup " + ControlCenterSetupExe);
+        }
+
+        if (TryLoadRecord() is not null)
+        {
+            App.Log("oem: would delete stash record " + StashRecordPath);
+        }
+
+        App.Log("oem: uninstall-ccc dry run complete (no changes made)");
+        return 0;
+    }
+
     /// <summary>Relaunches FnKey through its Start-menu app id (packaged apps
     /// cannot be started by executing the WindowsApps exe directly).</summary>
     public static void LaunchFnKey()

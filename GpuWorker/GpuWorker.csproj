@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- GPU telemetry worker: the ONLY process in the app that loads nvml.dll.
+       NVIDIA's library faults (access violation reading a cached table it has
+       already released) whenever the dGPU changes power state, and .NET cannot
+       catch that fault. The GUI spawns this exe and talks to it over stdin/
+       stdout, so the fault can only kill this process.
+       Self-contained + trimmed + single file: the GUI carries no installed
+       .NET runtime assumption and gets exactly one extra file, GpuWorker.exe,
+       copied to <gui output>\GpuWorker\ by ClevoKbGui.csproj (PublishGpuWorker). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>GpuWorker</RootNamespace>
+    <AssemblyName>GpuWorker</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>AnyCPU;x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- One build output for a plain `dotnet build` and for -p:Platform=x64 (the
+         default path gains an x64\ segment under an explicit Platform). -->
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StripSymbols>true</StripSymbols>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Version>0.0.1</Version>
+  </PropertyGroup>
+
+</Project>

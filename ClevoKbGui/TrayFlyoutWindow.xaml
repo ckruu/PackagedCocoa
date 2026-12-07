@@ -42,13 +42,38 @@
              until the Laptop tab has real content. -->
         <SelectorBar Grid.Row="1" x:Name="TabSelector" Margin="0,10,0,0" SelectionChanged="TabSelector_SelectionChanged">
             <SelectorBarItem x:Name="SelectorBarItemLaptop" Text="Laptop" />
-            <SelectorBarItem x:Name="SelectorBarItemKeyboard" Text="Keyboard" IsSelected="True" />
+            <SelectorBarItem x:Name="SelectorBarItemKeyboard" Text="Keyboards" IsSelected="True" />
         </SelectorBar>
 
-        <!-- Tab content. The Keyboard tab page owns the global sync row, the
-             lighter content layer and the per-device blocks; the Laptop tab
-             is a placeholder for the future Control Center replacement. -->
-        <Frame Grid.Row="2" x:Name="TabFrame" IsNavigationStackEnabled="False" />
+        <!-- Tab content. The Keyboard page owns the lighter content layer and
+             the per-device blocks; the Laptop page hosts the profile / fan /
+             battery / OSD sections. Both pages can be disabled in Settings;
+             the empty state below replaces the frame in that case. -->
+        <Grid Grid.Row="2">
+            <Frame x:Name="TabFrame" IsNavigationStackEnabled="False" />
+            <StackPanel x:Name="EmptyState"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="8"
+                        Margin="0,0,0,24"
+                        Visibility="Collapsed">
+                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                          Glyph="&#xE9E9;"
+                          FontSize="28"
+                          HorizontalAlignment="Center"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="No tray pages enabled"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Turn on Laptop or Keyboards in Settings &gt; Customization &gt; Tray flyout controls."
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           MaxWidth="280"
+                           TextAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </Grid>
 
         <!-- Footer strip on the flyout base: menu + refresh. 44 px tall like
              Quick Settings' own bottom bar (measured 2026-11-28 at 100% DPI:

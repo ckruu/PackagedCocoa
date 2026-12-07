@@ -61,6 +61,9 @@ public sealed partial class BatteryPage : Page
         _timer?.Stop();
     }
 
+    /// <summary>Re-reads the shared state after the tray flyout changed it.</summary>
+    internal void RefreshFromState() => EchoState();
+
     private void EchoState()
     {
         _updatingUi = true;
@@ -265,17 +268,7 @@ public sealed partial class BatteryPage : Page
         EchoState();
     }
 
-    private void ApplyCharge()
-    {
-        var (enabled, start, stop) = State.ChargeMode switch
-        {
-            "recommended" => (true, 70, 80),
-            "custom" => (true, State.ChargeStart, State.ChargeStop),
-            _ => (false, State.ChargeStart, State.ChargeStop),
-        };
-
-        HardwareBridge.SendCharge(enabled, start, stop);
-    }
+    private void ApplyCharge() => HardwareActions.ApplyCharge(State);
 
     private void ChargeToasts_Toggled(object sender, RoutedEventArgs e)
     {

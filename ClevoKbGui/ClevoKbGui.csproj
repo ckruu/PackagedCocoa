@@ -8,6 +8,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
+    <!-- Build without -p:Platform=x64 evaluates Platform as AnyCPU and used to write a
+         SECOND full app to bin\Release\ beside the real bin\x64\Release\ one (two
+         PackagedCocoa.exe; the boot task ended up launching the stale copy). -->
+    <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
@@ -26,8 +30,13 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.7.*" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.*" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.ColorPicker" Version="8.*" />
-    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.*" />
+    <!-- Pinned: these floated as 8.* until 2026-12-03, when 8.3 started requiring
+         net8.0-windows10.0.26100 + WindowsAppSDK 1.8. Against this project's
+         net8.0-windows10.0.22621.0 the restore then yields NO toolkit assets and
+         warns about nothing - every clean build failed with "CommunityToolkit
+         could not be found". 8.2.251219 is the version all earlier builds used. -->
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.ColorPicker" Version="8.2.251219" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Toolkit.Uwp.Notifications" Version="7.0.1" />
     <PackageReference Include="HidSharp" Version="2.1.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
@@ -92,5 +101,33 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  <!-- GPU telemetry worker. The GUI never links it and nothing of it goes into
+       this folder's root: the app spawns <output>\GpuWorker\GpuWorker.exe and
+       talks over pipes, so nvml.dll stays out of this process. The reference is
+       restore-only (BuildReference=false) and must stay Private=false - the SDK
+       otherwise copies a referenced exe's host + config files next to the app.
+       PublishGpuWorker below publishes the trimmed single-file exe on every
+       build, for `dotnet build` with or without -p:Platform. -->
+  <ItemGroup>
+    <ProjectReference Include="..\GpuWorker\GpuWorker.csproj"
+                      ReferenceOutputAssembly="false"
+                      BuildReference="false"
+                      Private="false"
+                      SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <!-- The destination is made absolute here: $(OutDir) is relative to THIS
+       project, while a property handed to the worker project would resolve
+       against the worker's folder. -->
+  <Target Name="PublishGpuWorker" AfterTargets="Build">
+    <PropertyGroup>
+      <_OutDirIsRooted>$([System.IO.Path]::IsPathRooted('$(OutDir)'))</_OutDirIsRooted>
+      <_GpuWorkerPublishDir Condition="'$(_OutDirIsRooted)' == 'true'">$(OutDir)GpuWorker\</_GpuWorkerPublishDir>
+      <_GpuWorkerPublishDir Condition="'$(_OutDirIsRooted)' != 'true'">$(MSBuildProjectDirectory)\$(OutDir)GpuWorker\</_GpuWorkerPublishDir>
+    </PropertyGroup>
+    <MSBuild Projects="..\GpuWorker\GpuWorker.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_GpuWorkerPublishDir)" />
+  </Target>
 
 </Project>

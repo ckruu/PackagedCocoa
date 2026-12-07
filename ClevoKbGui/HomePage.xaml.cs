@@ -31,7 +31,9 @@ public sealed partial class HomePage : Page
     private const double ScreenHeight = 280.0 / 482.0;
 
     private MainWindow? _shell;
-    private readonly NvmlMonitor _nvml = new();
+    // GPU telemetry runs in the GpuWorker child process (nvml.dll must never
+    // load here): RequestSample asks, Sample reads the last answer.
+    private readonly GpuTelemetryClient _gpu = new();
     private readonly CpuPerfMonitor _cpu = new();
     private DispatcherQueueTimer? _timer;
     private bool _updatingUi;
@@ -64,7 +66,7 @@ public sealed partial class HomePage : Page
         if (!_monitorsStarted)
         {
             _monitorsStarted = true;
-            _nvml.Start();
+            _gpu.Start();
             _cpu.Start();
             WallpaperService.StartPolling(Shell.UiDispatcher);
             WallpaperService.Changed += OnWallpaperChanged;
@@ -299,14 +301,8 @@ public sealed partial class HomePage : Page
         CpuBadgeTitleC.Text = cpuTitle;
         CpuBadgeSubC.Text = cpuSub;
 
-        if (_nvml.Sample() is { } gpu)
-        {
-            FillGpuBadge(gpu.Name, gpu.MemTotalMb);
-        }
-        else
-        {
-            // NVML may need a few seconds; the first live tick fills it instead.
-        }
+        // The GPU badge (name + VRAM) fills from the first telemetry sample on
+        // a live tick (see UpdateLive).
 
         TryLoadAsset(AcerLogo, "acer.png");
         TryLoadAsset(AcerLogoCompact, "acer.png");
@@ -328,13 +324,13 @@ public sealed partial class HomePage : Page
         LayoutScreen();
     }
 
-    private void FillGpuBadge(string nvmlName, ulong memTotalMb)
+    private void FillGpuBadge(string gpuName, ulong memTotalMb)
     {
         // "NVIDIA GeForce RTX 3050 6GB Laptop GPU" becomes "NVIDIA RTX 3050".
         var title = System.Text.RegularExpressions.Regex.Replace(
-            nvmlName, @"^NVIDIA\s+GeForce\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            gpuName, @"^NVIDIA\s+GeForce\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var model = System.Text.RegularExpressions.Regex.Match(title, @"(RTX|GTX|MX)\s*\d+\w*");
-        var badgeTitle = model.Success ? "NVIDIA " + model.Value : nvmlName;
+        var badgeTitle = model.Success ? "NVIDIA " + model.Value : gpuName;
         var badgeSub = memTotalMb > 0 ? $"{memTotalMb / 1024.0:0}GB (Laptop)" : "Laptop GPU";
         // Both overview variants (big card + compact adaptive row) carry the badge.
         GpuBadgeTitle.Text = badgeTitle;
@@ -355,15 +351,18 @@ public sealed partial class HomePage : Page
 
     // ------------------------------------------------------------- state echo
 
+    /// <summary>Re-reads the shared state after the tray flyout changed it.</summary>
+    internal void RefreshFromState() => EchoState();
+
     private void EchoState()
     {
         _updatingUi = true;
         try
         {
             SetChecked(ProfileBalanced, State.PowerProfile == 3);
-            SetChecked(ProfilePerformance, State.PowerProfile == 2);
-            SetChecked(ProfileSilent, State.PowerProfile == 0);
+            SetChecked(ProfileTurbo, State.PowerProfile == 2);
             SetChecked(ProfileBattery, State.PowerProfile == 1);
+            SetChecked(ProfileQuiet, State.PowerProfile == 0);
 
             SetChecked(FanAuto, State.FanMode == "auto");
             SetChecked(FanMax, State.FanMode == "max");
@@ -647,32 +646,36 @@ public sealed partial class HomePage : Page
             }
         }
 
-        if (hw.Valid && !_profileAdopted && hw.Profile >= 0 && hw.Profile != State.PowerProfile)
+        if (hw.Valid && !_profileAdopted && hw.Profile >= 0)
         {
-            // Adopt the EC's persisted profile once per session (CCC may have
-            // set a different one than our saved state).
+            // Adopt the EC's persisted profile exactly once per session (CCC may
+            // have set a different one than our saved state). Mark adopted even
+            // when it already matches so a later tray/Home change in this same
+            // session is never mistaken for a stale EC value and reverted.
             _profileAdopted = true;
-            State.PowerProfile = hw.Profile;
-            Shell.SaveState(applyLighting: false);
-            EchoState();
+            if (hw.Profile != State.PowerProfile)
+            {
+                State.PowerProfile = hw.Profile;
+                Shell.SaveState(applyLighting: false);
+                EchoState();
+            }
         }
 
-        if (hw.Valid && !_fanOffsetAdopted && hw.FanOffset >= 0 && hw.FanOffset != State.FanOffset)
+        if (hw.Valid && !_fanOffsetAdopted && hw.FanOffset >= 0)
         {
             // Same adopt-once rule for the EC fan offset.
             _fanOffsetAdopted = true;
-            State.FanOffset = hw.FanOffset;
-            Shell.SaveState(applyLighting: false);
-            EchoState();
+            if (hw.FanOffset != State.FanOffset)
+            {
+                State.FanOffset = hw.FanOffset;
+                Shell.SaveState(applyLighting: false);
+                EchoState();
+            }
         }
 
-        if (!_badgesFilled && _nvml.Sample() is { } gpu)
-        {
-            FillGpuBadge(gpu.Name, gpu.MemTotalMb);
-        }
-
-        // GPU: NVML while the dGPU is present; paused while powered off so its
-        // own polling would not keep the GPU awake and defeat the power gate.
+        // GPU: NVML runs in the GpuWorker child process; no request is made
+        // while the dGPU is powered off, so telemetry would not keep the GPU
+        // awake and defeat the power gate.
         if (!State.DgpuEnabled)
         {
             GpuLivePanel.Visibility = Visibility.Collapsed;
@@ -685,8 +688,16 @@ public sealed partial class HomePage : Page
             GpuOffIcon.Visibility = Visibility.Collapsed;
             GpuOffText.Visibility = Visibility.Collapsed;
 
-            if (_nvml.Sample() is { } gpuSample)
+            // Ask for a fresh sample and show the previous answer (one tick
+            // behind) - never a block, and "-" whenever no answer is fresh.
+            _gpu.RequestSample();
+            if (_gpu.Sample(DateTime.UtcNow) is { } gpuSample)
             {
+                if (!_badgesFilled)
+                {
+                    FillGpuBadge(gpuSample.Name, gpuSample.MemTotalMb);
+                }
+
                 GpuFreqText.Text = $"{gpuSample.CoreClockMhz:0} MHz";
                 // Frequency bar scale: % of the 2500 MHz boost reference
                 // (mockup Home.png shows a bar under Frequency; its exact scale

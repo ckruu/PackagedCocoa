@@ -1,0 +1,49 @@
+# gui.log OSD lines from the deployed build onward (first launch 01:26:00, relaunches 01:31:48 and 01:45:57), 2026-12-06
+01:27:05.209 osd: new acrylic window
+01:27:05.311 osd: ForcedActiveAcrylicBackdrop attached (state Active)
+01:27:05.326 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:27:05.327 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)
+01:32:19.910 osd: new acrylic window
+01:32:20.017 osd: ForcedActiveAcrylicBackdrop attached (state Active)
+01:32:20.033 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:32:20.034 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)
+01:32:35.004 osd: new mica window
+01:32:35.107 osd: ForcedActiveMicaBackdrop attached (state Active)
+01:32:35.114 osd: show vis=True mode=mica size=146x48 at 887,969 start=1032 anim=win11
+01:32:35.114 osd preview shown (style=full pos=bottom-center backdrop=mica anim=win11 accent=False)
+01:32:59.845 osd: new micaAlt window
+01:32:59.917 osd: ForcedActiveMicaBackdrop attached (state Active)
+01:32:59.925 osd: show vis=True mode=micaAlt size=153x48 at 883,969 start=1032 anim=win11
+01:32:59.926 osd preview shown (style=full pos=bottom-center backdrop=micaAlt anim=win11 accent=True)
+01:33:15.443 osd: new none window
+01:33:15.519 osd preview shown (style=full pos=bottom-center backdrop=none anim=win11 accent=False)
+01:33:15.570 osd: render-only window parked (scale 1.00)
+01:33:15.674 osd: none rendered 144x46 (natural 144x46)
+01:33:15.680 osd: transparent host created (hwnd 589932)
+01:33:15.682 osd: show mode=none size=144x46 at 888,971 start=1032 anim=win11
+01:33:47.223 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=fade
+01:33:47.223 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=fade accent=True)
+01:34:48.102 osd: show vis=True mode=acrylic size=146x48 at 16,969 start=1032 anim=win11
+01:34:48.102 osd preview shown (style=full pos=bottom-left backdrop=acrylic anim=win11 accent=False)
+01:34:51.210 osd: show vis=True mode=acrylic size=86x41 at 16,976 start=1032 anim=win11
+01:34:51.210 osd: master switch -> osd off
+01:34:55.012 osd: show vis=True mode=acrylic size=85x41 at 16,976 start=1032 anim=win11
+01:34:55.013 osd: master switch -> osd on
+01:35:12.294 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:35:12.294 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)
+01:35:15.354 osd: show vis=True mode=acrylic size=86x41 at 917,976 start=1032 anim=win11
+01:35:15.354 osd: master switch -> osd off
+01:35:19.133 osd: show vis=True mode=acrylic size=85x41 at 917,976 start=1032 anim=win11
+01:35:19.133 osd: master switch -> osd on
+01:39:01.394 osd: show vis=True mode=acrylic size=146x48 at 887,969 start=1032 anim=win11
+01:39:01.395 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=False)
+01:39:07.991 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:39:07.991 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)
+01:44:32.491 osd: show vis=True mode=mica size=146x48 at 887,969 start=1032 anim=win11
+01:44:32.491 osd preview shown (style=full pos=bottom-center backdrop=mica anim=win11 accent=False)
+01:45:01.704 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:45:01.705 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)
+01:46:20.827 osd: new acrylic window
+01:46:20.931 osd: ForcedActiveAcrylicBackdrop attached (state Fallback)
+01:46:20.945 osd: show vis=True mode=acrylic size=153x48 at 883,969 start=1032 anim=win11
+01:46:20.947 osd preview shown (style=full pos=bottom-center backdrop=acrylic anim=win11 accent=True)

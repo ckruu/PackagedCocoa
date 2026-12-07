@@ -17,17 +17,25 @@ namespace ClevoKbGui
             };
         }
 
+        private static readonly object LogGate = new();
+
         public static void Log(string message)
         {
-            try
+            // More than one thread logs (the UI thread and the OSD poll
+            // thread): one writer at a time, so a line is never lost to a
+            // sharing violation.
+            lock (LogGate)
             {
-                File.AppendAllText(
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClevoKb", "gui.log"),
-                    DateTime.Now.ToString("HH:mm:ss.fff ") + message + Environment.NewLine);
-            }
-            catch
-            {
-                // Logging must never crash the app.
+                try
+                {
+                    File.AppendAllText(
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClevoKb", "gui.log"),
+                        DateTime.Now.ToString("HH:mm:ss.fff ") + message + Environment.NewLine);
+                }
+                catch
+                {
+                    // Logging must never crash the app.
+                }
             }
         }
 
@@ -132,6 +140,33 @@ namespace ClevoKbGui
 
             Log($"oem-op '{cliArgs[oemOpIdx + 1]}' -> exit {oemCode}");
             Environment.Exit(oemCode);
+            return;
+        }
+
+        // Maintenance entry point: `--uninstall-ccc [--dry-run]` removes the
+        // stock CLEVO/Acer Control Center stack. The work needs admin rights,
+        // so the unelevated path re-launches this exe through
+        // OemCenterService.RunWithElevation (one UAC prompt, `--oem-op
+        // uninstall`). `--dry-run` only reports the plan and never changes
+        // anything, so it is safe to run from an ordinary shell.
+        if (cliArgs.Any(a => a.Equals("--uninstall-ccc", StringComparison.OrdinalIgnoreCase)))
+        {
+            bool dryRun = cliArgs.Any(a => a.Equals("--dry-run", StringComparison.OrdinalIgnoreCase));
+            int uninstallCode;
+            try
+            {
+                uninstallCode = dryRun
+                    ? Services.OemCenterService.DescribeUninstall()
+                    : (Services.OemCenterService.RunWithElevation("uninstall") ? 0 : 1);
+            }
+            catch (Exception ex)
+            {
+                Log($"uninstall-ccc FAILED: {ex}");
+                uninstallCode = 3;
+            }
+
+            Log($"uninstall-ccc ({(dryRun ? "dry-run" : "apply")}) -> exit {uninstallCode}");
+            Environment.Exit(uninstallCode);
             return;
         }
 

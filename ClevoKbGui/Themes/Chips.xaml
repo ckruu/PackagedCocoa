@@ -31,6 +31,23 @@
     <SolidColorBrush x:Key="StatusWarningBrush" Color="#FFE8B430" />
     <SolidColorBrush x:Key="StatusAttentionBrush" Color="#FFE87130" />
 
+    <!-- Theme-aware styles used by code-behind (a direct theme brush lookup
+         through Application.Current.Resources is not reliable, but an
+         app-level Style whose setters use {ThemeResource} is). -->
+    <Style x:Key="TraySecondaryTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="TrayCautionTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCautionBrush}" />
+    </Style>
+    <Style x:Key="TrayInsertIndicatorStyle" TargetType="Border">
+        <Setter Property="Height" Value="2" />
+        <Setter Property="CornerRadius" Value="1" />
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+
     <!-- ============================ typography ============================ -->
 
     <Style x:Key="PageTitleTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">

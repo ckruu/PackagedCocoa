@@ -1,0 +1,36 @@
+Harness runs, 2026-12-06
+========================
+
+Harness: a small WinUI 3 app that compiles the app's real OSD window sources and
+replays scripted pill sequences outside the running app (sources were in
+%TEMP%\osd-lab2 on the night; build.sh copies OsdWindow.cs / OsdSurface.cs /
+OsdSurface.LayeredHost.cs from ClevoKbGui into it). Non-elevated unless noted.
+"Survived" = exit code 0 and "SEQUENCE DONE" in its trace.
+
+A. Before the fix (single window whose SystemBackdrop was switched per pill).
+   The app crash of 00:41:46 could NOT be reproduced in any of these:
+
+   parked 3600           switch material while parked off-screen, 8 shows          survived
+   mainwin               main window hidden and re-shown between pills             survived
+   gc                    forced gen2 GC between pills, with a stock-Mica window   survived
+   longpark 310000       acrylic pill, 310 s parked, then Mica                     survived
+   realistic gc          replay of the 00:41 run sequence                         survived
+   realistic gc          same, run elevated                                         survived
+
+B. After the fix (one window per material, routing OsdWindow, close guard):
+
+   parked 3600           8 shows, each material gets its own window                survived
+   parked 3600           repeated after the close guard was added                  survived
+   inplace               material switch while a pill is on screen, 8 shows        survived
+   gc                    forced gen2 GC, then Mica                                  survived
+   realistic gc          replay of the 00:41 run sequence                          survived
+   stress                45 s random material / animation / anchor, 55 shows       survived
+   closeguard            WM_CLOSE posted to the surface window: ignored, logged,
+                         next pill shown, clean shutdown                           survived
+
+C. Real app (elevated, launched by its logon task), deployed build 01:31:48:
+   Acrylic -> Mica -> Mica Alt -> None pills, Fade burst, bottom-left and
+   bottom-center runs, Settings screenshot, then the regression replay
+   (two acrylic pills 01:39:01 and 01:39:07, main window shown and hidden twice,
+   Mica pill at 01:44:32 after 310 s parked): no crash, 0 failures in
+   gui-log-osd-2026-12-06.txt.

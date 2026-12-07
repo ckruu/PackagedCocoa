@@ -61,17 +61,6 @@ namespace ClevoKbGui
             };
             BootToggle.IsOn = State.RestoreOnBoot;
 
-            // Tray flyout controls (batch item 8).
-            TraySyncToggle.IsOn = State.TrayShowSyncButton;
-            TrayInternalBrightness.IsOn = State.TrayInternalBrightness;
-            TrayInternalSpeed.IsOn = State.TrayInternalSpeed;
-            TrayInternalRecent.IsOn = State.TrayInternalRecent;
-            TrayInternalFavorite.IsOn = State.TrayInternalFavorite;
-            TrayExternalBrightness.IsOn = State.TrayExternalBrightness;
-            TrayExternalSpeed.IsOn = State.TrayExternalSpeed;
-            TrayExternalRecent.IsOn = State.TrayExternalRecent;
-            TrayExternalFavorite.IsOn = State.TrayExternalFavorite;
-
             // Native OSD section.
             OsdToggle.IsOn = State.OsdEnabled;
             OsdStyleCombo.SelectedIndex = State.OsdStyle == "compact" ? 1 : 0;
@@ -84,7 +73,19 @@ namespace ClevoKbGui
                 "top-right" => 5,
                 _ => 0,
             };
-            OsdBackdropCombo.SelectedIndex = State.OsdBackdrop == "dark" ? 1 : 0;
+            OsdBackdropCombo.SelectedIndex = State.OsdBackdrop switch
+            {
+                "mica" => 1,
+                "micaAlt" => 2,
+                "none" => 3,
+                _ => 0,
+            };
+            OsdAnimationCombo.SelectedIndex = State.OsdAnimation == "fade" ? 1 : 0;
+            OsdPauseGamesToggle.IsOn = State.OsdPauseInGames;
+            OsdLockCapsToggle.IsOn = State.OsdLockCaps;
+            OsdLockNumToggle.IsOn = State.OsdLockNum;
+            OsdLockScrollToggle.IsOn = State.OsdLockScroll;
+            OsdLockInsertToggle.IsOn = State.OsdLockInsert;
             // The "When the app closes" combo was removed (batch 4 item 11):
             // closing the window always hides to the tray now.
         }
@@ -130,16 +131,15 @@ namespace ClevoKbGui
         try
         {
             var ok = await System.Threading.Tasks.Task.Run(() => Services.OemCenterService.RunWithElevation(operation));
-            if (!ok)
+            if (ok)
             {
-                var fail = new ContentDialog
-                {
-                    Title = "Operation failed",
-                    Content = $"The '{operation}' operation did not complete. See gui.log (%LocalAppData%\\ClevoKb) for details.",
-                    CloseButtonText = "OK",
-                    XamlRoot = XamlRoot,
-                };
-                await fail.ShowAsync();
+                ShowInfo(InfoBarSeverity.Success, "Done",
+                    $"The '{operation}' operation completed.");
+            }
+            else
+            {
+                ShowInfo(InfoBarSeverity.Error, "Operation failed",
+                    $"The '{operation}' operation did not complete. See gui.log (%LocalAppData%\\ClevoKb) for details.");
             }
         }
         finally
@@ -253,28 +253,24 @@ namespace ClevoKbGui
         }
     }
 
-        /// <summary>
-        /// Any tray-flyout toggle changed: persist, and nudge the flyout to
-        /// rebuild its blocks (the layout signature includes the visibility
-        /// flags). Hidden elements are removed from render — never greyed out.
-        /// </summary>
-        private void Tray_Toggled(object sender, RoutedEventArgs e)
+        private async void TrayControls_Click(object sender, RoutedEventArgs e)
         {
-            if (_updatingUi || _shell is null)
+            if (_shell is null)
             {
                 return;
             }
 
-            State.TrayShowSyncButton = TraySyncToggle.IsOn;
-            State.TrayInternalBrightness = TrayInternalBrightness.IsOn;
-            State.TrayInternalSpeed = TrayInternalSpeed.IsOn;
-            State.TrayInternalRecent = TrayInternalRecent.IsOn;
-            State.TrayInternalFavorite = TrayInternalFavorite.IsOn;
-            State.TrayExternalBrightness = TrayExternalBrightness.IsOn;
-            State.TrayExternalSpeed = TrayExternalSpeed.IsOn;
-            State.TrayExternalRecent = TrayExternalRecent.IsOn;
-            State.TrayExternalFavorite = TrayExternalFavorite.IsOn;
-            _shell.SaveState(applyLighting: false);
+            await TrayLayoutDialog.ShowAsync(XamlRoot, _shell);
+            RenderState();
+        }
+
+        /// <summary>Shows one Settings-wide action result.</summary>
+        private void ShowInfo(InfoBarSeverity severity, string title, string message)
+        {
+            SettingsInfoBar.Severity = severity;
+            SettingsInfoBar.Title = title;
+            SettingsInfoBar.Message = message;
+            SettingsInfoBar.IsOpen = true;
         }
 
         private void Backdrop_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -302,6 +298,54 @@ namespace ClevoKbGui
             }
 
             State.OsdEnabled = OsdToggle.IsOn;
+            _shell.SaveState(applyLighting: false);
+            // The switch answers with its own pill ("OSD On" / "OSD Off").
+            _shell.OsdMasterToggled(State.OsdEnabled);
+        }
+
+        private void OsdAnimation_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingUi || _shell is null)
+            {
+                return;
+            }
+
+            if (OsdAnimationCombo.SelectedItem is ComboBoxItem item && item.Tag is string animation)
+            {
+                State.OsdAnimation = animation;
+                _shell.SaveState(applyLighting: false);
+            }
+        }
+
+        private void OsdPauseGames_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || _shell is null)
+            {
+                return;
+            }
+
+            State.OsdPauseInGames = OsdPauseGamesToggle.IsOn;
+            _shell.SaveState(applyLighting: false);
+        }
+
+        /// <summary>One handler for the four lock-key switches (Tag = caps / num / scroll / insert).</summary>
+        private void OsdLock_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || _shell is null || sender is not ToggleSwitch toggle || toggle.Tag is not string key)
+            {
+                return;
+            }
+
+            var on = toggle.IsOn;
+            switch (key)
+            {
+                case "caps": State.OsdLockCaps = on; break;
+                case "num": State.OsdLockNum = on; break;
+                case "scroll": State.OsdLockScroll = on; break;
+                case "insert": State.OsdLockInsert = on; break;
+                default: return;
+            }
+
             _shell.SaveState(applyLighting: false);
         }
 

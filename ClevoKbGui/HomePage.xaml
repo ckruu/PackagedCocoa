@@ -457,22 +457,22 @@
                                     <TextBlock Text="Balanced" FontSize="12" />
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Grid.Column="1" x:Name="ProfilePerformance" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="2">
+                            <ToggleButton Grid.Column="1" x:Name="ProfileTurbo" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="2">
                                 <StackPanel Spacing="8">
                                     <FontIcon Glyph="&#xEC4A;" FontSize="20" />
-                                    <TextBlock Text="Performance" FontSize="12" />
+                                    <TextBlock Text="Turbo" FontSize="12" />
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Grid.Column="2" x:Name="ProfileSilent" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="0">
-                                <StackPanel Spacing="8">
-                                    <FontIcon Glyph="&#xE708;" FontSize="20" />
-                                    <TextBlock Text="Silent" FontSize="12" />
-                                </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton Grid.Column="3" x:Name="ProfileBattery" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="1">
+                            <ToggleButton Grid.Column="2" x:Name="ProfileBattery" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="1">
                                 <StackPanel Spacing="8">
                                     <FontIcon Glyph="&#xE8BE;" FontSize="20" />
                                     <TextBlock Text="Battery" FontSize="12" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Column="3" x:Name="ProfileQuiet" Style="{StaticResource TileToggleStyle}" Click="Profile_Click" Tag="0">
+                                <StackPanel Spacing="8">
+                                    <FontIcon Glyph="&#xE708;" FontSize="20" />
+                                    <TextBlock Text="Quiet" FontSize="12" />
                                 </StackPanel>
                             </ToggleButton>
                         </Grid>
