@@ -37,6 +37,33 @@ namespace ClevoKbGui
         // Vertical gap the flyout floats above the taskbar with (Quick
         // Settings does not touch the bar).
         private const int TrayGap = 12;
+        // DIP -> physical px for the flyout's monitor (AppWindow sizes/positions,
+        // DisplayArea work areas and tray-icon rects are physical pixels).
+        private double Scale
+        {
+            get
+            {
+                var s = RootGrid.XamlRoot?.RasterizationScale ?? 0;
+                return s > 0 ? s : WindowDpiScale();
+            }
+        }
+        private int TrayGapPx => (int)Math.Round(TrayGap * Scale);
+        private double WindowDpiScale()
+        {
+            try
+            {
+                var dpi = GetDpiForWindow(_hwnd);
+                if (dpi > 0)
+                {
+                    return dpi / 96.0;
+                }
+            }
+            catch
+            {
+                // Fall through to 1.0.
+            }
+            return 1.0;
+        }
         private const int OpenAnimMs = 180;
         private const int CloseAnimMs = 140;
         private const int ResizeAnimMs = 180;
@@ -539,7 +566,7 @@ namespace ClevoKbGui
 
             if (_lastWidthPx <= 0)
             {
-                _lastWidthPx = current > 0 ? AppWindow.Size.Width : (int)Math.Round(FlyoutWidth * (RootGrid.XamlRoot?.RasterizationScale ?? 1.0));
+                _lastWidthPx = current > 0 ? AppWindow.Size.Width : (int)Math.Round(FlyoutWidth * Scale);
             }
 
             _sizeFrom = current;
@@ -550,7 +577,9 @@ namespace ClevoKbGui
             // not push the grown window off-screen).
             var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             var workBottom = work.Y + work.Height;
-            _sizeAnchorBottom = Math.Clamp(AppWindow.Position.Y + current, TrayGap + targetPx, workBottom - TrayGap);
+            var minBottom = TrayGapPx + targetPx;
+            var maxBottom = Math.Max(minBottom, workBottom - TrayGapPx);
+            _sizeAnchorBottom = Math.Clamp(AppWindow.Position.Y + current, minBottom, maxBottom);
             App.Log($"flyout: animate {_sizeFrom}->{_sizeTo} anchor={_sizeAnchorBottom}");
             _animStart = DateTime.UtcNow;
             _animatingSize = true;
@@ -589,9 +618,9 @@ namespace ClevoKbGui
                 // capped by the current client rect, which would compound the
                 // window smaller on every open (observed as a shrink loop).
                 RootGrid.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
-                var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
+                var scale = Scale;
                 var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-                return (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, work.Height - 40));
+                return (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, work.Height - 40 * scale));
             }
             catch (Exception ex)
             {
@@ -606,7 +635,7 @@ namespace ClevoKbGui
             try
             {
                 var height = MeasureContentHeightPx();
-                var scale = RootGrid.XamlRoot?.RasterizationScale ?? 1.0;
+                var scale = Scale;
                 var width = (int)Math.Round(FlyoutWidth * scale);
                 if (width <= 0 || height <= 0)
                 {
@@ -708,23 +737,24 @@ namespace ClevoKbGui
                     return;
                 }
 
+                var gap = TrayGapPx;
                 switch (_anchorEdge)
                 {
                     case TrayEdge.Top:
                         x = Math.Clamp(centerX - size.Width / 2, 0, short.MaxValue);
-                        y = _iconBottom + TrayGap;
+                        y = _iconBottom + gap;
                         break;
                     case TrayEdge.Left:
-                        x = _iconRight + TrayGap;
+                        x = _iconRight + gap;
                         y = Math.Clamp(centerY - size.Height / 2, 0, short.MaxValue);
                         break;
                     case TrayEdge.Right:
-                        x = _iconLeft - TrayGap - size.Width;
+                        x = _iconLeft - gap - size.Width;
                         y = Math.Clamp(centerY - size.Height / 2, 0, short.MaxValue);
                         break;
                     default: // Bottom (the standard taskbar)
                         x = Math.Clamp(centerX - size.Width / 2, 0, short.MaxValue);
-                        y = _iconTop - TrayGap - size.Height;
+                        y = _iconTop - gap - size.Height;
                         break;
                 }
 
@@ -2393,6 +2423,9 @@ namespace ClevoKbGui
 
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);

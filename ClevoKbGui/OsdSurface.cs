@@ -297,8 +297,24 @@ namespace ClevoKbGui
                     ShowXamlWindow();
                     // One correction pass now that XamlRoot has a live scale
                     // (the window is still out of sight, so a resize here is
-                    // invisible).
-                    var scale = _chrome.XamlRoot?.RasterizationScale ?? 1.0;
+                    // invisible). On the very first show XamlRoot only comes
+                    // alive after AppWindow.Show(), and its RasterizationScale
+                    // can trail the move onto the monitor by a frame, so wait
+                    // for it instead of reading the stale 1.0.
+                    for (var i = 0; i < 8 && _chrome.XamlRoot is null; i++)
+                    {
+                        await Task.Delay(16);
+                        if (version != _version)
+                        {
+                            return;
+                        }
+                    }
+                    await Task.Delay(32);
+                    if (version != _version)
+                    {
+                        return;
+                    }
+                    var scale = Scale;
                     var (w, h) = MeasureNatural();
                     if ((w, h) != (_w, _h))
                     {
@@ -306,7 +322,7 @@ namespace ClevoKbGui
                         FitToContent();
                         ShowXamlWindow();
                     }
-                    App.Log($"osd: show vis={AppWindow.IsVisible} mode={_material} size={AppWindow.Size.Width}x{AppWindow.Size.Height} at {_x},{_yRest} start={_yStart} anim={_animation}");
+                    App.Log($"osd: show vis={AppWindow.IsVisible} mode={_material} size={AppWindow.Size.Width}x{AppWindow.Size.Height} at {_x},{_yRest} start={_yStart} anim={_animation} scale={Scale:F2}");
                 }
 
                 _visible = true;
@@ -484,10 +500,41 @@ namespace ClevoKbGui
 
         // ---------------------------------------------------------------- layout
 
+        /// <summary>
+        /// DIP -> physical px for the pill: the live XamlRoot scale, falling back
+        /// to the window's monitor DPI while the root is not attached yet (the
+        /// first show measures before AppWindow.Show()). The old 1.0 fallback
+        /// rendered the first pill at 57% size on a 175% display.
+        /// </summary>
+        private double Scale
+        {
+            get
+            {
+                var s = _chrome.XamlRoot?.RasterizationScale ?? 0;
+                if (s > 0)
+                {
+                    return s;
+                }
+                try
+                {
+                    var dpi = GetDpiForWindow(_hwnd);
+                    if (dpi > 0)
+                    {
+                        return dpi / 96.0;
+                    }
+                }
+                catch
+                {
+                    // Fall through to 1.0.
+                }
+                return 1.0;
+            }
+        }
+
         /// <summary>Natural pill size in screen px, measured from the icon + label row.</summary>
         private (int W, int H) MeasureNatural()
         {
-            var scale = _chrome.XamlRoot?.RasterizationScale ?? 1.0;
+            var scale = Scale;
             _sizeTolerance = Math.Max(1, (int)Math.Round(SizeToleranceDp * scale));
             _row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var d = _row.DesiredSize;
@@ -528,7 +575,7 @@ namespace ClevoKbGui
             _w = Math.Max(1, w);
             _h = Math.Max(1, h);
             var work = DisplayArea.Primary.WorkArea;
-            var scale = _chrome.XamlRoot?.RasterizationScale ?? 1.0;
+            var scale = Scale;
             var margin = (int)Math.Round(EdgeMarginDp * scale);
             var bottomGap = (int)Math.Round(BottomGapDp * scale);
             bool top = _anchor.StartsWith("top", StringComparison.Ordinal);
@@ -799,7 +846,7 @@ namespace ClevoKbGui
             }
             _everShown = true;
             await Task.Delay(RenderSettleMs);
-            App.Log($"osd: render-only window parked (scale {_chrome.XamlRoot?.RasterizationScale ?? 1.0:F2})");
+            App.Log($"osd: render-only window parked (scale {Scale:F2})");
         }
 
         /// <summary>Parks whichever view is on screen; the XAML window is never hidden between pills.</summary>
@@ -1090,6 +1137,9 @@ namespace ClevoKbGui
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr FindWindowW(string lpClassName, string? lpWindowName);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);

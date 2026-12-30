@@ -8,6 +8,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Windows.Graphics;
 using Windows.UI;
 
 namespace ClevoKbGui
@@ -39,6 +41,7 @@ namespace ClevoKbGui
         private Services.HotkeyOsdService? _osdService;
         private Services.LockKeyMonitor? _lockKeys;
         private bool _reallyExiting;
+        private XamlRoot? _scaleRoot;
 
         /// <summary>The native hotkey OSD (null until the first pill shows).</summary>
         public Services.HotkeyOsdService? OsdService => _osdService;
@@ -69,6 +72,7 @@ namespace ClevoKbGui
             this.AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
             this.AppWindow.Title = "PackagedCocoa";
             SetMinimumSize();
+            FitInitialBounds();
 
             _state = StateStore.Load();
             ApplyBackdrop();
@@ -141,9 +145,18 @@ namespace ClevoKbGui
             // Loaded lives on FrameworkElement (Content is typed UIElement).
             ((FrameworkElement)Content).Loaded += (_, _) =>
             {
+                FitInitialBounds();
                 ClientWidth = Bounds.Width;
                 ApplyShellAdaptivity(ClientWidth);
                 ShellWidthChanged?.Invoke(ClientWidth);
+                SetMinimumSize();
+                if (Content.XamlRoot is { } root && !ReferenceEquals(root, _scaleRoot))
+                {
+                    _scaleRoot = root;
+                    root.Changed += (_, _) => SetMinimumSize();
+                }
+                var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+                App.Log($"main window: pos={AppWindow.Position.X},{AppWindow.Position.Y} size={AppWindow.Size.Width}x{AppWindow.Size.Height} work={work.X},{work.Y} {work.Width}x{work.Height} scale={WindowScale():F2} clientDip={ClientWidth:0}");
             };
 
             // Batch 4 item 3 (corrected after user review): the title-bar
@@ -349,8 +362,18 @@ namespace ClevoKbGui
             {
                 // 600 lets the smallest mockup size (624 DIP, Mockup_Size 3.png)
                 // stay reachable; the previous 640 clamp swallowed it.
-                presenter.PreferredMinimumWidth = 600;
-                presenter.PreferredMinimumHeight = 500;
+                // PreferredMinimum* are PHYSICAL pixels and not DPI-aware, so
+                // the DIP minimum must be scaled by the window's DPI (175% ->
+                // 1050x875 px) or the clamp shrinks to ~343x286 DIP.
+                var scale = WindowScale();
+                var w = (int)Math.Round(600 * scale);
+                var h = (int)Math.Round(500 * scale);
+                if (presenter.PreferredMinimumWidth != w || presenter.PreferredMinimumHeight != h)
+                {
+                    presenter.PreferredMinimumWidth = w;
+                    presenter.PreferredMinimumHeight = h;
+                    App.Log($"main window: min size {w}x{h} px ({600}x{500} DIP at scale {scale:F2})");
+                }
             }
         }
         catch
@@ -358,6 +381,81 @@ namespace ClevoKbGui
             // Preferred minimum size is cosmetic on this build; ignore failures.
         }
     }
+
+    /// <summary>
+    /// The WinUI default window (823x500 DIP on this box) can sit partly under
+    /// the taskbar on a short work area (1920x1080 @ 175% = 1097x569 DIP).
+    /// When the default rect is not fully inside the monitor work area, open at
+    /// the wide mockup width (1002 DIP, compact rail) and the available height
+    /// instead, centered in the work area.
+    /// </summary>
+    private void FitInitialBounds()
+    {
+        try
+        {
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var pos = AppWindow.Position;
+            var size = AppWindow.Size;
+            var scale = WindowScale();
+            var margin = (int)Math.Round(16 * scale);
+            var maxW = Math.Max(600, (int)Math.Floor((work.Width - 2 * margin) / scale));
+            var maxH = Math.Max(500, (int)Math.Floor((work.Height - 2 * margin) / scale));
+            // Fit when the default rect falls outside the work area (WinUI's
+            // cascade offset put it 55 px under the taskbar on one launch) or
+            // when the work area cannot hold the preferred 1002x760 DIP window
+            // at all (this 1097x569 DIP desktop).
+            var measured = size.Width > 0 && size.Height > 0;
+            var outside = measured && (pos.X < work.X || pos.Y < work.Y
+                || pos.X + size.Width > work.X + work.Width
+                || pos.Y + size.Height > work.Y + work.Height);
+            var cramped = maxW < 1002 || maxH < 760;
+            if (measured && !outside && !cramped)
+            {
+                return;
+            }
+            if (!measured && !cramped)
+            {
+                return; // not measured yet; the Loaded pass decides
+            }
+
+            var w = (int)Math.Round(Math.Min(1002, maxW) * scale);
+            var h = (int)Math.Round(Math.Min(760, maxH) * scale);
+            var x = work.X + (work.Width - w) / 2;
+            var y = work.Y + (work.Height - h) / 2;
+            if (measured && pos.X == x && pos.Y == y && size.Width == w && size.Height == h)
+            {
+                return;
+            }
+            AppWindow.MoveAndResize(new RectInt32(x, y, w, h));
+            App.Log($"main window: default {size.Width}x{size.Height} at {pos.X},{pos.Y} (outside={outside} cramped={cramped}, work {work.X},{work.Y} {work.Width}x{work.Height}); fitted to {w}x{h} at {x},{y} (scale {scale:F2})");
+        }
+        catch (Exception ex)
+        {
+            App.Log("main window: initial fit failed: " + ex.Message);
+        }
+    }
+
+    /// <summary>Monitor scale for this window (1.75 at 175%): DPI from the HWND, XamlRoot as fallback.</summary>
+    private double WindowScale()
+    {
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var dpi = GetDpiForWindow(hwnd);
+            if (dpi > 0)
+            {
+                return dpi / 96.0;
+            }
+        }
+        catch
+        {
+            // Fall through to the XamlRoot scale.
+        }
+        return Content?.XamlRoot?.RasterizationScale ?? 1.0;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
         /// <summary>Applies the persisted window backdrop (Mica / Mica Alt / Acrylic / None).</summary>
         public void ApplyBackdrop()
