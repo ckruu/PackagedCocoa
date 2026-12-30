@@ -93,7 +93,8 @@ namespace Hardware
 		m_telemetryPath = HardwareStateDirectory() + L"\\hardware.ini";
 
 		// AppSettings exports (profile persistence byte, page 1 offset 1 - the
-		// exact location Clevo Control Center's ReadPowerModeInsydeBuffer uses).
+		// exact location Clevo Control Center's ReadPowerModeInsydeBuffer uses)
+		// plus SetDCHU_Data for the EC fan-mode byte (command 121).
 		m_hDchu = LoadLibraryW(L"InsydeDCHU.dll");
 		if (IS_HANDLE_VALID(m_hDchu))
 		{
@@ -101,6 +102,24 @@ namespace Hardware
 				GetProcAddress(m_hDchu, "WriteAppSettings"));
 			m_readAppSettings = reinterpret_cast<DWORD(__stdcall*)(DWORD, DWORD, DWORD, UINT8*)>(
 				GetProcAddress(m_hDchu, "ReadAppSettings"));
+			m_setDchuData = reinterpret_cast<DWORD(__stdcall*)(DWORD, const UINT8*, DWORD)>(
+				GetProcAddress(m_hDchu, "SetDCHU_Data"));
+		}
+
+		// Seed the fan mode from the EC's persisted AppSettings byte (page 4
+		// offset 5; stock values 0 auto / 1 max / 6 custom / 9 IQST) so the
+		// first GUI configure reconciles the EC with the app state instead of
+		// leaving a stale boot mode (e.g. 9) behind "auto". Unknown bytes seed
+		// -1 so the first configure forces a stock-mode write.
+		if (m_readAppSettings)
+		{
+			UINT8 stored = 0xFF;
+			if (m_readAppSettings(4, 5, 1, &stored) != 0)
+			{
+				m_fanMode = stored == 0 ? 0 : stored == 1 ? 1 : stored == 6 ? 2 : stored == 9 ? 3 : -1;
+				HwLog((std::wstring(L"fanmode: seeded from appsettings byte=") + std::to_wstring(stored)
+					+ L" -> mode=" + std::to_wstring(m_fanMode)).c_str());
+			}
 		}
 
 		m_ready = EnsureWmi();
@@ -125,8 +144,9 @@ namespace Hardware
 		}
 		WriteTelemetry(m_ready ? L"started" : L"wmi unavailable");
 
-		printf("[ClevoKb] hardware: %ls (elevated=%d, dchu-appsettings=%d)\n",
-			m_ready ? L"ready" : L"WMI unavailable", m_elevated ? 1 : 0, m_readAppSettings ? 1 : 0);
+		printf("[ClevoKb] hardware: %ls (elevated=%d, dchu-appsettings=%d, dchu-set=%d)\n",
+			m_ready ? L"ready" : L"WMI unavailable", m_elevated ? 1 : 0, m_readAppSettings ? 1 : 0,
+			m_setDchuData ? 1 : 0);
 	}
 
 	bool Monitor::EnsureWmi()
@@ -555,6 +575,44 @@ namespace Hardware
 			percent, static_cast<unsigned long>(raw), ok ? 1 : 0, persisted ? 1 : 0);
 	}
 
+	// EC fan mode byte: the exact pair Clevo Control Center's fan setter issues
+	// (the stock CC40 fan-mode class): SetDCHU_Data(121, {mode,0,0,1}, 4)
+	// with byte 3 = sub-command 1, and WriteAppSettings(page 4, offset 5, 1,
+	// mode) persistence. Stock mode values: 0 auto, 1 max, 3 noiseless,
+	// 5 Max-Q, 6 custom, 9 IQST. The DLL returns the command number (121) when
+	// the EC accepted the write; AppSettings is read back to prove the persist.
+	bool Monitor::ApplyEcFanMode(int stockMode)
+	{
+		bool dchuOk = false;
+		DWORD dchuRc = 0;
+		if (m_setDchuData)
+		{
+			const UINT8 payload[4] = { static_cast<UINT8>(stockMode), 0, 0, 1 };
+			dchuRc = m_setDchuData(121, payload, 4);
+			dchuOk = dchuRc == 121;
+		}
+
+		bool persisted = false;
+		UINT8 readback = 0xFF;
+		if (m_writeAppSettings)
+		{
+			const UINT8 stored = static_cast<UINT8>(stockMode);
+			persisted = m_writeAppSettings(4, 5, 1, &stored) != 0;
+			if (persisted && m_readAppSettings)
+			{
+				persisted = m_readAppSettings(4, 5, 1, &readback) != 0 && readback == stored;
+			}
+		}
+
+		HwLog((std::wstring(L"fanmode: dchu=") + (dchuOk ? L"ok" : L"FAILED")
+			+ L" rc=" + std::to_wstring(dchuRc) + L" stock=" + std::to_wstring(stockMode)
+			+ L" persist=" + (persisted ? L"ok" : L"FAILED")
+			+ (persisted ? L"" : L" readback=" + std::to_wstring(readback))).c_str());
+		printf("[ClevoKb] hardware: fanmode dchu=%d rc=%lu stock=%d persisted=%d\n",
+			dchuOk ? 1 : 0, static_cast<unsigned long>(dchuRc), stockMode, persisted ? 1 : 0);
+		return dchuOk && persisted;
+	}
+
 	// Windows-key suppression. The OEM suite ships the identical mechanism as a
 	// software LL hook (Windowshook.dll inside CLEVOCO.FnhotkeysandOSD), not an
 	// EC feature. Blocking the two Win virtual keys kills the Start menu and
@@ -671,7 +729,9 @@ namespace Hardware
 
 	void Monitor::RunCurve()
 	{
-		if (!m_curveEnabled || m_curve.empty() || !m_snapshot.valid)
+		// Only the custom mode drives duty from the curve; IQST/auto/max belong
+		// to the EC, so a stale CurveEnabled byte must never override them.
+		if (m_fanMode != 2 || !m_curveEnabled || m_curve.empty() || !m_snapshot.valid)
 		{
 			return;
 		}
@@ -776,7 +836,7 @@ namespace Hardware
 		if (action == L"configure")
 		{
 			const std::wstring modeText = HardwareTrim(HardwareReadIni(m_cmdPath.c_str(), L"Command", L"FanMode", L"auto"));
-			const int mode = modeText == L"max" ? 1 : modeText == L"custom" ? 2 : 0;
+			const int mode = modeText == L"max" ? 1 : modeText == L"custom" ? 2 : modeText == L"iqst" ? 3 : 0;
 			m_curveEnabled = GetPrivateProfileIntW(L"Command", L"CurveEnabled", 0, m_cmdPath.c_str()) != 0;
 
 			m_curve.clear();
@@ -815,22 +875,49 @@ namespace Hardware
 				m_maxWritten = false;
 				m_lastWrittenDuty = 0;
 
-				if (m_fanMode == 0)
+				// Keep the EC fan-mode byte and its AppSettings persistence in
+				// sync with the stock app on every transition (0 auto, 1 max,
+				// 6 custom, 9 IQST). Without this the EC stayed in whatever
+				// mode it booted with (e.g. AppSettings 9 = IQST) while the
+				// helper thought it was in auto.
+				const int stockMode = m_fanMode == 1 ? 1 : m_fanMode == 2 ? 6 : m_fanMode == 3 ? 9 : 0;
+
+				if (m_fanMode == 3)
 				{
-					bool ok = false;
-					ExecSetU32(L"SetFanAutoDuty", 0x3u, ok);
-					detail = ok ? L"fan auto restored" : L"fan auto FAILED";
-				}
-				else if (m_fanMode == 1)
-				{
-					bool ok = false;
-					ExecSetU32(L"SetFanDuty", 0xFFFFFFu, ok);
-					m_maxWritten = ok;
-					detail = ok ? L"fan max" : L"fan max FAILED";
+					// Custom/max leave the EC latched on the last SetFanDuty
+					// write; verified live: DCHU mode 9 alone keeps that duty
+					// for 20+ s. Release the latch to EC control first (the
+					// same WMI auto call the auto path uses), then latch the
+					// stock IQST mode byte so the EC's IQST algorithm runs.
+					bool releaseOk = false;
+					ExecSetU32(L"SetFanAutoDuty", 0x3u, releaseOk);
+					const bool ecOk = ApplyEcFanMode(stockMode);
+					detail = ecOk && releaseOk ? L"fan iqst"
+						: !ecOk ? L"fan iqst FAILED (ec mode)"
+						: L"fan iqst FAILED (duty release)";
 				}
 				else
 				{
-					detail = L"fan custom curve active";
+					const bool ecOk = ApplyEcFanMode(stockMode);
+					const std::wstring ecSuffix = ecOk ? L"" : L" (ec mode FAILED)";
+
+					if (m_fanMode == 0)
+					{
+						bool ok = false;
+						ExecSetU32(L"SetFanAutoDuty", 0x3u, ok);
+						detail = std::wstring(ok ? L"fan auto restored" : L"fan auto FAILED") + ecSuffix;
+					}
+					else if (m_fanMode == 1)
+					{
+						bool ok = false;
+						ExecSetU32(L"SetFanDuty", 0xFFFFFFu, ok);
+						m_maxWritten = ok;
+						detail = std::wstring(ok ? L"fan max" : L"fan max FAILED") + ecSuffix;
+					}
+					else
+					{
+						detail = std::wstring(L"fan custom curve active") + ecSuffix;
+					}
 				}
 			}
 
@@ -1068,7 +1155,14 @@ namespace Hardware
 
 	void Monitor::Shutdown()
 	{
-		// Returning to auto on exit keeps the EC in its default behaviour.
+		// Returning to auto on exit keeps the EC in its default behaviour:
+		// stock mode byte 0 (also covers IQST, which otherwise stays latched
+		// in the EC) plus the WMI auto duty restore.
+		if (m_fanMode != 0 && m_setDchuData)
+		{
+			ApplyEcFanMode(0);
+		}
+
 		if (m_ready && m_fanMode != 0)
 		{
 			bool ok = false;

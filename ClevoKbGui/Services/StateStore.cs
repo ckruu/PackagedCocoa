@@ -81,7 +81,7 @@ public sealed class KbState
     // profile (0 quiet / 1 power saving / 2 performance / 3 entertainment /
     // 4 quiet_plus) exactly as Clevo Control Center's ModeType encodes it.
     public int PowerProfile { get; set; } = 0;
-    public string FanMode { get; set; } = "auto";      // auto | max | custom
+    public string FanMode { get; set; } = "auto";      // auto | max | custom | iqst
     public string FanCurve { get; set; } = "40:30,55:40,70:65,85:85,95:100"; // tempC:duty% csv
     public string ChargeMode { get; set; } = "maximum"; // maximum | recommended | custom
     public int ChargeStart { get; set; } = 70;
@@ -252,7 +252,7 @@ public static class StateStore
                     case ("Gui", "FanMode"):
                         state.FanMode = value.ToLowerInvariant() switch
                         {
-                            "auto" or "max" or "custom" => value.ToLowerInvariant(),
+                            "auto" or "max" or "custom" or "iqst" => value.ToLowerInvariant(),
                             _ => "auto",
                         };
                         break;

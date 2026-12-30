@@ -231,6 +231,14 @@ public sealed partial class HomePage : Page
             KbScrLock.Visibility = Visibility.Visible;
             FanExpander.Description = null;
 
+            // Four 100px-min segments (Automatic / Maximum / Custom / IQST)
+            // overflow the ~520px expander header at the 600 DIP minimum, so
+            // the small state lets them hug their labels instead.
+            foreach (var pill in new[] { FanAuto, FanMax, FanCustom, FanIqst })
+            {
+                pill.MinWidth = 0;
+            }
+
             // The curve card's content (5×76 NumberBoxes ≈ 640px + a 520px
             // canvas) cannot fit the ~500px wrapped slot at this width; the
             // overflow pushed the toolkit SettingsCard into its wrapped
@@ -261,6 +269,10 @@ public sealed partial class HomePage : Page
             KbHeader.Margin = new Thickness(0, 0, 0, labelGap);
             KbScrLock.Visibility = medium ? Visibility.Collapsed : Visibility.Visible;
             FanExpander.Description = "Switch and modify the fan speed";
+            foreach (var pill in new[] { FanAuto, FanMax, FanCustom, FanIqst })
+            {
+                pill.MinWidth = 100;
+            }
             CurveCard.Description = "Fan speed % at each temperature";
             CurveCard.VerticalAlignment = VerticalAlignment.Stretch;
 
@@ -367,6 +379,7 @@ public sealed partial class HomePage : Page
             SetChecked(FanAuto, State.FanMode == "auto");
             SetChecked(FanMax, State.FanMode == "max");
             SetChecked(FanCustom, State.FanMode == "custom");
+            SetChecked(FanIqst, State.FanMode == "iqst");
             // Disable, never hide: the expander computed its content geometry at
             // expand time and does not re-measure when an item resizes, so a
             // Visibility flip would leave a stale empty strip below the card.
@@ -804,6 +817,7 @@ public sealed partial class HomePage : Page
         "auto" => "Automatic",
         "max" => "Maximum",
         "custom" => "Custom",
+        "iqst" => "IQST",
         _ => mode,
     };
 

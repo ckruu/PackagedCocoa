@@ -71,6 +71,7 @@ namespace Hardware
 		bool EnsureGpuTool();
 		bool ExecuteDgpu(bool enabled);
 		void ApplyFanOffset(int percent, std::wstring& detail);
+		bool ApplyEcFanMode(int stockMode);
 		void SetWinLock(bool enabled);
 		static LRESULT CALLBACK WinLockProc(int code, WPARAM wParam, LPARAM lParam);
 		void HwLog(const wchar_t* text);
@@ -90,10 +91,12 @@ namespace Hardware
 		ScopedComPtr<IWbemClassObject> m_class;
 		ScopedComPtr<IWbemClassObject> m_instance;
 
-		// InsydeDCHU.dll exports for AppSettings (profile persistence byte).
+		// InsydeDCHU.dll exports for AppSettings (profile persistence byte) and
+		// the EC fan-mode byte (SetDCHU_Data command 121, stock fan setter).
 		HMODULE m_hDchu = nullptr;
 		DWORD(__stdcall* m_writeAppSettings)(DWORD, DWORD, DWORD, const UINT8*) = nullptr;
 		DWORD(__stdcall* m_readAppSettings)(DWORD, DWORD, DWORD, UINT8*) = nullptr;
+		DWORD(__stdcall* m_setDchuData)(DWORD, const UINT8*, DWORD) = nullptr;
 
 		// Command file bookkeeping.
 		std::wstring m_cmdPath;
@@ -104,7 +107,7 @@ namespace Hardware
 		bool m_cmdStampValid = false;
 
 		// Fan control state.
-		int m_fanMode = 0;                 // 0=auto 1=max 2=custom
+		int m_fanMode = 0;                 // 0=auto 1=max 2=custom 3=iqst
 		bool m_curveEnabled = false;
 		std::vector<std::pair<int, int>> m_curve; // temp C -> duty %, sorted
 		uint32_t m_lastWrittenDuty = 0;

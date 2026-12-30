@@ -538,6 +538,7 @@
                             <ToggleButton x:Name="FanAuto" Style="{StaticResource SegmentToggleStyle}" Content="Automatic" Click="FanMode_Click" Tag="auto" />
                             <ToggleButton x:Name="FanMax" Style="{StaticResource SegmentToggleStyle}" Content="Maximum" Click="FanMode_Click" Tag="max" />
                             <ToggleButton x:Name="FanCustom" Style="{StaticResource SegmentToggleStyle}" Content="Custom" Click="FanMode_Click" Tag="custom" />
+                            <ToggleButton x:Name="FanIqst" Style="{StaticResource SegmentToggleStyle}" Content="IQST" Click="FanMode_Click" Tag="iqst" />
                         </StackPanel>
                     </tk:SettingsExpander.Content>
 

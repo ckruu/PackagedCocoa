@@ -28,7 +28,7 @@ public sealed class HardwareBridge
         int Gc6,              // 0/1, -1 unknown
         int FanOffset,        // EC fan offset percent, -1 unknown
         int WinLock,          // 0/1, -1 unknown
-        int FanMode,          // 0 auto / 1 max / 2 custom
+        int FanMode,          // 0 auto / 1 max / 2 custom / 3 iqst
         int CurveEnabled,
         long AckGeneration,
         string AckDetail);

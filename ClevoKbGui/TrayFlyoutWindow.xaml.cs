@@ -1066,10 +1066,13 @@ namespace ClevoKbGui
             var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
             section.Children.Add(SectionLabel("\uE9CA", "Fan Mode"));
 
-            var grid = new Grid { ColumnSpacing = 8 };
-            for (var i = 0; i < 3; i++)
+            // 2x2: four pills do not fit the ~304px laptop-tab slot in one row
+            // (four columns would be ~70px each, narrower than "Automatic").
+            var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+            for (var i = 0; i < 2; i++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             }
 
             var modes = new (string Label, string Key)[]
@@ -1077,6 +1080,7 @@ namespace ClevoKbGui
                 ("Automatic", "auto"),
                 ("Maximum", "max"),
                 ("Custom", "custom"),
+                ("IQST", "iqst"),
             };
 
             for (var i = 0; i < modes.Length; i++)
@@ -1091,7 +1095,8 @@ namespace ClevoKbGui
                     Tag = mode,
                 };
                 pill.Click += LaptopFan_Click;
-                Grid.SetColumn(pill, i);
+                Grid.SetColumn(pill, i % 2);
+                Grid.SetRow(pill, i / 2);
                 grid.Children.Add(pill);
                 _laptopFanTiles.Add(pill);
             }
