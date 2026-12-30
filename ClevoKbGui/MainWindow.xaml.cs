@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
@@ -23,7 +24,33 @@ namespace ClevoKbGui
     public sealed partial class MainWindow : Window, INotifyPropertyChanged
     {
         private KbState _state;
-        private readonly Throttle _saveThrottle;
+        private Throttle _saveThrottle = null!;
+
+        // ---- splash screen -------------------------------------------------
+        // Startup is split in two: the constructor only builds the lightweight
+        // splash XAML (+ state, backdrop, tray, close handler) so Window.Activate
+        // puts the window on screen within the first frames; the shell, services
+        // and Home page are built after the first splash frame is presented
+        // (RunSplashSequenceAsync), then StartReveal crossfades the shell in.
+        // Timings/curves: see DESIGN_SYSTEM.md "Splash screen" (Fluent 2 motion
+        // tokens + Microsoft Learn Windows motion guidance).
+        private const double SplashMinVisibleMs = 1000;
+        private const double SplashLiveWaitMs = 1800;
+        private const double SplashRevealMs = 650;
+        private const double SplashExitMs = 300;
+        private const double ShellRevealOffset = 24;
+        private bool _splashActive = true;
+        private bool _splashSequenceStarted;
+        private DateTime _splashPaintedAt;
+        private DateTime _windowShownAt;
+        private readonly TaskCompletionSource<bool> _splashIconLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private const int DwmwaCloak = 13;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hwnd);
 
         private string _currentPage = "";
         private readonly List<string> _navHistory = new();
@@ -76,6 +103,249 @@ namespace ClevoKbGui
 
             _state = StateStore.Load();
             ApplyBackdrop();
+            LoadSplashIcon();
+
+            // Tray-mode close is intercepted (window hides instead of closing).
+            // Wired here, and the tray is created before the window is shown, so
+            // closing during the splash behaves like closing the loaded app.
+            this.AppWindow.Closing += OnAppWindowClosing;
+            this.Closed += (_, _) => OnWindowClosed();
+            CreateTray();
+
+            // Adaptive shell: NavigationView PaneDisplayMode="Auto" performs
+            // the WinUI-guide adaptive switching natively (>=1008 sidebar
+            // expanded, 641-1007 compact rail with the pane's own toggle,
+            // <=640 sidebar hidden — hamburger in the TitleBar). This shell
+            // only mirrors the resolved display mode into the TitleBar flag.
+            this.SizeChanged += OnWindowSizeChanged;
+
+            // Window.SizeChanged does NOT fire for the initial (restored) window
+            // size — gui.log proved it ("HomePage adaptive: width=0 -> small"
+            // pre-activation on every session, correct state only after the
+            // first manual resize). Evaluate the shell + page states once
+            // against the real size as soon as the first layout exists
+            // (batch 4 item 1), then start the deferred startup sequence.
+            // Loaded lives on FrameworkElement (Content is typed UIElement).
+            ((FrameworkElement)Content).Loaded += OnRootLoaded;
+
+            // Batch 4 item 3 (corrected after user review): the title-bar
+            // hamburger exists ONLY while the sidebar is hidden. NavView
+            // PaneDisplayMode="Auto" performs the WinUI-guide adaptive
+            // switching (>=1008 expanded / 641-1007 compact rail / <=640
+            // minimal); DisplayModeChanged keeps the TitleBar flag in sync.
+            Nav.DisplayModeChanged += (_, _) =>
+            {
+                if (!_splashActive)
+                {
+                    ApplyShellAdaptivity(ClientWidth);
+                }
+            };
+
+            // Remember a manual pane collapse/expand so resizes don't undo it.
+            // WinUI-Gallery MainWindow.xaml.cs:325 registers this same
+            // IsPaneOpen callback (there for accessibility announcements).
+            Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnPaneOpenChanged);
+
+            // Alt+Left goes back WITHOUT a XAML KeyboardAccelerator: WinUI
+            // auto-shows the accelerator chord as a tooltip on the owning
+            // control, and the NavView fills the window, so the floating
+            // "Alt+Left" tooltip appeared everywhere (batch 4 item 8).
+            Content.KeyDown += OnContentKeyDown;
+            Content.KeyUp += OnContentKeyUp;
+
+            CloakUntilFirstFrame();
+            _windowShownAt = DateTime.UtcNow;
+            App.Log($"splash: window constructed +{App.StartupClock.ElapsedMilliseconds}ms");
+        }
+
+        /// <summary>
+        /// WinUI 3 shows an empty black (dark theme) / white (light theme) client
+        /// area for ~100 ms between Window.Activate() and the first presented XAML
+        /// frame. Cloak the window with DWMWA_CLOAK before it is shown and uncloak
+        /// it once the first frame rendered for the visible window has been
+        /// committed to the compositor (public-API technique from the
+        /// scjv/wpf-window-white-flash WinUI first-frame cloak measurements;
+        /// microsoft-ui-xaml#11677 tracks the framework-side fix).
+        /// </summary>
+        private void CloakUntilFirstFrame()
+        {
+            try
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                var cloaked = 1;
+                DwmSetWindowAttribute(hwnd, DwmwaCloak, ref cloaked, sizeof(int));
+                ((FrameworkElement)Content).Loaded += (_, _) => CompositionTarget.Rendered += OnFirstFrameRendered;
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: first-frame cloak failed: " + ex.Message);
+            }
+        }
+
+        private async void OnFirstFrameRendered(object? sender, RenderedEventArgs e)
+        {
+            try
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                if (!IsWindowVisible(hwnd))
+                {
+                    return;
+                }
+
+                // Keep the window cloaked until the splash icon has decoded
+                // (bounded) so the first visible frame is the complete splash.
+                if (!_splashIconLoaded.Task.IsCompleted && (DateTime.UtcNow - _windowShownAt).TotalMilliseconds < 500)
+                {
+                    return;
+                }
+
+                CompositionTarget.Rendered -= OnFirstFrameRendered;
+                try
+                {
+                    await Compositor.RequestCommitAsync();
+                }
+                catch (COMException)
+                {
+                    // Commit is best-effort; still uncloak rather than stay hidden.
+                }
+
+                var uncloaked = 0;
+                DwmSetWindowAttribute(hwnd, DwmwaCloak, ref uncloaked, sizeof(int));
+                _splashPaintedAt = DateTime.UtcNow;
+                App.Log($"splash: window uncloaked +{App.StartupClock.ElapsedMilliseconds}ms");
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: uncloak failed: " + ex.Message);
+            }
+        }
+
+        private async void OnRootLoaded(object sender, RoutedEventArgs e)
+        {
+            FitInitialBounds();
+            ClientWidth = Bounds.Width;
+            ShellWidthChanged?.Invoke(ClientWidth);
+            ApplyShellAdaptivity(ClientWidth);
+            SetMinimumSize();
+            if (Content.XamlRoot is { } root && !ReferenceEquals(root, _scaleRoot))
+            {
+                _scaleRoot = root;
+                root.Changed += (_, _) => SetMinimumSize();
+            }
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            App.Log($"main window: pos={AppWindow.Position.X},{AppWindow.Position.Y} size={AppWindow.Size.Width}x{AppWindow.Size.Height} work={work.X},{work.Y} {work.Width}x{work.Height} scale={WindowScale():F2} clientDip={ClientWidth:0}");
+
+            if (_splashSequenceStarted)
+            {
+                return;
+            }
+            _splashSequenceStarted = true;
+            await RunSplashSequenceAsync();
+        }
+
+        private void LoadSplashIcon()
+        {
+            try
+            {
+                var path = Path.Combine(AppContext.BaseDirectory, "Assets", "splash-icon.png");
+                if (File.Exists(path))
+                {
+                    var bitmap = new BitmapImage(new Uri(path));
+                    bitmap.ImageOpened += (_, _) =>
+                    {
+                        _splashIconLoaded.TrySetResult(true);
+                        App.Log($"splash: icon decoded +{App.StartupClock.ElapsedMilliseconds}ms");
+                    };
+                    bitmap.ImageFailed += (_, _) =>
+                    {
+                        _splashIconLoaded.TrySetResult(false);
+                        App.Log("splash: icon decode failed");
+                    };
+                    SplashIcon.Source = bitmap;
+                }
+                else
+                {
+                    App.Log("splash: Assets\\splash-icon.png missing");
+                    _splashIconLoaded.TrySetResult(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: icon load failed: " + ex.Message);
+                _splashIconLoaded.TrySetResult(false);
+            }
+        }
+
+        /// <summary>
+        /// Deferred startup (splash visible): wait for the first presented splash
+        /// frame, build the services + Home page in short chunks (so the ring keeps
+        /// animating), hold the splash for a minimum time and until the dashboard's
+        /// first live samples are in (bounded), then run the reveal transition.
+        /// </summary>
+        private async Task RunSplashSequenceAsync()
+        {
+            try
+            {
+                // Let the splash icon decode first (bounded), then two Rendering
+                // ticks: the first submits the complete splash frame, the second
+                // proves it reached the compositor — only then may the UI thread
+                // go busy with the heavy startup work (the ProgressRing keeps
+                // animating on the compositor while the UI thread works).
+                await Task.WhenAny(_splashIconLoaded.Task, Task.Delay(400));
+                await WaitForFrameAsync();
+                await WaitForFrameAsync();
+                App.Log($"splash: first frame rendered +{App.StartupClock.ElapsedMilliseconds}ms");
+
+                InitializeServices();
+                App.Log($"splash: services ready +{App.StartupClock.ElapsedMilliseconds}ms");
+                await WaitForFrameAsync();
+
+                InitializeHomePage();
+                App.Log($"splash: home page ready +{App.StartupClock.ElapsedMilliseconds}ms");
+                await WaitForFrameAsync();
+                await WaitForFrameAsync();
+
+                var liveDeadline = DateTime.UtcNow.AddMilliseconds(SplashLiveWaitMs);
+                var liveReady = false;
+                while (true)
+                {
+                    if (PageHost.Content is HomePage home)
+                    {
+                        home.RefreshLiveNow();
+                        liveReady = home.IsLiveReady;
+                    }
+                    else
+                    {
+                        liveReady = true;
+                    }
+
+                    // The splash is "visible" from the moment the cloaked window
+                    // is uncloaked (OnFirstFrameRendered), not from when the frame
+                    // was first rendered off-screen.
+                    var visibleMs = _splashPaintedAt == default
+                        ? 0
+                        : (DateTime.UtcNow - _splashPaintedAt).TotalMilliseconds;
+                    if (_splashPaintedAt != default && visibleMs >= SplashMinVisibleMs && (liveReady || DateTime.UtcNow >= liveDeadline))
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(50);
+                }
+
+                App.Log($"splash: content ready +{App.StartupClock.ElapsedMilliseconds}ms (live={liveReady}, splashVisible={(_splashPaintedAt == default ? 0 : (DateTime.UtcNow - _splashPaintedAt).TotalMilliseconds):0}ms)");
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: startup sequence FAILED: " + ex);
+            }
+
+            StartReveal();
+        }
+
+        /// <summary>Heavy shell services (was the body of the old constructor).</summary>
+        private void InitializeServices()
+        {
             _saveThrottle = new Throttle(_dispatcherQueue, TimeSpan.FromMilliseconds(60), apply => SaveNow(apply));
 
             // Native hotkey OSD: the listener polls the CCDCHUService OutLog
@@ -119,66 +389,11 @@ namespace ClevoKbGui
                 new NavigationThemeTransition(),
             };
 
-            // Tray-mode close is intercepted (window hides instead of closing).
-            this.AppWindow.Closing += OnAppWindowClosing;
-            this.Closed += (_, _) => OnWindowClosed();
-
-            // Adaptive shell: NavigationView PaneDisplayMode="Auto" performs
-            // the WinUI-guide adaptive switching natively (>=1008 sidebar
-            // expanded, 641-1007 compact rail with the pane's own toggle,
-            // <=640 sidebar hidden — hamburger in the TitleBar). This shell
-            // only mirrors the resolved display mode into the TitleBar flag.
-            this.SizeChanged += OnWindowSizeChanged;
-
             // The external nav item resumes the last connected keyboard's name
             // (persisted by ExternalPage on connect).
             ExternalNavItem.Content = string.IsNullOrWhiteSpace(State.ExternalDeviceName)
                 ? "External Keyboard"
                 : State.ExternalDeviceName;
-
-            // Window.SizeChanged does NOT fire for the initial (restored) window
-            // size — gui.log proved it ("HomePage adaptive: width=0 -> small"
-            // pre-activation on every session, correct state only after the
-            // first manual resize). Evaluate the shell + page states once
-            // against the real size as soon as the first layout exists
-            // (batch 4 item 1).
-            // Loaded lives on FrameworkElement (Content is typed UIElement).
-            ((FrameworkElement)Content).Loaded += (_, _) =>
-            {
-                FitInitialBounds();
-                ClientWidth = Bounds.Width;
-                ApplyShellAdaptivity(ClientWidth);
-                ShellWidthChanged?.Invoke(ClientWidth);
-                SetMinimumSize();
-                if (Content.XamlRoot is { } root && !ReferenceEquals(root, _scaleRoot))
-                {
-                    _scaleRoot = root;
-                    root.Changed += (_, _) => SetMinimumSize();
-                }
-                var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-                App.Log($"main window: pos={AppWindow.Position.X},{AppWindow.Position.Y} size={AppWindow.Size.Width}x{AppWindow.Size.Height} work={work.X},{work.Y} {work.Width}x{work.Height} scale={WindowScale():F2} clientDip={ClientWidth:0}");
-            };
-
-            // Batch 4 item 3 (corrected after user review): the title-bar
-            // hamburger exists ONLY while the sidebar is hidden. NavView
-            // PaneDisplayMode="Auto" performs the WinUI-guide adaptive
-            // switching (>=1008 expanded / 641-1007 compact rail / <=640
-            // minimal); DisplayModeChanged keeps the TitleBar flag in sync.
-            Nav.DisplayModeChanged += (_, _) => ApplyShellAdaptivity(ClientWidth);
-
-            // Remember a manual pane collapse/expand so resizes don't undo it.
-            // WinUI-Gallery MainWindow.xaml.cs:325 registers this same
-            // IsPaneOpen callback (there for accessibility announcements).
-            Nav.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, OnPaneOpenChanged);
-
-            // Alt+Left goes back WITHOUT a XAML KeyboardAccelerator: WinUI
-            // auto-shows the accelerator chord as a tooltip on the owning
-            // control, and the NavView fills the window, so the floating
-            // "Alt+Left" tooltip appeared everywhere (batch 4 item 8).
-            Content.KeyDown += OnContentKeyDown;
-            Content.KeyUp += OnContentKeyUp;
-
-            CreateTray();
 
             ViaHid = new ViaHidService();
             SyncService = new ViaSyncService(
@@ -192,8 +407,6 @@ namespace ClevoKbGui
             // The charge watcher must exist before the first page load: setting
             // the nav selection below navigates synchronously and Home reads it.
             StartChargeWatcher();
-
-            Nav.SelectedItem = Nav.MenuItems[0];
 
             StartStatusTimer();
             StartPreviewTimer();
@@ -217,6 +430,86 @@ namespace ClevoKbGui
                         App.Log("Boot task re-registration failed: " + ex.Message);
                     }
                 });
+            }
+        }
+
+        /// <summary>Builds the Home page behind the splash (nav selection navigates synchronously).</summary>
+        private void InitializeHomePage()
+        {
+            Nav.SelectedItem = Nav.MenuItems[0];
+        }
+
+        /// <summary>
+        /// Reveal transition (Fluent motion, Windows 11 entrance): the shell fades
+        /// and rises into place over 650 ms on the decelerate-max curve
+        /// cubic-bezier(0.1, 0.9, 0.2, 1) while the splash fades and scales out
+        /// over 300 ms on the accelerate-max curve cubic-bezier(0.9, 0.1, 1, 0.2).
+        /// The storyboard lives in MainWindow.xaml (SplashRevealStoryboard); the
+        /// ring stops and the splash layer collapses when it completes.
+        /// </summary>
+        private void StartReveal()
+        {
+            if (!_splashActive)
+            {
+                return;
+            }
+            _splashActive = false;
+
+            // Hand the shell over: interactive, adaptive layout applied, back
+            // button visible (greyed via CanGoBack, as in the loaded app).
+            Nav.IsEnabled = true;
+            Nav.IsHitTestVisible = true;
+            AppTitleBar.IsBackButtonVisible = true;
+            ApplyShellAdaptivity(ClientWidth);
+
+            Nav.Opacity = 0;
+            ShellTranslate.Y = ShellRevealOffset;
+
+            try
+            {
+                var storyboard = (Storyboard)RootGrid.Resources["SplashRevealStoryboard"];
+                storyboard.Completed -= OnRevealCompleted;
+                storyboard.Completed += OnRevealCompleted;
+                storyboard.Begin();
+                var splashVisible = _splashPaintedAt == default ? 0 : (DateTime.UtcNow - _splashPaintedAt).TotalMilliseconds;
+                App.Log($"splash: reveal started +{App.StartupClock.ElapsedMilliseconds}ms (splash visible {splashVisible:0}ms)");
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: reveal animation failed: " + ex);
+                FinishReveal();
+            }
+        }
+
+        private void OnRevealCompleted(object? sender, object e) => FinishReveal();
+
+        private void FinishReveal()
+        {
+            SplashRing.IsActive = false;
+            SplashHost.Visibility = Visibility.Collapsed;
+            Nav.Opacity = 1;
+            Nav.RenderTransform = null;
+            App.Log($"splash: reveal complete +{App.StartupClock.ElapsedMilliseconds}ms");
+        }
+
+        /// <summary>One CompositionTarget.Rendering tick (bounded so a missing frame never stalls startup).</summary>
+        private static async Task WaitForFrameAsync(int timeoutMs = 250)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnRendering(object? sender, object e)
+            {
+                CompositionTarget.Rendering -= OnRendering;
+                tcs.TrySetResult(true);
+            }
+
+            CompositionTarget.Rendering += OnRendering;
+            using var cts = new CancellationTokenSource();
+            var delay = Task.Delay(timeoutMs, cts.Token);
+            var winner = await Task.WhenAny(tcs.Task, delay);
+            cts.Cancel();
+            if (winner != tcs.Task)
+            {
+                CompositionTarget.Rendering -= OnRendering;
             }
         }
 
@@ -289,6 +582,13 @@ namespace ClevoKbGui
 
     private void ApplyShellAdaptivity(double width)
     {
+        if (_splashActive)
+        {
+            // The shell is hidden behind the splash; its adaptive state is
+            // applied once in StartReveal.
+            return;
+        }
+
         // PaneDisplayMode="Auto" (see MainWindow.xaml) switches natively
         // between LeftCompact (rail + the pane's own toggle) and LeftMinimal
         // (sidebar hidden — hamburger moves into the TitleBar).
@@ -336,7 +636,7 @@ namespace ClevoKbGui
     /// </summary>
     private void OnPaneOpenChanged(DependencyObject sender, DependencyProperty dp)
     {
-        if (_syncingPaneOpen)
+        if (_syncingPaneOpen || _splashActive)
         {
             return;
         }
@@ -739,18 +1039,6 @@ namespace ClevoKbGui
                         });
                     }
                 });
-        }
-
-        /// <summary>
-        /// Starts the main window HIDDEN (scheduled-task boot, `--background`):
-        /// the window exists and holds the running state, but only the tray
-        /// icon is visible (batch item 10). Opening the app later picks up the
-        /// already-running instance through the single-instance handoff.
-        /// </summary>
-        public void StartHidden()
-        {
-            this.AppWindow.Hide();
-            App.Log("main window started hidden (background mode)");
         }
 
         /// <summary>

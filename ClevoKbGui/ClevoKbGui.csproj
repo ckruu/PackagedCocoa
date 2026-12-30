@@ -51,6 +51,11 @@
     <Content Include="Assets\tray.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Splash-screen app icon (pink ticket, 512x707 premultiplied-Lanczos from
+         Icons\App-icon.png); shown centred with the ProgressRing while the shell loads. -->
+    <Content Include="Assets\splash-icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Assets\chassis.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

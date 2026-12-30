@@ -764,3 +764,30 @@ one-shot `--oem-op uninstall` self-launch with `Verb=runas` → one UAC prompt).
 live (exit 0; logs each package/MSI/InstallShield/stash item; "no changes made").
 The destructive apply path is NOT exercised here: UAC is disabled system-wide on
 this machine and the operation removes the OEM stack (flagged as untested).
+
+### Splash screen (Dec 31) — icon + ProgressRing, Fluent reveal
+
+WinUI 3 Desktop does not implement the manifest/UWP splash screen (microsoft-ui-xaml#4055;
+WinUI Community Call Sept 2024: "Splash screen remains on our radar"); an unpackaged app draws
+its own. PackagedCocoa shows a lightweight in-window splash from the first frame and builds the
+shell behind it (`MainWindow.RunSplashSequenceAsync` -> `StartReveal`).
+
+| Token (`MainWindow.xaml` / `.xaml.cs`) | Value | Source |
+|---|---|---|
+| `SplashIcon` | 116x160 DIP, `Assets/splash-icon.png` (512x707, premultiplied-Lanczos from `Icons\App-icon.png`) | UWP extended-splash guidance keeps the splash image centred; 160 DIP is about half the 300 px splash-image height at 1x, matching the OS splash scale |
+| `SplashRing` | `ProgressRing` 32x32 DIP, `IsActive=True`, `IsIndeterminate=True` | Progress controls guidance: indeterminate ProgressRing = blocking, unknown-duration load; minimum 20x20, set both W/H |
+| Spacing | icon -> ring **28**, ring -> title **16** (4-px grid) | Fluent spacing rhythm |
+| Title | `SubtitleTextBlockStyle` (20 SemiBold), theme foreground | WinUI type ramp; theme-aware (dark + light) |
+| Backdrop | transparent over the window's Mica/Acrylic backdrop (same surface as the shell) | Mica guidance: material is the base layer behind all content; avoids a flash of a different surface |
+| TitleBar | visible above the splash; back button hidden during load, restored at reveal | Title bar guidance: app title + drag region + caption buttons always present |
+| `SplashMinVisibleMs` | **1000 ms** from the first visible frame (uncloak) | prevents a one-frame flash when startup is fast |
+| Startup flash guard | window cloaked (`DWMWA_CLOAK`) before `Activate()`, uncloaked once the first XAML frame is committed (`CompositionTarget.Rendered` + `Compositor.RequestCommitAsync()`), held until the splash icon has decoded (bounded 500 ms) | WinUI 3 shows an empty black/white client area for ~100 ms before the first frame (scjv/wpf-window-white-flash WinUI 3 measurements; microsoft-ui-xaml#11677); icon `BitmapImage.ImageOpened` preload keeps the first visible frame complete |
+| Loading work | `InitializeServices` + Home page build run after the splash frame is presented, in chunks separated by `CompositionTarget.Rendering` ticks; `ProgressRing` animates on the compositor during the UI-thread chunk | Composition animations run at 60 FPS independent of the UI thread (Microsoft Learn); measured live: ring kept sweeping through the 340 ms Home page build |
+| `SplashLiveWaitMs` | **1800 ms** cap waiting for Home's first live CPU/GPU samples | covers the real loading work without blocking on a dead GPU worker |
+| Shell reveal | **650 ms**, opacity 0->1 + TranslateY **24->0** DIP, KeySpline `0.1,0.9 0.2,1` (Fluent `curveDecelerateMax`) | Fluent 2 motion tokens: decelerate-max = `cubic-bezier(0.1,0.9,0.2,1)`; Windows 11 entrance runs 667 ms on the same curve (libwinui WinUI animation study); WinUI "Fast Out, Slow In" for entering UI |
+| Splash exit | **300 ms**, opacity 1->0 + scale 1->1.05, KeySpline `0.9,0.1 1,0.2` (Fluent `curveAccelerateMax`) | Fluent 2 motion tokens (`durationSlow` 300 ms, accelerate-max `cubic-bezier(0.9,0.1,1,0.2)`); "Slow Out, Fast In" for exiting UI |
+| Ring stop | `SplashRing.IsActive = false` + `SplashHost.Visibility = Collapsed` on storyboard Completed | ProgressRing guidance: IsActive=false stops/hides the ring |
+
+Theme: the splash uses only theme-aware styles/brushes (no hardcoded colours) and the same
+backdrop as the shell, so light and dark both follow the system theme. DPI: all sizes are DIP
+(PerMonitorV2 manifest scales them at 175%: 116x160 -> 203x280 px, ring 32 -> 56 px).

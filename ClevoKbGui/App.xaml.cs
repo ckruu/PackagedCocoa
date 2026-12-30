@@ -7,6 +7,9 @@ namespace ClevoKbGui
     {
         public static MainWindow? Window { get; private set; }
 
+        /// <summary>Process startup clock for the splash/startup log timings.</summary>
+        public static readonly System.Diagnostics.Stopwatch StartupClock = System.Diagnostics.Stopwatch.StartNew();
+
         public App()
         {
             this.InitializeComponent();
@@ -172,11 +175,11 @@ namespace ClevoKbGui
 
         Log("OnLaunched");
 
-            // Single instance (batch item 10): the scheduled task starts a
-            // hidden background instance at logon; a later manual launch must
-            // show THAT instance's window instead of starting a second process
-            // (two processes would fight over the VIA HID interface). A second
-            // launch signals the first through an auto-reset event and exits.
+            // Single instance (batch item 10): the scheduled task starts the
+            // logon instance; a later manual launch must show THAT instance's
+            // window instead of starting a second process (two processes would
+            // fight over the VIA HID interface). A second launch signals the
+            // first through an auto-reset event and exits.
             if (!System.Threading.EventWaitHandle.TryOpenExisting(ShowEventName, out var existing))
             {
                 // We are the first instance.
@@ -195,17 +198,22 @@ namespace ClevoKbGui
 
             try
             {
+                // The MainWindow constructor only builds the splash screen; the
+                // shell/services load after the window is on screen and the
+                // splash crossfades into the main UI (MainWindow.RunSplashSequenceAsync).
                 Window = new MainWindow();
                 Window.Activate();
 
-                // `--background` (scheduled task at logon): the instance runs
-                // from the tray only — helper started, devices restored, tray
-                // icon present, NO main window (batch item 10).
+                // `--background` (scheduled task at logon): the window now shows
+                // the splash and transitions into the main UI like a manual
+                // launch (no longer hidden in the tray only); the tray icon is
+                // created before the window appears, and closing the window
+                // still returns the app to the tray.
                 var background = Environment.GetCommandLineArgs()
                     .Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase));
                 if (background)
                 {
-                    Window.StartHidden();
+                    Log("background launch: showing splash + main window");
                 }
 
                 // Manual launches (window open or tray-only) hand off to this

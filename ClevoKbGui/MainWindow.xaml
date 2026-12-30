@@ -8,7 +8,34 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid PointerPressed="RootGrid_PointerPressed">
+    <Grid x:Name="RootGrid" PointerPressed="RootGrid_PointerPressed">
+        <Grid.Resources>
+            <!-- Reveal transition (MainWindow.StartReveal; tokens in
+                 DESIGN_SYSTEM.md "Splash screen"): the shell fades and rises
+                 24 DIP over 650 ms on Fluent decelerate-max
+                 cubic-bezier(0.1, 0.9, 0.2, 1); the splash fades and scales
+                 1 -> 1.05 over 300 ms on accelerate-max
+                 cubic-bezier(0.9, 0.1, 1, 0.2). Defined in XAML because the
+                 KeySpline shorthand is the WinUI-native form (same as the
+                 framework's ControlFastOutSlowInKeySpline resources). -->
+            <Storyboard x:Key="SplashRevealStoryboard">
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="Nav" Storyboard.TargetProperty="Opacity">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.65" Value="1" KeySpline="0.1,0.9,0.2,1" />
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="Y">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.65" Value="0" KeySpline="0.1,0.9,0.2,1" />
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashHost" Storyboard.TargetProperty="Opacity">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="0" KeySpline="0.9,0.1,1,0.2" />
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashScale" Storyboard.TargetProperty="ScaleX">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.05" KeySpline="0.9,0.1,1,0.2" />
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashScale" Storyboard.TargetProperty="ScaleY">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.05" KeySpline="0.9,0.1,1,0.2" />
+                </DoubleAnimationUsingKeyFrames>
+            </Storyboard>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -30,10 +57,13 @@
              TitleBar flag (see ApplyShellAdaptivity). A manual pane collapse
              is remembered across resizes (_paneUserOverride) and cleared only
              on a Minimal crossing — see ApplyShellAdaptivity/OnPaneOpenChanged. -->
+        <!-- Back button stays hidden while the splash shows (a loading window
+             has no history); MainWindow.StartReveal turns it back on as the
+             shell appears, greyed via CanGoBack exactly like Windows 11 Settings. -->
         <TitleBar x:Name="AppTitleBar"
                   Grid.Row="0"
                   Title="PackagedCocoa"
-                  IsBackButtonVisible="True"
+                  IsBackButtonVisible="False"
                   IsBackButtonEnabled="{x:Bind CanGoBack, Mode=OneWay}"
                   IsPaneToggleButtonVisible="False"
                   PaneToggleRequested="TitleBar_PaneToggleRequested"
@@ -47,8 +77,14 @@
              wins across resizes until a Minimal crossing (MainWindow
              ApplyShellAdaptivity). IsPaneToggleButtonVisible=True keeps the
              sidebar's own internal toggle in every visible-sidebar state. -->
+        <!-- The shell is laid out and populated while the splash covers it, but
+             stays invisible/disabled until StartReveal fades it in (no half-built
+             UI flash, no input into hidden controls). -->
         <NavigationView x:Name="Nav"
                         Grid.Row="1"
+                        Opacity="0"
+                        IsHitTestVisible="False"
+                        IsEnabled="False"
                         IsBackButtonVisible="Collapsed"
                         IsBackEnabled="False"
                         IsPaneToggleButtonVisible="True"
@@ -56,6 +92,10 @@
                         PaneDisplayMode="Auto"
                         OpenPaneLength="196"
                         SelectionChanged="Nav_SelectionChanged">
+            <!-- Shell reveal offset (StartReveal animates Y 24 -> 0; reset on completion). -->
+            <NavigationView.RenderTransform>
+                <TranslateTransform x:Name="ShellTranslate" Y="24" />
+            </NavigationView.RenderTransform>
             <!-- One continuous Mica/Acrylic surface: the default content-area layer
                  fill is what painted the sidebar/title region a different tone. -->
             <NavigationView.Resources>
@@ -111,5 +151,41 @@
                 <Frame x:Name="PageHost" Grid.Row="0" />
             </Grid>
         </NavigationView>
+
+        <!-- Splash screen: app icon + indeterminate ProgressRing (WinUI's
+             blocking-load indicator, Fluent progress guidance) over the same
+             Mica/Acrylic backdrop as the shell (transparent layer, no opaque
+             fill) so the window never flashes a different surface. Sits in the
+             content row only, keeping the TitleBar (title, drag region, caption
+             buttons) visible and WinUI-consistent from the first frame. -->
+        <Grid x:Name="SplashHost"
+              Grid.Row="1"
+              Background="Transparent"
+              AutomationProperties.Name="PackagedCocoa is loading">
+            <StackPanel HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        RenderTransformOrigin="0.5,0.5">
+                <StackPanel.RenderTransform>
+                    <ScaleTransform x:Name="SplashScale" ScaleX="1" ScaleY="1" />
+                </StackPanel.RenderTransform>
+                <Image x:Name="SplashIcon"
+                       Width="116"
+                       Height="160"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center" />
+                <ProgressRing x:Name="SplashRing"
+                              Width="32"
+                              Height="32"
+                              Margin="0,28,0,0"
+                              HorizontalAlignment="Center"
+                              IsActive="True"
+                              IsIndeterminate="True"
+                              AutomationProperties.Name="Loading" />
+                <TextBlock Text="PackagedCocoa"
+                           Margin="0,16,0,0"
+                           HorizontalAlignment="Center"
+                           Style="{StaticResource SubtitleTextBlockStyle}" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

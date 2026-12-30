@@ -90,6 +90,22 @@ public sealed partial class HomePage : Page
 
     private void OnLiveTick(object? sender, object e) => UpdateLive();
 
+    /// <summary>True once the first live CPU sample (and GPU sample when the dGPU is enabled) is in.</summary>
+    public bool IsLiveReady
+    {
+        get
+        {
+            if (_cpu.Sample() is null)
+            {
+                return false;
+            }
+            return !State.DgpuEnabled || _gpu.Sample(DateTime.UtcNow) is not null;
+        }
+    }
+
+    /// <summary>Immediate live refresh for the splash screen while it waits for the first samples.</summary>
+    public void RefreshLiveNow() => UpdateLive();
+
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         if (_timer is not null)
