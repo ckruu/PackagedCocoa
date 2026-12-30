@@ -46,6 +46,11 @@
   <!-- Overview-card art (chassis render + vendor badges). Loaded opportunistically
        at runtime; each file is optional so a missing asset degrades to text. -->
   <ItemGroup>
+    <!-- Multi-size tray icon (16..64, incl. 28 for 175% SM_CXSMICON); loaded by
+         TrayIcon via LoadImageW from Assets\tray.ico, exe icon is the fallback. -->
+    <Content Include="Assets\tray.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Assets\chassis.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

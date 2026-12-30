@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace ClevoKbGui.Services;
@@ -22,6 +23,10 @@ public sealed class TrayIcon : IDisposable
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_LBUTTONDBLCLK = 0x0203;
     private const int WM_RBUTTONUP = 0x0205;
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x0010;
+    private const int SM_CXSMICON = 49;
+    private const int SM_CYSMICON = 50;
 
     private delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -66,7 +71,7 @@ public sealed class TrayIcon : IDisposable
                 return;
             }
 
-            _hIcon = ExtractOwnIcon();
+            _hIcon = LoadTrayIcon();
 
             var data = new NOTIFYICONDATAW
             {
@@ -214,6 +219,38 @@ public sealed class TrayIcon : IDisposable
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 
+    private static IntPtr LoadTrayIcon()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "tray.ico");
+        try
+        {
+            if (File.Exists(path))
+            {
+                var cx = GetSystemMetrics(SM_CXSMICON);
+                var cy = GetSystemMetrics(SM_CYSMICON);
+                var hIcon = LoadImageW(IntPtr.Zero, path, IMAGE_ICON, cx, cy, LR_LOADFROMFILE);
+                if (hIcon != IntPtr.Zero)
+                {
+                    App.Log($"TrayIcon: using Assets\\tray.ico ({cx}x{cy}) {path}");
+                    return hIcon;
+                }
+
+                App.Log($"TrayIcon: LoadImageW failed for {path} (err {Marshal.GetLastWin32Error()})");
+            }
+            else
+            {
+                App.Log($"TrayIcon: {path} missing");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("TrayIcon: tray.ico load failed (" + ex.Message + ")");
+        }
+
+        App.Log("TrayIcon: using embedded exe icon");
+        return ExtractOwnIcon();
+    }
+
     private static IntPtr ExtractOwnIcon()
     {
         try
@@ -328,6 +365,12 @@ public sealed class TrayIcon : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint PrivateExtractIconsW(string szFileName, int nIconIndex,
         int cxIcon, int cyIcon, IntPtr[]? phIcon, uint[]? pIconId, uint nIcons, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr hIcon);
