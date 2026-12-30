@@ -36,7 +36,7 @@ namespace ClevoKbGui
         // tokens + Microsoft Learn Windows motion guidance).
         private const double SplashMinVisibleMs = 1000;
         private const double SplashLiveWaitMs = 1800;
-        private const double SplashRevealMs = 650;
+        private const double SplashRevealMs = 600;
         private const double SplashExitMs = 300;
         private const double ShellRevealOffset = 24;
         private bool _splashActive = true;
@@ -440,12 +440,14 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Reveal transition (Fluent motion, Windows 11 entrance): the shell fades
-        /// and rises into place over 650 ms on the decelerate-max curve
-        /// cubic-bezier(0.1, 0.9, 0.2, 1) while the splash fades and scales out
-        /// over 300 ms on the accelerate-max curve cubic-bezier(0.9, 0.1, 1, 0.2).
-        /// The storyboard lives in MainWindow.xaml (SplashRevealStoryboard); the
-        /// ring stops and the splash layer collapses when it completes.
+        /// Two-phase reveal (Fluent motion), sequential so the splash and the
+        /// shell are never visible at the same time:
+        /// 1) splash fades + scales 1 -> 1.02 over 300 ms on Fluent curveEasyEase
+        ///    cubic-bezier(0.33, 0, 0.67, 1); when it finishes the ring stops and
+        ///    the splash layer is collapsed;
+        /// 2) the shell then fades and rises 24 DIP over 600 ms on the same
+        ///    curveEasyEase, so both phases ease in and out gently.
+        /// Both storyboards live in MainWindow.xaml.
         /// </summary>
         private void StartReveal()
         {
@@ -455,24 +457,45 @@ namespace ClevoKbGui
             }
             _splashActive = false;
 
+            try
+            {
+                var exit = (Storyboard)RootGrid.Resources["SplashExitStoryboard"];
+                exit.Completed -= OnSplashExitCompleted;
+                exit.Completed += OnSplashExitCompleted;
+                exit.Begin();
+                var splashVisible = _splashPaintedAt == default ? 0 : (DateTime.UtcNow - _splashPaintedAt).TotalMilliseconds;
+                App.Log($"splash: reveal started +{App.StartupClock.ElapsedMilliseconds}ms (splash visible {splashVisible:0}ms)");
+            }
+            catch (Exception ex)
+            {
+                App.Log("splash: reveal animation failed: " + ex);
+                FinishReveal();
+            }
+        }
+
+        private void OnSplashExitCompleted(object? sender, object e)
+        {
+            // The splash has fully faded out: stop the loading animation and
+            // remove the layer before the shell starts appearing.
+            SplashRing.IsActive = false;
+            SplashHost.Visibility = Visibility.Collapsed;
+
             // Hand the shell over: interactive, adaptive layout applied, back
             // button visible (greyed via CanGoBack, as in the loaded app).
             Nav.IsEnabled = true;
             Nav.IsHitTestVisible = true;
             AppTitleBar.IsBackButtonVisible = true;
             ApplyShellAdaptivity(ClientWidth);
-
             Nav.Opacity = 0;
             ShellTranslate.Y = ShellRevealOffset;
 
             try
             {
-                var storyboard = (Storyboard)RootGrid.Resources["SplashRevealStoryboard"];
-                storyboard.Completed -= OnRevealCompleted;
-                storyboard.Completed += OnRevealCompleted;
-                storyboard.Begin();
-                var splashVisible = _splashPaintedAt == default ? 0 : (DateTime.UtcNow - _splashPaintedAt).TotalMilliseconds;
-                App.Log($"splash: reveal started +{App.StartupClock.ElapsedMilliseconds}ms (splash visible {splashVisible:0}ms)");
+                var reveal = (Storyboard)RootGrid.Resources["SplashRevealStoryboard"];
+                reveal.Completed -= OnRevealCompleted;
+                reveal.Completed += OnRevealCompleted;
+                reveal.Begin();
+                App.Log($"splash: shell reveal started +{App.StartupClock.ElapsedMilliseconds}ms");
             }
             catch (Exception ex)
             {
@@ -487,6 +510,9 @@ namespace ClevoKbGui
         {
             SplashRing.IsActive = false;
             SplashHost.Visibility = Visibility.Collapsed;
+            Nav.IsEnabled = true;
+            Nav.IsHitTestVisible = true;
+            AppTitleBar.IsBackButtonVisible = true;
             Nav.Opacity = 1;
             Nav.RenderTransform = null;
             App.Log($"splash: reveal complete +{App.StartupClock.ElapsedMilliseconds}ms");

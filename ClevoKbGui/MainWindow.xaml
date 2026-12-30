@@ -10,29 +10,37 @@
 
     <Grid x:Name="RootGrid" PointerPressed="RootGrid_PointerPressed">
         <Grid.Resources>
-            <!-- Reveal transition (MainWindow.StartReveal; tokens in
-                 DESIGN_SYSTEM.md "Splash screen"): the shell fades and rises
-                 24 DIP over 650 ms on Fluent decelerate-max
-                 cubic-bezier(0.1, 0.9, 0.2, 1); the splash fades and scales
-                 1 -> 1.05 over 300 ms on accelerate-max
-                 cubic-bezier(0.9, 0.1, 1, 0.2). Defined in XAML because the
-                 KeySpline shorthand is the WinUI-native form (same as the
-                 framework's ControlFastOutSlowInKeySpline resources). -->
-            <Storyboard x:Key="SplashRevealStoryboard">
-                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="Nav" Storyboard.TargetProperty="Opacity">
-                    <SplineDoubleKeyFrame KeyTime="0:0:0.65" Value="1" KeySpline="0.1,0.9,0.2,1" />
-                </DoubleAnimationUsingKeyFrames>
-                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="Y">
-                    <SplineDoubleKeyFrame KeyTime="0:0:0.65" Value="0" KeySpline="0.1,0.9,0.2,1" />
-                </DoubleAnimationUsingKeyFrames>
+            <!-- Two-phase reveal (MainWindow.StartReveal -> OnSplashExitCompleted;
+                 tokens in DESIGN_SYSTEM.md "Splash screen"). The phases are
+                 sequential on purpose: the splash is fully gone before the shell
+                 starts appearing, so the two UIs never overlap on screen.
+                 Phase 1 (SplashExitStoryboard): splash fades + scales 1 -> 1.02
+                 over 300 ms on Fluent curveEasyEase cubic-bezier(0.33, 0, 0.67, 1);
+                 the ring is stopped and the splash collapsed when this finishes.
+                 Phase 2 (SplashRevealStoryboard): shell fades + rises 24 DIP over
+                 600 ms on the same curveEasyEase, so both the fade-out and the
+                 fade-in ease in and out gently instead of popping (the earlier
+                 decelerate-max curve reached ~50% opacity in its first frame and
+                 read as a cut). Defined in XAML because the KeySpline shorthand is
+                 the WinUI-native form (same as the framework's
+                 ControlFastOutSlowInKeySpline resources). -->
+            <Storyboard x:Key="SplashExitStoryboard">
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashHost" Storyboard.TargetProperty="Opacity">
-                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="0" KeySpline="0.9,0.1,1,0.2" />
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="0" KeySpline="0.33,0,0.67,1" />
                 </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashScale" Storyboard.TargetProperty="ScaleX">
-                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.05" KeySpline="0.9,0.1,1,0.2" />
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.02" KeySpline="0.33,0,0.67,1" />
                 </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="SplashScale" Storyboard.TargetProperty="ScaleY">
-                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.05" KeySpline="0.9,0.1,1,0.2" />
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.3" Value="1.02" KeySpline="0.33,0,0.67,1" />
+                </DoubleAnimationUsingKeyFrames>
+            </Storyboard>
+            <Storyboard x:Key="SplashRevealStoryboard">
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="Nav" Storyboard.TargetProperty="Opacity">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.6" Value="1" KeySpline="0.33,0,0.67,1" />
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ShellTranslate" Storyboard.TargetProperty="Y">
+                    <SplineDoubleKeyFrame KeyTime="0:0:0.6" Value="0" KeySpline="0.33,0,0.67,1" />
                 </DoubleAnimationUsingKeyFrames>
             </Storyboard>
         </Grid.Resources>
