@@ -28,8 +28,8 @@ namespace ClevoKbGui
     /// slider, Built-in Keyboard card, FlexiCharge tiles, OSD row) and
     /// Keyboards page (per-device cards with brightness / backlight sliders and
     /// two-line Recent Effects chips), plus a footer with the "..." menu,
-    /// refresh and power buttons. Each page renders at its mockup's real DIP
-    /// size (Laptop 395x667, Keyboards 361x567 + Favorite Effects) with
+    /// refresh and power buttons. Both pages share the Laptop mockup's 395 DIP
+    /// width (Laptop 395x667; Keyboards 395 x 568 + Favorite Effects) with
     /// Win11 Action Center control metrics (12 px labels, 14 px icons, stock
     /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track).
     /// The panel material is the window's real desktop acrylic
@@ -119,7 +119,9 @@ namespace ClevoKbGui
         /// 4 px track, 26.9 px chips, 60 px tiles, 29 px pills, 47 px footer);
         /// Keyboards mockup 361x567 px at 1x (12 px text, 14 px icons, 40x20
         /// toggle, 27 px chips, 47 px footer). Both pages share the Action
-        /// Center component sizes; only the panel width/layout differs.
+        /// Center component sizes and one panel width: the Laptop mockup is
+        /// the wider one (395 DIP), so the Keyboards page uses 395 DIP too and
+        /// its cards stretch to fill it.
         /// </summary>
         private sealed class FlyoutMetrics
         {
@@ -165,10 +167,13 @@ namespace ClevoKbGui
             TileH = 60.02, PillH = 28.97,
         };
 
-        // Keyboards mockup (361x567 px) at 1x = 361x567 DIP.
+        // Keyboards mockup (361x567 px) at 1x; width raised to the Laptop's
+        // 395 DIP so both tabs keep the same window width (no horizontal
+        // resize when switching tabs). The rest of the metrics are the 1x
+        // mockup values.
         private static readonly FlyoutMetrics Kb = new()
         {
-            Width = 361,
+            Width = 395,
             HeaderLeft = 16.2, HeaderRight = 15.5, MugTop = 18.0, MugSize = 19, NameTop = 19.5, NameGap = 7.0,
             TabTop = 19, TabGap = 4, TabUnderlineGap = 7,
             AppFont = 11.75, ContentTop = 24,
@@ -603,7 +608,7 @@ namespace ClevoKbGui
         /// Applies the active page's metrics to the shared shell (panel width,
         /// header typography/padding, tab style, selection pill size, content
         /// gap, footer height/buttons/icons) and the page hosts' margins.
-        /// Laptop page = 395 DIP wide (mockup at 2x); Keyboards = 361 DIP.
+        /// Both pages are 395 DIP wide (the Laptop mockup is the wider one).
         /// </summary>
         private void ApplyChrome()
         {

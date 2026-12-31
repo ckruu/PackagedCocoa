@@ -800,7 +800,7 @@ Second fidelity pass on `TrayFlyoutWindow` against the user's 1:1 mockups and th
 
 | Area | Decision |
 |---|---|
-| Page sizes | Laptop **395 x 667 DIP** (mockup 790x1334 @2x); Keyboards **361 DIP** wide, 568 base (+ 67 when the pinned Favorite Effects section is shown, live 635). Bottom-anchored 12 DIP above the taskbar. |
+| Page sizes | Laptop **395 x 667 DIP** (mockup 790x1334 @2x); Keyboards **395 DIP** wide (the Laptop width — the wider mockup — applied to both tabs so switching tabs never changes the window width), 568 base (+ 67 when the pinned Favorite Effects section is shown, live 635). Bottom-anchored 12 DIP above the taskbar. |
 | Type / icons | Action Center scale: text ~11.5-11.8 px, icons 14 DIP, chip height 27 (laptop 26.9), footer 47, card radius 8, card padding 10/10/13-15. |
 | Toggles | Stock WinUI 3 `ToggleSwitch` (`FlyoutToggleStyle` BasedOn `DefaultToggleSwitchStyle`, MinWidth 0, right margin -12 to fold the 12 px content column) inside a 40-tall row folded to the mockup row height with negative vertical margins. The old custom toggle template and its `FlyoutToggle*` brushes are gone. |
 | Sliders | Single `FlyoutSliderStyle`: 22 DIP ring, 4 DIP track, 10 DIP dot, ring margin -6, hit-test off; value tooltip via the built-in `ThumbToolTip` + `TraySliderValueConverter` (`{0:0}%` / `{0:0.##}x`) instead of an empty tooltip. |

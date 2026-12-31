@@ -8,8 +8,9 @@
     mc:Ignorable="d">
 
     <!-- Windows 11 Action Center / Quick Settings shell (tray mockups):
-         Laptop page 395 DIP wide (mockup 790 px at 2x), Keyboards page 361 DIP
-         (mockup 361 px at 1x). The acrylic is the window's real DWM desktop
+         Both pages are 395 DIP wide (the Laptop mockup 790 px at 2x is the
+         wider one; the Keyboards mockup was 361 px at 1x). The acrylic is the
+         window's real DWM desktop
          backdrop (TrayFlyoutWindow SystemBackdrop); PanelBorder paints no fill
          and the window region is clipped to the panel's visible rect so the
          material slides with the panel and clips at the taskbar top exactly
