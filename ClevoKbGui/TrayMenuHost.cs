@@ -458,6 +458,8 @@ namespace ClevoKbGui
             public DesktopAcrylicController Controller { get; }
             public SystemBackdropConfiguration Config { get; }
             public FrameworkElement? ThemeSource { get; }
+            public float BaseTintOpacity { get; set; }
+            public float BaseLuminosityOpacity { get; set; }
 
             public void OnThemeChanged(FrameworkElement sender, object args)
             {
@@ -466,6 +468,34 @@ namespace ClevoKbGui
         }
 
         private readonly Dictionary<ICompositionSupportsSystemBackdrop, TargetEntry> _targets = new();
+        private double _opacity = 1.0;
+
+        /// <summary>
+        /// Scales the acrylic tint/luminosity opacity (0..1) so the flyout can
+        /// fade its material in and out with the open/close slide. 1 restores
+        /// the controller's own theme defaults.
+        /// </summary>
+        public void SetOpacity(double opacity)
+        {
+            _opacity = Math.Clamp(opacity, 0.0, 1.0);
+            foreach (var entry in _targets.Values)
+            {
+                ApplyOpacity(entry);
+            }
+        }
+
+        private void ApplyOpacity(TargetEntry entry)
+        {
+            try
+            {
+                entry.Controller.TintOpacity = (float)(entry.BaseTintOpacity * _opacity);
+                entry.Controller.LuminosityOpacity = (float)(entry.BaseLuminosityOpacity * _opacity);
+            }
+            catch
+            {
+                // Controller not ready / already disposed: cosmetic-only.
+            }
+        }
 
         private static SystemBackdropTheme ToBackdropTheme(ElementTheme theme) =>
             theme == ElementTheme.Light ? SystemBackdropTheme.Light : SystemBackdropTheme.Dark;
@@ -495,7 +525,15 @@ namespace ClevoKbGui
                 var controller = new DesktopAcrylicController();
                 controller.AddSystemBackdropTarget(connectedTarget);
                 controller.SetSystemBackdropConfiguration(config);
-                var entry = new TargetEntry(connectedTarget, controller, config, themeSource);
+                var entry = new TargetEntry(connectedTarget, controller, config, themeSource)
+                {
+                    BaseTintOpacity = controller.TintOpacity,
+                    BaseLuminosityOpacity = controller.LuminosityOpacity,
+                };
+                if (Math.Abs(_opacity - 1.0) > 0.001)
+                {
+                    ApplyOpacity(entry);
+                }
                 if (themeSource is not null)
                 {
                     themeSource.ActualThemeChanged += entry.OnThemeChanged;

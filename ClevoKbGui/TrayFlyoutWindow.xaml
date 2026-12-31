@@ -10,11 +10,10 @@
     <!-- Windows 11 Action Center / Quick Settings shell (tray mockups):
          360 DIP wide, acrylic panel with a 1 px ControlStrokeColorSecondary
          ring, header row (mug icon + app name + Laptop/Keyboards text tabs
-         with the accent underline), tab content, and a 48 px footer bar.
-         The inner layout is BOTTOM-aligned with its natural height so the
-         window can grow up from / shrink back into the taskbar while the
-         content stays put (clipped at the top) — the Win+A open/close reveal
-         measured live on this machine. -->
+         with the accent underline), tab content, and a footer bar (48 px on
+         the Keyboards mockup, 43 px on the Laptop mockup). Header/footer
+         sizes are applied per page from TrayFlyoutWindow.ApplyChrome so each
+         page matches its mockup 1:1. -->
     <Grid x:Name="RootGrid" Background="Transparent">
         <Border x:Name="PanelBorder"
                 Background="Transparent"
@@ -31,7 +30,7 @@
                 <!-- Header: app icon + name (+ actionable helper status) on the
                      left, text tabs on the right (mockups). The tabs collapse
                      when only one page is enabled (Settings > Tray layout). -->
-                <Grid Grid.Row="0" Margin="18,16,18,0" ColumnSpacing="8">
+                <Grid Grid.Row="0" x:Name="HeaderGrid" Margin="18,17,18,0" ColumnSpacing="0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -41,23 +40,26 @@
                     </Grid.ColumnDefinitions>
 
                     <Image Grid.Column="0"
+                           x:Name="MugImage"
                            Source="ms-appx:///Assets/mug.png"
                            Width="18"
                            Height="18"
-                           VerticalAlignment="Center" />
+                           VerticalAlignment="Top" />
 
                     <StackPanel Grid.Column="1"
+                                x:Name="AppNamePanel"
                                 Orientation="Horizontal"
                                 Spacing="8"
-                                VerticalAlignment="Center">
-                        <TextBlock Text="PackagedCocoa"
-                                   FontSize="14"
+                                VerticalAlignment="Top">
+                        <TextBlock x:Name="AppNameText"
+                                   Text="PackagedCocoa"
+                                   FontSize="12"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
                         <TextBlock x:Name="StatusText"
                                    VerticalAlignment="Center"
                                    Margin="0,1,0,0"
-                                   FontSize="12"
+                                   FontSize="11"
                                    TextTrimming="CharacterEllipsis"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Visibility="Collapsed"
@@ -67,11 +69,13 @@
                     <ToggleButton Grid.Column="3"
                                   x:Name="LaptopTabButton"
                                   Style="{StaticResource FlyoutTabButtonStyle}"
+                                  VerticalAlignment="Top"
                                   Content="Laptop"
                                   Click="TabButton_Click" />
                     <ToggleButton Grid.Column="4"
                                   x:Name="KeyboardTabButton"
                                   Style="{StaticResource FlyoutTabButtonStyle}"
+                                  VerticalAlignment="Top"
                                   Content="Keyboards"
                                   Click="TabButton_Click" />
                 </Grid>
@@ -80,7 +84,7 @@
                      battery / OSD sections; the Keyboards page owns the
                      per-device blocks. Both pages can be disabled in Settings;
                      the empty state replaces the frame in that case. -->
-                <Grid Grid.Row="1" Margin="0,14,0,0">
+                <Grid Grid.Row="1" x:Name="ContentHost" Margin="0,14,0,0">
                     <Frame x:Name="TabFrame"
                            IsNavigationStackEnabled="False"
                            Background="Transparent" />
@@ -109,24 +113,25 @@
                 </Grid>
 
                 <!-- Footer bar on the flyout base: menu + refresh (+ power on the
-                     Laptop page). 48 px tall (Windows 11 Quick Settings footer
-                     measured live at 100% DPI: divider y970 -> panel bottom
-                     y1019), solid base fill with rounded bottom corners, 1 px
-                     top divider, 40 px ghost buttons with 18 px icons. -->
+                     Laptop page). Solid base fill with rounded bottom corners,
+                     1 px top divider, ghost icon buttons. Height, button size
+                     and icon size come from ApplyChrome (mockups: 48 px footer
+                     with 14 px icons on Keyboards; 43 px with 13 px icons on
+                     Laptop). -->
                 <Border Grid.Row="2"
                         x:Name="FooterBar"
                         Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                        BorderThickness="0,1,0,0"
+                        BorderThickness="0"
                         CornerRadius="0,0,7,7"
                         Height="48"
-                        Padding="4,0">
-                    <StackPanel Orientation="Horizontal"
+                        Padding="8,0">
+                    <StackPanel x:Name="FooterStack"
+                                Orientation="Horizontal"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
-                                Spacing="-8">
+                                Spacing="0">
                         <Button x:Name="MoreButton" Style="{StaticResource FlyoutGhostButton}" ToolTipService.ToolTip="More options">
-                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE712;" FontSize="18" />
+                            <FontIcon x:Name="MoreIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE712;" FontSize="14" />
                             <Button.Flyout>
                                 <!-- Windows 11 taskbar context-menu metrics: Open
                                      PackagedCocoa / Helper actions (submenu opens LEFT,
@@ -193,10 +198,10 @@
                             </Button.Flyout>
                         </Button>
                         <Button x:Name="RefreshButton" Style="{StaticResource FlyoutGhostButton}" Click="Refresh_Click" ToolTipService.ToolTip="Refresh devices">
-                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" FontSize="18" />
+                            <FontIcon x:Name="RefreshIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" FontSize="14" />
                         </Button>
                         <Button x:Name="PowerButton" Style="{StaticResource FlyoutGhostButton}" Click="CloseApp_Click" ToolTipService.ToolTip="Close PackagedCocoa">
-                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7E8;" FontSize="18" />
+                            <FontIcon x:Name="PowerIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7E8;" FontSize="14" />
                         </Button>
                     </StackPanel>
                 </Border>

@@ -3,19 +3,37 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- On-accent text for the flyout selected tiles/pills/chips: the dark
-         theme matches the mockup (black on the light accent, sampled #000000);
-         the light theme keeps white so the darker light-theme accent stays
-         readable. -->
+    <!-- Flyout control colors sampled from the 1:1 mockups (dark): on-accent
+         text #000000, unfilled slider track #646464, slider thumb ring
+         #454545, toggle knob #000000 on the accent fill. Light keeps the
+         WinUI Fluent equivalents so the controls stay legible on light cards. -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF9E9E9E" />
+            <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobOffBrush" Color="#FF5F5F5F" />
+            <SolidColorBrush x:Key="FlyoutToggleOffBrush" Color="#FFE6E6E6" />
+            <SolidColorBrush x:Key="FlyoutToggleOffStrokeBrush" Color="#FFCCCCCC" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FF000000" />
+            <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF646464" />
+            <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FF454545" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobBrush" Color="#FF000000" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobOffBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="FlyoutToggleOffBrush" Color="#FF3D3D3D" />
+            <SolidColorBrush x:Key="FlyoutToggleOffStrokeBrush" Color="#FF5A5A5A" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF9E9E9E" />
+            <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobBrush" Color="#FFFFFFFF" />
+            <SolidColorBrush x:Key="FlyoutToggleKnobOffBrush" Color="#FF5F5F5F" />
+            <SolidColorBrush x:Key="FlyoutToggleOffBrush" Color="#FFE6E6E6" />
+            <SolidColorBrush x:Key="FlyoutToggleOffStrokeBrush" Color="#FFCCCCCC" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -480,57 +498,52 @@
 
     <!-- ============================ tray flyout ============================ -->
 
-    <!-- Flyout typography + icon roles (Win11 Action Center live measurement,
-         100% DPI: tile labels and section titles 14 px, section status 14 px
-         secondary, icons 20 px; 1:1 keyboard mockup: card x 18..342, cards
-         padding 16, card/tile radius 4/8). -->
+    <!-- Flyout typography + icon roles (measured from the mockups at their true
+         scales: Keyboards 1:1 mockup = 12 px text, 14 px icons; Laptop mockup
+         at 2.194x = 11 px text, 13 px icons). Font sizes are set per page from
+         TrayFlyoutWindow.FlyoutMetrics; the styles carry weight/color only. -->
     <Style x:Key="FlyoutSectionIcon" TargetType="FontIcon">
-        <Setter Property="FontSize" Value="20" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
     <Style x:Key="FlyoutSectionIconSmall" TargetType="FontIcon">
-        <Setter Property="FontSize" Value="16" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
     <Style x:Key="FlyoutSliderIcon" TargetType="FontIcon">
-        <Setter Property="FontSize" Value="20" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
     <Style x:Key="FlyoutTitleTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
     </Style>
 
     <Style x:Key="FlyoutStatusTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="14" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
     <Style x:Key="FlyoutTileTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
 
-    <!-- Header text tab (Laptop / Keyboards): 14 px label with the accent
-         underline bar under the selected tab (mockup: 22x3 rounded bar). -->
+    <!-- Header text tab (Laptop / Keyboards): 12 px label, 24x3 accent
+         underline (1:1 keyboard mockup); compact variant for the Laptop mockup
+         (11 px, 22x3). Active tab is SemiBold primary, inactive secondary. -->
     <Style x:Key="FlyoutTabButtonStyle" TargetType="ToggleButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="Padding" Value="2,0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="0" />
-        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Template">
@@ -592,6 +605,92 @@
                             <ContentPresenter x:Name="TabText"
                                               Content="{TemplateBinding Content}"
                                               Foreground="{TemplateBinding Foreground}"
+                                              FontSize="{TemplateBinding FontSize}"
+                                              HorizontalAlignment="Center" />
+                            <Border x:Name="Underline"
+                                    Height="3"
+                                    Width="23"
+                                    CornerRadius="1.5"
+                                    Margin="0,4,0,0"
+                                    HorizontalAlignment="Center"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                    Opacity="0" />
+                        </StackPanel>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FlyoutTabButtonCompactStyle" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="3,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="RootGrid"
+                          Background="Transparent"
+                          Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="TabText.Opacity" Value="0.8" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="TabText.Opacity" Value="0.65" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="TabText.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <Setter Target="TabText.FontWeight" Value="SemiBold" />
+                                        <Setter Target="Underline.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="TabText.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <Setter Target="TabText.FontWeight" Value="SemiBold" />
+                                        <Setter Target="TabText.Opacity" Value="0.8" />
+                                        <Setter Target="Underline.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="TabText.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                                        <Setter Target="TabText.FontWeight" Value="SemiBold" />
+                                        <Setter Target="TabText.Opacity" Value="0.65" />
+                                        <Setter Target="Underline.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedDisabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                        <Setter Target="Underline.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="TabText"
+                                              Content="{TemplateBinding Content}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              FontSize="{TemplateBinding FontSize}"
                                               HorizontalAlignment="Center" />
                             <Border x:Name="Underline"
                                     Height="3"
@@ -608,12 +707,11 @@
         </Setter>
     </Style>
 
-    <!-- Icon tile (Profile): 4-across, 54 tall, radius 4, ControlFill rest /
-         Accent checked — Win11 Action Center tile with the mockup's icon 20 +
-         label 14 stack. -->
+    <!-- Icon tile (Profile): 4-across, 54.7 tall on the Laptop mockup, radius 4,
+         ControlFill rest / Accent checked, 13 px icon + 11 px label stack. -->
     <Style x:Key="FlyoutTileStyle" TargetType="ToggleButton">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="MinHeight" Value="54" />
+        <Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="4,4" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Template">
@@ -677,13 +775,14 @@
         </Setter>
     </Style>
 
-    <!-- Text segment pill (Fan Mode 4-across, FlexiCharge 3-across): 28 tall,
-         radius 4, ControlFill rest / Accent checked, 14 px label. -->
+    <!-- Text segment pill (Fan Mode 4-across, FlexiCharge 3-across): 26.4 tall
+         on the Laptop mockup, radius 4, ControlFill rest / Accent checked,
+         11 px label (FontSize comes from the control). -->
     <Style x:Key="FlyoutSegmentStyle" TargetType="ToggleButton">
         <Setter Property="MinWidth" Value="0" />
-        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="MinHeight" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Padding" Value="4,0" />
         <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
@@ -737,7 +836,7 @@
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter x:Name="SegmentText"
                                           Content="{TemplateBinding Content}"
-                                          FontSize="14"
+                                          FontSize="{TemplateBinding FontSize}"
                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center" />
@@ -752,20 +851,28 @@
         <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="16" />
+        <Setter Property="Padding" Value="10" />
     </Style>
 
+    <!-- Pill chip (Recent / Favorite Effects): full-pill radius, 12 px label on
+         the Keyboards mockup (27 tall, 12 px side padding) and 11 px on the
+         Laptop mockup (24.6 tall, 11 px side padding); those numbers come from
+         the control's Height/FontSize/Padding/CornerRadius set per page. -->
     <Style x:Key="FlyoutChipStyle" TargetType="Button">
         <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="CornerRadius" Value="13.5" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Grid x:Name="ChipRoot"
                           Background="{TemplateBinding Background}"
-                          CornerRadius="13">
+                          CornerRadius="{TemplateBinding CornerRadius}">
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CommonStates">
                                 <VisualState x:Name="Normal" />
@@ -787,7 +894,11 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          Foreground="{TemplateBinding Foreground}" />
+                                          Content="{TemplateBinding Content}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontSize="{TemplateBinding FontSize}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>
@@ -803,11 +914,318 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="Width" Value="40" />
-        <Setter Property="Height" Value="40" />
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Flyout slider (mockups): 4 px track (radius 2), filled accent, unfilled
+         #646464; thumb is the 10 px accent dot travelling the track with the
+         22 px #454545 ring centred on it (the ring overhangs the track ends by
+         6 px at 0/100 %, as in the mockups). The thumb's layout width is the
+         dot diameter so the Slider's own track math (decrease = f * (track -
+         thumb)) lands the dot centre 5 px inside the track ends. Compact
+         variant: 9 px dot in a 20 px ring. -->
+    <Style x:Key="FlyoutSliderStyle" TargetType="Slider">
+        <Setter Property="Background" Value="{ThemeResource FlyoutSliderTrackBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ManipulationMode" Value="None" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <Grid x:Name="SliderContainer" Background="Transparent">
+                            <Grid x:Name="HorizontalTemplate" Height="{TemplateBinding Height}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle x:Name="HorizontalTrackRect"
+                                           Grid.ColumnSpan="3"
+                                           Height="4"
+                                           VerticalAlignment="Center"
+                                           RadiusX="2"
+                                           RadiusY="2"
+                                           Fill="{TemplateBinding Background}" />
+                                <Rectangle x:Name="HorizontalDecreaseRect"
+                                           Height="4"
+                                           VerticalAlignment="Center"
+                                           RadiusX="2"
+                                           RadiusY="2"
+                                           Fill="{TemplateBinding Foreground}" />
+                                <!-- Thumb ring: a sibling in the thumb column so it
+                                     is not clipped to the 10 px thumb bounds; the
+                                     negative margin lets the 22 px ring overflow the
+                                     column without changing the travel inset. -->
+                                <Ellipse Grid.Column="1"
+                                         Width="22"
+                                         Height="22"
+                                         Margin="-6,0"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         Fill="{ThemeResource FlyoutSliderThumbBrush}"
+                                         IsHitTestVisible="False" />
+                                <Thumb x:Name="HorizontalThumb"
+                                       Grid.Column="1"
+                                       Width="10"
+                                       Height="10"
+                                       VerticalAlignment="Center"
+                                       Background="{TemplateBinding Foreground}">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Ellipse Width="10"
+                                                         Height="10"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{TemplateBinding Background}" />
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Grid>
+                            <Grid x:Name="VerticalTemplate" Visibility="Collapsed" />
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FlyoutSliderCompactStyle" TargetType="Slider" BasedOn="{StaticResource FlyoutSliderStyle}">
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid Background="Transparent">
+                        <Grid x:Name="SliderContainer" Background="Transparent">
+                            <Grid x:Name="HorizontalTemplate" Height="{TemplateBinding Height}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle x:Name="HorizontalTrackRect"
+                                           Grid.ColumnSpan="3"
+                                           Height="4"
+                                           VerticalAlignment="Center"
+                                           RadiusX="2"
+                                           RadiusY="2"
+                                           Fill="{TemplateBinding Background}" />
+                                <Rectangle x:Name="HorizontalDecreaseRect"
+                                           Height="4"
+                                           VerticalAlignment="Center"
+                                           RadiusX="2"
+                                           RadiusY="2"
+                                           Fill="{TemplateBinding Foreground}" />
+                                <!-- Thumb ring sibling (see FlyoutSliderStyle). -->
+                                <Ellipse Grid.Column="1"
+                                         Width="20"
+                                         Height="20"
+                                         Margin="-5.5,0"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center"
+                                         Fill="{ThemeResource FlyoutSliderThumbBrush}"
+                                         IsHitTestVisible="False" />
+                                <Thumb x:Name="HorizontalThumb"
+                                       Grid.Column="1"
+                                       Width="9"
+                                       Height="9"
+                                       VerticalAlignment="Center"
+                                       Background="{TemplateBinding Foreground}">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Ellipse Width="9"
+                                                         Height="9"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{TemplateBinding Background}" />
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Grid>
+                            <Grid x:Name="VerticalTemplate" Visibility="Collapsed" />
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Flyout toggle switch (mockups): 40x20 pill track, 14 px knob inset 3 px,
+         accent track + black knob when on; compact variant for the Laptop
+         mockup: 36.5x18, 12.5 px knob. Own template so the switch never
+         inherits the default 154 px MinWidth / 40 px rows that clipped the
+         thumb at the panel edge. -->
+    <Style x:Key="FlyoutToggleStyle" TargetType="ToggleSwitch">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleSwitch">
+                    <Grid x:Name="Root"
+                          Width="{TemplateBinding Width}"
+                          Height="{TemplateBinding Height}"
+                          Background="Transparent">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Opacity" Value="0.88" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Opacity" Value="0.78" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="ToggleStates">
+                                <VisualState x:Name="Dragging" />
+                                <VisualState x:Name="Off" />
+                                <VisualState x:Name="On">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="Track.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="Knob.HorizontalAlignment" Value="Right" />
+                                        <Setter Target="Knob.Fill" Value="{ThemeResource FlyoutToggleKnobBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Track"
+                                Background="{ThemeResource FlyoutToggleOffBrush}"
+                                BorderBrush="{ThemeResource FlyoutToggleOffStrokeBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10">
+                            <Ellipse x:Name="Knob"
+                                     Width="14"
+                                     Height="14"
+                                     Margin="3"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Fill="{ThemeResource FlyoutToggleKnobOffBrush}" />
+                        </Border>
+                        <!-- ToggleSwitch wires tap-to-toggle and drag to the
+                             template child named SwitchThumb; without it the
+                             switch paints correctly but ignores clicks. -->
+                        <Thumb x:Name="SwitchThumb"
+                               AutomationProperties.AccessibilityView="Raw"
+                               HorizontalAlignment="Stretch"
+                               VerticalAlignment="Stretch"
+                               Background="Transparent">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Rectangle Fill="Transparent" />
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FlyoutToggleCompactStyle" TargetType="ToggleSwitch">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="36.5" />
+        <Setter Property="Height" Value="18" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleSwitch">
+                    <Grid x:Name="Root"
+                          Width="{TemplateBinding Width}"
+                          Height="{TemplateBinding Height}"
+                          Background="Transparent">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Opacity" Value="0.88" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Opacity" Value="0.78" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Root.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="ToggleStates">
+                                <VisualState x:Name="Dragging" />
+                                <VisualState x:Name="Off" />
+                                <VisualState x:Name="On">
+                                    <VisualState.Setters>
+                                        <Setter Target="Track.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="Track.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="Knob.HorizontalAlignment" Value="Right" />
+                                        <Setter Target="Knob.Fill" Value="{ThemeResource FlyoutToggleKnobBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Track"
+                                Background="{ThemeResource FlyoutToggleOffBrush}"
+                                BorderBrush="{ThemeResource FlyoutToggleOffStrokeBrush}"
+                                BorderThickness="1"
+                                CornerRadius="9">
+                            <Ellipse x:Name="Knob"
+                                     Width="12.5"
+                                     Height="12.5"
+                                     Margin="3"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Center"
+                                     Fill="{ThemeResource FlyoutToggleKnobOffBrush}" />
+                        </Border>
+                        <Thumb x:Name="SwitchThumb"
+                               AutomationProperties.AccessibilityView="Raw"
+                               HorizontalAlignment="Stretch"
+                               VerticalAlignment="Stretch"
+                               Background="Transparent">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Rectangle Fill="Transparent" />
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ======================= tray context menus ======================= -->

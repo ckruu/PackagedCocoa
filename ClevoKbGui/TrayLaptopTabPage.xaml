@@ -23,7 +23,7 @@
                   HorizontalScrollMode="Disabled">
         <StackPanel x:Name="LaptopHost"
                     x:FieldModifier="internal"
-                    Margin="18,0,18,15"
-                    Spacing="12" />
+                    Margin="16,0,16,15"
+                    Spacing="14" />
     </ScrollViewer>
 </Page>
