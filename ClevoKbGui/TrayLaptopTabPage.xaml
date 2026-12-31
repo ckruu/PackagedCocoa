@@ -5,17 +5,25 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    mc:Ignorable="d"
+    Background="Transparent">
 
     <!-- Laptop tab of the tray flyout: profile, fan mode, built-in keyboard,
          FlexiCharge and the OSD toggle, built by TrayFlyoutWindow into
-         LaptopHost on the same lighter layer as the Keyboard tab. -->
-    <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
-            CornerRadius="8"
-            Margin="0,12,0,12"
-            Padding="12">
-        <ScrollViewer VerticalScrollBarVisibility="Hidden" MaxHeight="640">
-            <StackPanel x:Name="LaptopHost" x:FieldModifier="internal" Spacing="6" />
-        </ScrollViewer>
-    </Border>
+         LaptopHost. Sections sit directly on the acrylic panel (mockups):
+         18 px side padding, 16 px section rhythm, 14 px bottom padding. The
+         scroll viewer only engages when the flyout clamps to a short work
+         area (the host sets MaxHeight from the monitor bounds). -->
+    <ScrollViewer x:Name="PageScroll"
+                  x:FieldModifier="internal"
+                  Background="Transparent"
+                  VerticalScrollBarVisibility="Hidden"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollMode="Auto"
+                  HorizontalScrollMode="Disabled">
+        <StackPanel x:Name="LaptopHost"
+                    x:FieldModifier="internal"
+                    Margin="18,0,18,15"
+                    Spacing="12" />
+    </ScrollViewer>
 </Page>

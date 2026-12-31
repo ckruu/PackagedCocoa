@@ -404,6 +404,26 @@ namespace ClevoKbGui
                 () => SaveNow(applyLighting: true));
             SyncService.DeviceStateMirrored += () => UpdateStatusText();
 
+            // Warm the external keyboard's HID connection at launch so the tray
+            // flyout's Keyboards page already has the external board block when
+            // it opens the first time (otherwise the first open grew a second
+            // time when the connect landed after the initial measure).
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    if (!ViaHid.IsConnected)
+                    {
+                        await ViaHid.ConnectAsync();
+                    }
+                }
+                catch
+                {
+                    // No external board present / HID busy: the flyout re-tries
+                    // on every open via RefreshDataAsync.
+                }
+            });
+
             // The charge watcher must exist before the first page load: setting
             // the nav selection below navigates synchronously and Home reads it.
             StartChargeWatcher();
@@ -904,7 +924,7 @@ namespace ClevoKbGui
             {
                 _flyout ??= new TrayFlyoutWindow(this);
                 _trayMenu?.Hide();
-                if (_flyout.IsOpen)
+                if (_flyout.IsOpen || _flyout.IsClosing)
                 {
                     _flyout.Hide();
                 }
@@ -1038,7 +1058,7 @@ namespace ClevoKbGui
             var menu = new MenuFlyout
             {
                 MenuFlyoutPresenterStyle = TrayStyle("TrayMenuPresenterStyle"),
-                SystemBackdrop = new TrayMenuBackdrop(),
+                SystemBackdrop = new AlwaysActiveAcrylicBackdrop("tray menu"),
             };
 
             // Power profiles: Balanced = 3, Turbo = 2, Battery = 1, Quiet = 0.

@@ -2,10 +2,13 @@ using System.Runtime.InteropServices;
 using ClevoKbGui.Services;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -16,23 +19,28 @@ using Windows.Graphics;
 namespace ClevoKbGui
 {
     /// <summary>
-    /// Compact Quick-Settings-style flyout anchored above the tray icon:
-    /// Laptop / Keyboard tabs (SelectorBar + Frame with slide transitions,
-    /// batch item 1), live helper status, a global keyboard-sync toggle,
-    /// per-device brightness / speed / backlight controls with two-line Recent
-    /// and Favorite Effects rows, and a "..." menu for helper actions. Lives
-    /// in the GUI process, so killing the helper never takes it down; the
-    /// window hides instead of closing and is reused for every show.
+    /// Windows 11 Action Center style flyout anchored above the tray icon:
+    /// header row (mug icon + app name + Laptop / Keyboards text tabs with the
+    /// accent underline), Laptop page (Profile tiles, Fan Mode tiles + fan
+    /// slider, Built-in Keyboard card, FlexiCharge tiles, OSD row) and
+    /// Keyboards page (per-device cards with brightness / backlight sliders and
+    /// two-line Recent Effects chips), plus a 48 px footer with the "..." menu,
+    /// refresh and power buttons. Acrylic backdrop is always input-active so
+    /// the first open paints the material without a click; open/close grow and
+    /// shrink the window from the taskbar edge like Win+A. Lives in the GUI
+    /// process, so killing the helper never takes it down; the window hides
+    /// instead of closing and is reused for every show.
     /// </summary>
     public sealed partial class TrayFlyoutWindow : Window
     {
-        // Matches the Windows 11 Quick Settings panel width (reference ~360dp;
-        // the live Win+A measurement could not be automated on this machine).
+        // Windows 11 Quick Settings panel, measured live on this machine at
+        // 100% DPI: 360 x 400 for the two tile rows + sliders + footer, 24 px
+        // panel padding, 14 px tile labels, 20 px icons.
         private const int FlyoutWidth = 360;
-        // 360 - 2x16 page padding - 2x12 layer padding - 2x16 card padding
-        // - 2x1 card border - fudge.
-        private const double ChipAreaWidth = 266;
-        private const double ChipGap = 6.0;   // app chip-gap token
+        // 360 - 2x18 page padding - 2x16 card padding (1:1 keyboard mockup:
+        // card x 18..342, chips inset 16).
+        private const double ChipAreaWidth = FlyoutWidth - 2 * 18 - 2 * 16;
+        private const double ChipGap = 6.0;
         private const int ChipMaxLines = 2;
         // Vertical gap the flyout floats above the taskbar with (Quick
         // Settings does not touch the bar).
@@ -64,11 +72,23 @@ namespace ClevoKbGui
             }
             return 1.0;
         }
-        private const int OpenAnimMs = 180;
-        private const int CloseAnimMs = 140;
-        private const int ResizeAnimMs = 180;
-        private const double OpenSlideDp = 14.0;
-        private const double CloseSlideDp = 10.0;
+
+        // Fluent motion (Microsoft Learn "Timing and easing": Fast Out Slow In
+        // cubic-bezier(0,0,0,1) for entering, Slow Out Fast In
+        // cubic-bezier(1,0,1,1) for exiting; ControlNormalAnimationDuration
+        // 250 ms, ControlFastAnimationDuration 167 ms). Live Win+A capture on
+        // this machine: open grows the panel up from the taskbar over ~200 ms
+        // decelerating, close shrinks it back over ~120 ms accelerating.
+        private const int OpenAnimMs = 250;
+        private const int CloseAnimMs = 167;
+        private const int ResizeGrowMs = 300;
+        private const int ResizeShrinkMs = 167;
+        private const int OpenFadeMs = 150;
+        private const int CloseFadeMs = 120;
+        private const double OpenStartHeightDp = 28.0;
+
+        private static readonly (double X1, double Y1, double X2, double Y2) EaseEnter = (0, 0, 0, 1);
+        private static readonly (double X1, double Y1, double X2, double Y2) EaseExit = (1, 0, 1, 1);
 
         private enum HelperAction { None, Starting, Restarting, Stopping }
         private enum BlockKind { Internal, External }
@@ -82,8 +102,6 @@ namespace ClevoKbGui
             public Slider? Brightness;         // null when hidden via Settings (item 8)
             public Slider? Speed;
             public WrapPanel? ChipHost;        // null when Recent Effects is hidden
-            public StackPanel? FavSection;     // null when Favorite Effects is hidden
-            public WrapPanel? FavChipHost;
             public string? SelectedKey;
         }
 
@@ -127,6 +145,9 @@ namespace ClevoKbGui
         private ToggleSwitch? _laptopOsdToggle;
         private Slider? _laptopFanOffsetSlider;
         private TextBlock? _laptopFanOffsetLabel;
+        private TextBlock? _profileStatus;
+        private TextBlock? _fanStatus;
+        private TextBlock? _chargeStatus;
         private readonly DispatcherQueueTimer _laptopFanDebounce;
 
         // Flyout anchor (batch item 3): the tray icon's screen rect, captured
@@ -137,16 +158,25 @@ namespace ClevoKbGui
         private int _iconLeft, _iconTop, _iconRight, _iconBottom;
         private TrayEdge _anchorEdge = TrayEdge.Bottom;
 
-        // Open/close and size-change animations run on 16 ms dispatcher timers
-        // (WinUI storyboards cannot drive AppWindow position/size, and timers
-        // keep all three effects on one easing model).
-        private DispatcherQueueTimer? _openAnim;
-        private DispatcherQueueTimer? _closeAnim;
+        // One height animation drives every resize: open (grow from a sliver
+        // at the taskbar + fade in), close (shrink back + fade out, then hide),
+        // tab switches and content rebuilds. Runs on a dispatcher timer because
+        // storyboards cannot drive AppWindow position/size; the window's bottom
+        // edge stays anchored to the tray icon while the height animates.
         private DispatcherQueueTimer? _sizeAnim;
         private DateTime _animStart;
-        private bool _closing;
         private bool _animatingSize;
-        private int _sizeFrom, _sizeTo, _sizeX, _sizeAnchorBottom;
+        private bool _closing;
+        private bool _hideAfterAnim;
+        private int _sizeFrom, _sizeTo, _sizeMs;
+        private double _sizeX1, _sizeY1, _sizeX2, _sizeY2;
+        // Content fade runs on its own clock, decoupled from the height
+        // animation: a height retarget (e.g. the first poll rebuild arriving
+        // mid-open) restarts _animStart but must not cancel a fade in flight
+        // or zero its targets (which left the panel stuck at Opacity 0).
+        private double _fadeFrom, _fadeTo;
+        private int _fadeMs;
+        private DateTime _fadeStart;
         private int _lastWidthPx;
         private bool _refreshing;
         // Height the running animation last wrote (AppWindow.Size lags the
@@ -159,7 +189,11 @@ namespace ClevoKbGui
             InitializeComponent();
             _dispatcher = DispatcherQueue.GetForCurrentThread();
 
-            SystemBackdrop = new DesktopAcrylicBackdrop();
+            // Always input-active acrylic: the framework DesktopAcrylicBackdrop
+            // follows window activation, and a tray-click open is not foreground
+            // when the backdrop connects, so the first open fell back to the
+            // solid inactive fill until the user clicked the flyout.
+            SystemBackdrop = new AlwaysActiveAcrylicBackdrop("flyout");
             ExtendsContentIntoTitleBar = true;
 
             if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -249,37 +283,42 @@ namespace ClevoKbGui
             _extBacklightOn = State.ExternalBrightness > 0;
         }
 
-        // ---------------------------------------------------------------- tabs (item 1)
+        // ---------------------------------------------------------------- tabs
 
-        private void TabSelector_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+        private void TabButton_Click(object sender, RoutedEventArgs e)
         {
-            // XAML IsSelected="True" can fire before TabFrame exists (parse order).
-            if (TabFrame is null || sender.SelectedItem is null)
-            {
-                return;
-            }
+            var index = ReferenceEquals(sender, LaptopTabButton) ? 0 : 1;
+            SelectTab(index, userInitiated: true);
+        }
 
+        private void SelectTab(int index, bool userInitiated)
+        {
             if (_suppressTabSelection)
             {
                 return;
             }
 
-            var index = sender.Items.IndexOf(sender.SelectedItem);
-            if (index < 0)
-            {
-                index = 1;
-            }
-
-            // Disabled pages cannot be selected even if the bar is visible.
+            // Disabled pages cannot be selected even if the tabs are visible.
             if ((index == 0 && !State.TrayShowLaptopPage) || (index == 1 && !State.TrayShowKeyboardPage))
             {
                 ApplyPageEnablement();
                 return;
             }
 
-            State.TrayLastPage = index == 0 ? "laptop" : "keyboard";
-            _shell.SaveState(applyLighting: false);
+            if (userInitiated)
+            {
+                State.TrayLastPage = index == 0 ? "laptop" : "keyboard";
+                _shell.SaveState(applyLighting: false);
+            }
+
+            UpdateTabButtons(index);
             NavigateToTabIndex(index);
+        }
+
+        private void UpdateTabButtons(int index)
+        {
+            LaptopTabButton.IsChecked = index == 0;
+            KeyboardTabButton.IsChecked = index == 1;
         }
 
         /// <summary>Shows/hides the tabs from Settings and keeps the current page valid.</summary>
@@ -287,13 +326,16 @@ namespace ClevoKbGui
         {
             var laptop = State.TrayShowLaptopPage;
             var keyboard = State.TrayShowKeyboardPage;
+            var both = laptop && keyboard;
 
-            TabSelector.Visibility = laptop && keyboard ? Visibility.Visible : Visibility.Collapsed;
+            LaptopTabButton.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+            KeyboardTabButton.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
             TabFrame.Visibility = laptop || keyboard ? Visibility.Visible : Visibility.Collapsed;
             EmptyState.Visibility = laptop || keyboard ? Visibility.Collapsed : Visibility.Visible;
 
             if (!laptop && !keyboard)
             {
+                UpdateFooter();
                 return;
             }
 
@@ -310,7 +352,7 @@ namespace ClevoKbGui
             _suppressTabSelection = true;
             try
             {
-                TabSelector.SelectedItem = index == 0 ? SelectorBarItemLaptop : SelectorBarItemKeyboard;
+                UpdateTabButtons(index);
             }
             finally
             {
@@ -321,9 +363,12 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// WinUI-Gallery SelectorBarPage pattern (SelectorBarPage.xaml.cs:
-        /// Navigate with SlideNavigationTransitionInfo, direction from the
-        /// index delta; IsNavigationStackEnabled="False" keeps no journal).
+        /// WinUI 3 page transition: Frame.Navigate with
+        /// SlideNavigationTransitionInfo (the built-in WinUI 3 slide + fade,
+        /// direction from the index delta; IsNavigationStackEnabled="False"
+        /// keeps no journal). The flyout height then animates to the new page's
+        /// height with the bottom edge pinned to the taskbar, so the panel and
+        /// the page move together like a Win11 container transform.
         /// </summary>
         private void NavigateToTabIndex(int index)
         {
@@ -334,29 +379,36 @@ namespace ClevoKbGui
                 return;
             }
 
-            TabFrame.Navigate(
-                target,
-                this,
-                new SlideNavigationTransitionInfo
+            // The slide is for user tab switches while the flyout is up. The
+            // navigation that runs during ShowAtTray happens before the window
+            // is visible, where a page transition would never be composited.
+            var liveSwitch = _shown && AppWindow.IsVisible;
+            NavigationTransitionInfo transition = liveSwitch
+                ? new SlideNavigationTransitionInfo
                 {
                     Effect = index >= _previousTabIndex
                         ? SlideNavigationTransitionEffect.FromRight
                         : SlideNavigationTransitionEffect.FromLeft,
-                });
+                }
+                : new SuppressNavigationTransitionInfo();
+            TabFrame.Navigate(target, this, transition);
             _previousTabIndex = index;
 
-            // Tab content has a different height: the "*" content row keeps the
-            // window's arranged size stable, so RootGrid.SizeChanged never
-            // fires — resize explicitly once the new page has laid out.
+            // The pages are bottom-anchored Auto-height content, so the window
+            // keeps its arranged size until we resize it ourselves once the new
+            // page has laid out. Only a user tab switch animates here; the
+            // initial navigation is animated by ShowAtTray's own open grow.
+            if (!liveSwitch)
+            {
+                return;
+            }
             _dispatcher.TryEnqueue(() =>
             {
-                if (!_shown || !AppWindow.IsVisible || _animatingSize)
+                if (!_shown || !AppWindow.IsVisible || _closing)
                 {
                     return;
                 }
-                FitToContent();
                 AnimateFlyoutHeight(MeasureContentHeightPx());
-                PositionAtTray();
             });
         }
 
@@ -368,6 +420,7 @@ namespace ClevoKbGui
             RenderBlocks();
             UpdateHeader();
             UpdateMenuStates();
+            UpdateFooter();
             // The attach already rendered exactly this layout; reset the
             // signature so the next poll tick does not rebuild again.
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
@@ -381,7 +434,16 @@ namespace ClevoKbGui
             RenderLaptop();
             UpdateHeader();
             UpdateMenuStates();
+            UpdateFooter();
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+        }
+
+        /// <summary>Footer power button shows on the Laptop page only (mockups).</summary>
+        private void UpdateFooter()
+        {
+            PowerButton.Visibility = _onLaptopTab && State.TrayShowLaptopPage
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         /// <summary>Re-applies the tray layout after Settings changed pages/order/visibility.</summary>
@@ -391,13 +453,12 @@ namespace ClevoKbGui
             RenderActiveTab();
             UpdateHeader();
             UpdateMenuStates();
+            UpdateFooter();
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
 
-            if (_shown && AppWindow.IsVisible && !_animatingSize)
+            if (_shown && AppWindow.IsVisible && !_closing)
             {
-                FitToContent();
                 AnimateFlyoutHeight(MeasureContentHeightPx());
-                PositionAtTray();
             }
         }
 
@@ -418,39 +479,41 @@ namespace ClevoKbGui
         /// <summary>Tracked explicitly; the AppWindow API is not reliable after Hide.</summary>
         public bool IsOpen => _shown && AppWindow.IsVisible;
 
+        /// <summary>True while the Win+A close animation is running (the window
+        /// is already logically hidden and hides for real when it finishes).</summary>
+        public bool IsClosing => _closing;
+
         public void Hide()
         {
-            _shown = false;
             _pollTimer.Stop();
             _dismissDelay.Stop();
             UninstallDismissHook();
 
-            if (!_closing && AppWindow.IsVisible && RootGrid.Opacity > 0.05)
+            if (_closing)
             {
-                // Quick-Settings-style exit: fade out while sliding down, then
-                // the real hide. Any Hide request during the animation falls
-                // through to an immediate HideNow below.
+                // Close animation already in flight: it hides the window when
+                // it lands. A second Hide must not cut it short (a tray-icon
+                // click while open deactivates the flyout first, which starts
+                // this animation, and then calls Hide again from the toggle).
+                return;
+            }
+            if (!_shown && !AppWindow.IsVisible)
+            {
+                return;
+            }
+            _shown = false;
+
+            if (AppWindow.IsVisible && PanelLayout.Opacity > 0.05)
+            {
+                // Win+A close: shrink back into the taskbar edge while fading
+                // out, then hide for real. A second Hide during the animation
+                // completes immediately (HideNow above).
                 _closing = true;
-                _openAnim?.Stop();
-                _animStart = DateTime.UtcNow;
-                if (_closeAnim is null)
-                {
-                    _closeAnim = _dispatcher.CreateTimer();
-                    _closeAnim.Interval = TimeSpan.FromMilliseconds(16);
-                    _closeAnim.IsRepeating = true;
-                    _closeAnim.Tick += (_, _) =>
-                    {
-                        var p = Math.Min(1.0, (DateTime.UtcNow - _animStart).TotalMilliseconds / CloseAnimMs);
-                        var eased = p * p; // ease-in
-                        RootGrid.Opacity = 1 - eased;
-                        RootShift.Y = CloseSlideDp * eased;
-                        if (p >= 1)
-                        {
-                            HideNow();
-                        }
-                    };
-                }
-                _closeAnim.Start();
+                var current = _animatingSize ? _curH : AppWindow.Size.Height;
+                var minH = Math.Min(current, (int)Math.Round(OpenStartHeightDp * Scale));
+                StartHeightAnimation(
+                    current, minH, CloseAnimMs, EaseExit,
+                    PanelLayout.Opacity, 0, CloseFadeMs, hideAfter: true);
             }
             else
             {
@@ -460,16 +523,23 @@ namespace ClevoKbGui
 
         private void HideNow()
         {
-            _closeAnim?.Stop();
+            _sizeAnim?.Stop();
+            _animatingSize = false;
+            _hideAfterAnim = false;
             _closing = false;
-            RootGrid.Opacity = 1;
-            RootShift.Y = 0;
+            _fadeMs = 0;
+            PanelLayout.Opacity = 1;
             AppWindow.Hide();
         }
 
         /// <summary>Re-renders, then anchors the flyout to the tray icon.</summary>
         public void ShowAtTray()
         {
+            _sizeAnim?.Stop();
+            _animatingSize = false;
+            _hideAfterAnim = false;
+            _closing = false;
+
             // Batch item 3: the anchor is derived ONCE per open — from the tray
             // icon's actual screen rect (taskbar position + orientation aware),
             // never from the cursor. Later content resizes reuse this anchor.
@@ -478,135 +548,265 @@ namespace ClevoKbGui
             RenderActiveTab();
             UpdateHeader();
             UpdateMenuStates();
+            UpdateFooter();
+            UpdateStatusTexts();
             // The show path already rendered exactly this layout; without this
             // the first poll tick would rebuild again and fire a bottom-pinned
             // resize animation off the stale pre-content position (observed:
             // the flyout grew upward off the top of the screen).
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
 
-            // Size and position BEFORE show so the window paints in its final
-            // place, then force focus synchronously: a tray click leaves
-            // explorer in the foreground, and without this the first Show+
-            // Activate lands unfocused with no acrylic backdrop (the second
-            // click "fixed" it by activating through the click itself).
-            FitToContent();
-            PositionAtTray();
+            var width = (int)Math.Round(FlyoutWidth * Scale);
+            if (width <= 0)
+            {
+                return;
+            }
+            _lastWidthPx = width;
+            var startH = (int)Math.Round(OpenStartHeightDp * Scale);
+
+            // Paint the first frame as a thin sliver at the taskbar edge with
+            // the content hidden, then grow up to the full panel (Win+A open
+            // reveal). Activate + ForceForeground right after Show so the
+            // window is focused from the first click; the acrylic backdrop is
+            // always active regardless (AlwaysActiveAcrylicBackdrop).
+            PanelLayout.Opacity = 0;
+            var (sx, sy) = AnchoredPosition(width, startH);
+            AppWindow.Resize(new SizeInt32(width, startH));
+            AppWindow.Move(new PointInt32(sx, sy));
             AppWindow.Show();
             Activate();
             ForceForeground();
-            // First-ever open may have measured without a live XamlRoot scale;
-            // one correction pass with the real scale is a no-op afterwards.
-            FitToContent();
-            PositionAtTray();
+
             // NOTE: nothing touches the main window here — the flyout must
             // open without dragging the main window (hidden, minimized or
             // visible) anywhere.
-            PlayOpenAnimation();
-            InstallDismissHook();
             _shown = true;
-            App.Log("flyout: shown, foreground=" + (GetForegroundWindow() == _hwnd));
-
+            InstallDismissHook();
             _pollTimer.Start();
-            _ = RefreshDataAsync();
-        }
 
-        /// <summary>Quick-Settings-style entrance: fade in while sliding up.</summary>
-        private void PlayOpenAnimation()
-        {
-            _closeAnim?.Stop();
-            _closing = false;
-            _animStart = DateTime.UtcNow;
-            if (_openAnim is null)
+            // Measure + grow one dispatcher turn later: a page navigated in
+            // this call (first open after launch) only applies its template
+            // once the window is shown, so measuring before Show under-reads
+            // the content height (observed 293 vs 553 px on the first open).
+            _dispatcher.TryEnqueue(() =>
             {
-                _openAnim = _dispatcher.CreateTimer();
-                _openAnim.Interval = TimeSpan.FromMilliseconds(16);
-                _openAnim.IsRepeating = true;
-                _openAnim.Tick += (_, _) =>
+                if (!_shown || _closing || !AppWindow.IsVisible)
                 {
-                    var p = Math.Min(1.0, (DateTime.UtcNow - _animStart).TotalMilliseconds / OpenAnimMs);
-                    var eased = 1 - Math.Pow(1 - p, 3); // ease-out cubic
-                    RootGrid.Opacity = eased;
-                    RootShift.Y = OpenSlideDp * (1 - eased);
-                    if (p >= 1)
-                    {
-                        _openAnim?.Stop();
-                        RootGrid.Opacity = 1;
-                        RootShift.Y = 0;
-                    }
-                };
-            }
-            RootGrid.Opacity = 0;
-            RootShift.Y = OpenSlideDp;
-            _openAnim.Start();
+                    return;
+                }
+                try
+                {
+                    RootGrid.UpdateLayout();
+                }
+                catch
+                {
+                    // Cosmetic-only.
+                }
+                var fullH = MeasureContentHeightPx();
+                if (fullH <= 0)
+                {
+                    HideNow();
+                    return;
+                }
+                var w = _lastWidthPx > 0 ? _lastWidthPx : (int)Math.Round(FlyoutWidth * Scale);
+                var from = Math.Min(fullH, startH);
+                if (w != AppWindow.Size.Width || from != AppWindow.Size.Height)
+                {
+                    var (px, py) = AnchoredPosition(w, from);
+                    AppWindow.Resize(new SizeInt32(w, from));
+                    AppWindow.Move(new PointInt32(px, py));
+                }
+                StartHeightAnimation(from, fullH, OpenAnimMs, EaseEnter, 0, 1, OpenFadeMs, hideAfter: false);
+                App.Log($"flyout: shown, foreground={GetForegroundWindow() == _hwnd} h={from}->{fullH} w={w}");
+            });
+
+            _ = RefreshDataAsync();
         }
 
         /// <summary>
         /// Animates the window height to <paramref name="targetPx"/> with the
-        /// bottom edge pinned (flyouts grow/shrink upward off the taskbar).
-        /// Retarget-safe: a call while an animation is running continues from
-        /// the last animated height (AppWindow.Size can lag the in-flight
-        /// Resize calls, which would make a quick shrink-then-grow look like
-        /// a no-op and strand the old animation's target).
-        /// No-op while hidden - ShowAtTray sizes instantly instead.
+        /// bottom edge pinned to the taskbar (grow: 300 ms decelerate; shrink:
+        /// 167 ms accelerate — Fluent expand/contract). Retarget-safe: a call
+        /// while an animation is running continues from the last animated
+        /// height (AppWindow.Size can lag the in-flight Resize calls).
+        /// No-op while hidden - ShowAtTray animates the entrance itself.
         /// </summary>
         private void AnimateFlyoutHeight(int targetPx)
         {
-            if (!_shown || !AppWindow.IsVisible)
+            if (!_shown || !AppWindow.IsVisible || _closing)
             {
-                App.Log($"flyout: animate skipped to {targetPx} (shown={_shown} vis={AppWindow.IsVisible})");
+                App.Log($"flyout: animate skipped to {targetPx} (shown={_shown} vis={AppWindow.IsVisible} closing={_closing})");
                 return;
             }
 
             var current = _animatingSize ? _curH : AppWindow.Size.Height;
+            if (_animatingSize && Math.Abs(targetPx - _sizeTo) < 2)
+            {
+                return; // already growing/shrinking to this exact height
+            }
             if (Math.Abs(targetPx - current) < 2)
             {
-                App.Log($"flyout: animate no-op to {targetPx} (cur {current})");
                 return;
             }
 
             if (_lastWidthPx <= 0)
             {
-                _lastWidthPx = current > 0 ? AppWindow.Size.Width : (int)Math.Round(FlyoutWidth * Scale);
+                _lastWidthPx = (int)Math.Round(FlyoutWidth * Scale);
             }
 
-            _sizeFrom = current;
-            _sizeTo = targetPx;
-            _sizeX = AppWindow.Position.X;
-            // Pin the bottom edge, but never above/below the monitor's work
-            // area minus the taskbar gap (a stale pre-content position must
-            // not push the grown window off-screen).
-            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-            var workBottom = work.Y + work.Height;
-            var minBottom = TrayGapPx + targetPx;
-            var maxBottom = Math.Max(minBottom, workBottom - TrayGapPx);
-            _sizeAnchorBottom = Math.Clamp(AppWindow.Position.Y + current, minBottom, maxBottom);
-            App.Log($"flyout: animate {_sizeFrom}->{_sizeTo} anchor={_sizeAnchorBottom}");
+            var grow = targetPx > current;
+            App.Log($"flyout: animate {current}->{targetPx} ({(grow ? "grow" : "shrink")}) op={PanelLayout.Opacity:0.00}");
+            if (_fadeMs == 0)
+            {
+                PanelLayout.Opacity = 1;
+            }
+            StartHeightAnimation(
+                current, targetPx,
+                grow ? ResizeGrowMs : ResizeShrinkMs,
+                grow ? EaseEnter : EaseExit,
+                0, 0, 0, hideAfter: false);
+        }
+
+        /// <summary>
+        /// Starts the single height animation: window height eases from
+        /// <paramref name="fromH"/> to <paramref name="toH"/> with the bottom
+        /// edge anchored, optionally fading the content (open/close) and hiding
+        /// the window when done.
+        /// </summary>
+        private void StartHeightAnimation(
+            int fromH, int toH, int durationMs,
+            (double X1, double Y1, double X2, double Y2) curve,
+            double fadeFrom, double fadeTo, int fadeMs, bool hideAfter)
+        {
+            _sizeFrom = fromH;
+            _sizeTo = toH;
+            _sizeMs = Math.Max(1, durationMs);
+            (_sizeX1, _sizeY1, _sizeX2, _sizeY2) = curve;
+            _hideAfterAnim = hideAfter;
             _animStart = DateTime.UtcNow;
+            if (fadeMs > 0)
+            {
+                // A fade is only replaced by another explicit fade; a plain
+                // height retarget keeps the in-flight fade on its own clock.
+                _fadeFrom = fadeFrom;
+                _fadeTo = fadeTo;
+                _fadeMs = fadeMs;
+                _fadeStart = _animStart;
+            }
             _animatingSize = true;
+            _curH = fromH;
             if (_sizeAnim is null)
             {
                 _sizeAnim = _dispatcher.CreateTimer();
-                _sizeAnim.Interval = TimeSpan.FromMilliseconds(16);
+                _sizeAnim.Interval = TimeSpan.FromMilliseconds(15);
                 _sizeAnim.IsRepeating = true;
-                _sizeAnim.Tick += (_, _) => SizeAnimTick();
+                _sizeAnim.Tick += (_, _) => AnimTick();
             }
             _sizeAnim.Start();
         }
 
-        private void SizeAnimTick()
+        private void AnimTick()
         {
-            var p = Math.Min(1.0, (DateTime.UtcNow - _animStart).TotalMilliseconds / ResizeAnimMs);
-            var eased = 1 - Math.Pow(1 - p, 3); // ease-out cubic
-            var h = (int)Math.Round(_sizeFrom + (_sizeTo - _sizeFrom) * eased);
+            var now = DateTime.UtcNow;
+            var ms = (now - _animStart).TotalMilliseconds;
+            var p = Math.Min(1.0, ms / _sizeMs);
+            var eased = CubicBezier(_sizeX1, _sizeY1, _sizeX2, _sizeY2, p);
+            var h = Math.Max(1, (int)Math.Round(_sizeFrom + (_sizeTo - _sizeFrom) * eased));
             _curH = h;
-            AppWindow.Resize(new SizeInt32(_lastWidthPx, h));
-            AppWindow.Move(new PointInt32(_sizeX, _sizeAnchorBottom - h));
+            ApplyAnimatedHeight(_lastWidthPx, h);
+
+            if (_fadeMs > 0)
+            {
+                var fp = Math.Min(1.0, (now - _fadeStart).TotalMilliseconds / _fadeMs);
+                PanelLayout.Opacity = _fadeFrom + (_fadeTo - _fadeFrom) * fp;
+                if (fp >= 1)
+                {
+                    _fadeMs = 0;
+                }
+            }
+
             if (p >= 1)
             {
                 _sizeAnim?.Stop();
                 _animatingSize = false;
-                App.Log($"flyout: animate done h={h} (target {_sizeTo})");
+                _curH = _sizeTo;
+                if (_fadeMs > 0)
+                {
+                    // Height finished before the fade: land it on the target
+                    // so the panel is never left partially transparent.
+                    PanelLayout.Opacity = _fadeTo;
+                    _fadeMs = 0;
+                }
+                ApplyAnimatedHeight(_lastWidthPx, _sizeTo);
+                App.Log($"flyout: anim done h={_sizeTo} ms={(int)ms} op={PanelLayout.Opacity:0.00}");
+                if (_hideAfterAnim)
+                {
+                    _hideAfterAnim = false;
+                    HideNow();
+                }
             }
+        }
+
+        private void ApplyAnimatedHeight(int width, int height)
+        {
+            try
+            {
+                AppWindow.Resize(new SizeInt32(width, height));
+                if (_anchorValid)
+                {
+                    var (x, y) = AnchoredPosition(width, height);
+                    AppWindow.Move(new PointInt32(x, y));
+                }
+            }
+            catch
+            {
+                // Cosmetic-only; never break the flyout over a frame.
+            }
+        }
+
+        /// <summary>CSS-style cubic-bezier(x1,y1,x2,y2) evaluated at x = t (0..1).</summary>
+        private static double CubicBezier(double x1, double y1, double x2, double y2, double t)
+        {
+            if (t <= 0)
+            {
+                return 0;
+            }
+            if (t >= 1)
+            {
+                return 1;
+            }
+
+            // P0 = (0,0), P3 = (1,1).
+            double SampleX(double u) => ((1 - 3 * x2 + 3 * x1) * u + (3 * x2 - 6 * x1)) * u * u + 3 * x1 * u;
+            double SampleY(double u) => ((1 - 3 * y2 + 3 * y1) * u + (3 * y2 - 6 * y1)) * u * u + 3 * y1 * u;
+            double SampleDX(double u) => (3 * (1 - 3 * x2 + 3 * x1) * u + 2 * (3 * x2 - 6 * x1)) * u + 3 * x1;
+
+            var lo = 0.0;
+            var hi = 1.0;
+            var u = t;
+            for (var i = 0; i < 8; i++)
+            {
+                var x = SampleX(u);
+                if (Math.Abs(x - t) < 1e-5)
+                {
+                    break;
+                }
+                if (x < t)
+                {
+                    lo = u;
+                }
+                else
+                {
+                    hi = u;
+                }
+                var dx = SampleDX(u);
+                u = Math.Abs(dx) > 1e-6 ? u - (x - t) / dx : (lo + hi) / 2;
+                if (u < lo || u > hi)
+                {
+                    u = (lo + hi) / 2;
+                }
+            }
+            return SampleY(u);
         }
 
         /// <summary>Height in physical pixels for the current content, clamped to the monitor.</summary>
@@ -614,13 +814,33 @@ namespace ClevoKbGui
         {
             try
             {
+                var scale = Scale;
+                var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+                var maxH = work.Height - (int)Math.Round(40 * scale);
+
+                var pageScroll = CurrentPageScroll();
+                if (pageScroll is not null)
+                {
+                    pageScroll.MaxHeight = double.PositiveInfinity;
+                }
+
                 // Measure UNCONSTRAINED: DesiredSize after a window arrange is
                 // capped by the current client rect, which would compound the
                 // window smaller on every open (observed as a shrink loop).
                 RootGrid.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
-                var scale = Scale;
-                var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-                return (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, work.Height - 40 * scale));
+                var natural = RootGrid.DesiredSize.Height;
+
+                if (pageScroll is not null && natural * scale > maxH)
+                {
+                    // Short work area (e.g. 175% scaling): let the page scroll
+                    // instead of letting the bottom-anchored layout clip its
+                    // header off-screen.
+                    var overflowDp = natural - maxH / scale;
+                    pageScroll.MaxHeight = Math.Max(120, pageScroll.DesiredSize.Height - overflowDp);
+                    RootGrid.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
+                }
+
+                return (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, maxH));
             }
             catch (Exception ex)
             {
@@ -628,6 +848,13 @@ namespace ClevoKbGui
                 return AppWindow.Size.Height;
             }
         }
+
+        private ScrollViewer? CurrentPageScroll() => TabFrame.Content switch
+        {
+            TrayLaptopTabPage laptop => laptop.PageScroll,
+            TrayKeyboardTabPage keyboard => keyboard.PageScroll,
+            _ => null,
+        };
 
         /// <summary>Sizes the borderless window to its content and anchors it above the tray icon.</summary>
         private void FitToContent()
@@ -720,16 +947,51 @@ namespace ClevoKbGui
             }
         }
 
+        /// <summary>
+        /// Window position for a given size, anchored to the stored tray-icon
+        /// rect: the bottom edge stays pinned above the icon on the standard
+        /// bottom taskbar, which is what lets the flyout grow up from and
+        /// shrink back into the taskbar while the content stays put.
+        /// </summary>
+        private (int X, int Y) AnchoredPosition(int width, int height)
+        {
+            var centerX = (_iconLeft + _iconRight) / 2;
+            var centerY = (_iconTop + _iconBottom) / 2;
+            var gap = TrayGapPx;
+            int x, y;
+            switch (_anchorEdge)
+            {
+                case TrayEdge.Top:
+                    x = centerX - width / 2;
+                    y = _iconBottom + gap;
+                    break;
+                case TrayEdge.Left:
+                    x = _iconRight + gap;
+                    y = centerY - height / 2;
+                    break;
+                case TrayEdge.Right:
+                    x = _iconLeft - gap - width;
+                    y = centerY - height / 2;
+                    break;
+                default: // Bottom (the standard taskbar)
+                    x = centerX - width / 2;
+                    y = _iconTop - gap - height;
+                    break;
+            }
+
+            // Clamp into the monitor's work area so nothing lands off-screen.
+            var center = new PointInt32(x + width / 2, y + height / 2);
+            var work = DisplayArea.GetFromPoint(center, DisplayAreaFallback.Nearest).WorkArea;
+            x = Math.Clamp(x, work.X, work.X + work.Width - width);
+            y = Math.Clamp(y, work.Y, work.Y + work.Height - height);
+            return (x, y);
+        }
+
         /// <summary>Positions the window from the STORED tray-icon anchor.</summary>
         private void PositionAtTray()
         {
             try
             {
-                var size = AppWindow.Size;
-                int x, y;
-                var centerX = (_iconLeft + _iconRight) / 2;
-                var centerY = (_iconTop + _iconBottom) / 2;
-
                 if (!_anchorValid)
                 {
                     // No anchor yet (first layout before ComputeTrayAnchor):
@@ -737,32 +999,8 @@ namespace ClevoKbGui
                     return;
                 }
 
-                var gap = TrayGapPx;
-                switch (_anchorEdge)
-                {
-                    case TrayEdge.Top:
-                        x = Math.Clamp(centerX - size.Width / 2, 0, short.MaxValue);
-                        y = _iconBottom + gap;
-                        break;
-                    case TrayEdge.Left:
-                        x = _iconRight + gap;
-                        y = Math.Clamp(centerY - size.Height / 2, 0, short.MaxValue);
-                        break;
-                    case TrayEdge.Right:
-                        x = _iconLeft - gap - size.Width;
-                        y = Math.Clamp(centerY - size.Height / 2, 0, short.MaxValue);
-                        break;
-                    default: // Bottom (the standard taskbar)
-                        x = Math.Clamp(centerX - size.Width / 2, 0, short.MaxValue);
-                        y = _iconTop - gap - size.Height;
-                        break;
-                }
-
-                // Clamp into the monitor's work area so nothing lands off-screen.
-                var center = new PointInt32(x + size.Width / 2, y + size.Height / 2);
-                var work = DisplayArea.GetFromPoint(center, DisplayAreaFallback.Nearest).WorkArea;
-                x = Math.Clamp(x, work.X, work.X + work.Width - size.Width);
-                y = Math.Clamp(y, work.Y, work.Y + work.Height - size.Height);
+                var size = AppWindow.Size;
+                var (x, y) = AnchoredPosition(size.Width, size.Height);
                 AppWindow.Move(new PointInt32(x, y));
             }
             catch
@@ -795,6 +1033,7 @@ namespace ClevoKbGui
 
             UpdateHeader();
             UpdateMenuStates();
+            UpdateStatusTexts();
 
             // Rebuild the blocks only when the device layout changed; otherwise
             // just sync values in place (a rebuild would kill a slider drag).
@@ -816,6 +1055,52 @@ namespace ClevoKbGui
             {
                 SyncBlockValues();
             }
+        }
+
+        /// <summary>
+        /// Section status lines (Laptop mockups): "CPU 75°C / GPU 50°C" on
+        /// Profile, "CPU 100% / GPU 100%" on Fan Mode, "AC / Fully charged" on
+        /// FlexiCharge. Values come from the helper telemetry (hardware.ini)
+        /// and GetSystemPowerStatus — the same sources as Home / Battery.
+        /// </summary>
+        private void UpdateStatusTexts()
+        {
+            var hw = HardwareBridge.Read();
+            if (_profileStatus is not null)
+            {
+                _profileStatus.Text = $"CPU {FormatTemp(hw.Fan1Temp)} / GPU {FormatTemp(hw.Fan2Temp)}";
+            }
+            if (_fanStatus is not null)
+            {
+                _fanStatus.Text = $"CPU {FormatDuty(hw.Fan1Duty)} / GPU {FormatDuty(hw.Fan2Duty)}";
+            }
+            if (_chargeStatus is not null)
+            {
+                _chargeStatus.Text = ChargeStatusText();
+            }
+        }
+
+        private static string FormatTemp(int temp) => temp > 0 ? $"{temp}°C" : "—";
+
+        private static string FormatDuty(int duty) =>
+            duty >= 0 ? $"{Math.Round(duty * 100.0 / 255.0):0}%" : "—";
+
+        private static string ChargeStatusText()
+        {
+            var live = BatteryMonitor.GetLive();
+            if (!live.Valid)
+            {
+                return "";
+            }
+            if (live.AcOnline)
+            {
+                if (live.Percent >= 100 || (!live.Charging && live.Percent >= 99))
+                {
+                    return "AC / Fully charged";
+                }
+                return live.Charging ? $"AC / Charging {live.Percent}%" : $"AC / {live.Percent}%";
+            }
+            return $"Battery / {live.Percent}%";
         }
 
         private bool IsSynced() => State.ExternalSync && _shell.ViaHid.IsConnected;
@@ -949,6 +1234,10 @@ namespace ClevoKbGui
             {
                 _updatingUi = false;
             }
+
+            // Paint the live toggle / slider / chip selection on the first
+            // frame instead of waiting for the next 1 s poll tick.
+            SyncBlockValues();
         }
 
         private void AddBlock(BlockRefs b)
@@ -999,6 +1288,9 @@ namespace ClevoKbGui
             _laptopFanOffsetSlider = null;
             _laptopFanOffsetLabel = null;
             _laptopOsdToggle = null;
+            _profileStatus = null;
+            _fanStatus = null;
+            _chargeStatus = null;
 
             try
             {
@@ -1024,8 +1316,7 @@ namespace ClevoKbGui
                             _laptopTab.LaptopHost.Children.Add(BuildFanSection());
                             break;
                         case "builtinkb":
-                            var block = BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning);
-                            block.Root.Margin = new Thickness(0, 0, 0, 4);
+                            var block = BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning, recentGlyph: "\uE794");
                             _blocks.Add(block);
                             _laptopTab.LaptopHost.Children.Add(block.Root);
                             break;
@@ -1046,24 +1337,64 @@ namespace ClevoKbGui
             SyncLaptopProfile();
             SyncLaptopFan();
             SyncLaptopCharge();
+            SyncBlockValues();
+            UpdateStatusTexts();
+        }
+
+        /// <summary>
+        /// Section header row (mockups): 20 px icon + 14 px SemiBold title on
+        /// the left, right-aligned 14 px secondary status on the right.
+        /// </summary>
+        private static FrameworkElement SectionHeader(string glyph, string title, out TextBlock status)
+        {
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon
+            {
+                Glyph = glyph,
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
+            var text = new TextBlock
+            {
+                Text = title,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
+            };
+            status = new TextBlock
+            {
+                Style = (Style)Application.Current.Resources["FlyoutStatusTextStyle"],
+            };
+
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(text, 1);
+            Grid.SetColumn(status, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(text);
+            grid.Children.Add(status);
+            return grid;
         }
 
         private FrameworkElement BuildProfileSection()
         {
-            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
-            section.Children.Add(SectionLabel("\uE9E9", "Profile"));
+            var section = new StackPanel { Spacing = 6 };
+            section.Children.Add(SectionHeader("\uE7F8", "Profile", out _profileStatus));
 
-            var grid = new Grid { ColumnSpacing = 8 };
+            var grid = new Grid { ColumnSpacing = 4 };
             for (var i = 0; i < 4; i++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
+            // Icons match the mockup tiles: EC49 SpeedMedium (gauge up) /
+            // EC4A SpeedHigh (gauge right) / E865 BatterySaver (leaf battery) /
+            // E708 QuietHours (moon).
             var tiles = new (string Name, string Glyph, int Tag)[]
             {
-                ("Balanced", "\uE9E9", 3),
+                ("Balanced", "\uEC49", 3),
                 ("Turbo", "\uEC4A", 2),
-                ("Battery", "\uE8BE", 1),
+                ("Battery", "\uE865", 1),
                 ("Quiet", "\uE708", 0),
             };
 
@@ -1072,15 +1403,16 @@ namespace ClevoKbGui
                 var (name, glyph, tag) = tiles[i];
                 var tile = new ToggleButton
                 {
-                    Style = (Style)Application.Current.Resources["TileToggleStyle"],
+                    Style = (Style)Application.Current.Resources["FlyoutTileStyle"],
                     Tag = tag,
                     Content = new StackPanel
                     {
-                        Spacing = 8,
+                        Spacing = 4,
+                        HorizontalAlignment = HorizontalAlignment.Center,
                         Children =
                         {
-                            new FontIcon { Glyph = glyph, FontSize = 20 },
-                            new TextBlock { Text = name, FontSize = 12 },
+                            new FontIcon { Glyph = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center },
+                            new TextBlock { Text = name, Style = (Style)Application.Current.Resources["FlyoutTileTextStyle"] },
                         },
                     },
                 };
@@ -1096,16 +1428,15 @@ namespace ClevoKbGui
 
         private FrameworkElement BuildFanSection()
         {
-            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
-            section.Children.Add(SectionLabel("\uE9CA", "Fan Mode"));
+            var section = new StackPanel { Spacing = 6 };
+            section.Children.Add(SectionHeader("\uF42F", "Fan Mode", out _fanStatus));
 
-            // 2x2: four pills do not fit the ~304px laptop-tab slot in one row
-            // (four columns would be ~70px each, narrower than "Automatic").
-            var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
-            for (var i = 0; i < 2; i++)
+            // 4-across like the mockup: each pill is ~78 DIP, "Automatic" fits
+            // with the 14 px label and 4 px side padding.
+            var grid = new Grid { ColumnSpacing = 4 };
+            for (var i = 0; i < 4; i++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             }
 
             var modes = new (string Label, string Key)[]
@@ -1121,34 +1452,35 @@ namespace ClevoKbGui
                 var (label, mode) = modes[i];
                 var pill = new ToggleButton
                 {
-                    Style = (Style)Application.Current.Resources["SegmentToggleStyle"],
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Style = (Style)Application.Current.Resources["FlyoutSegmentStyle"],
                     Content = label,
                     Tag = mode,
                 };
                 pill.Click += LaptopFan_Click;
-                Grid.SetColumn(pill, i % 2);
-                Grid.SetRow(pill, i / 2);
+                Grid.SetColumn(pill, i);
                 grid.Children.Add(pill);
                 _laptopFanTiles.Add(pill);
             }
 
             section.Children.Add(grid);
 
-            var sliderRow = new Grid { ColumnSpacing = 10 };
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
-
-            var caption = new TextBlock
+            // Full-width fan offset slider card (mockup: EB9D FastForward icon
+            // + slider, no caption/value row; the value stays on the tooltip
+            // and in AutomationProperties).
+            var card = new Border
             {
-                Text = "Fan increment",
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-                Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+                Style = (Style)Application.Current.Resources["FlyoutCard"],
+                Padding = new Thickness(16, 4, 16, 4),
             };
+            var sliderRow = new Grid { ColumnSpacing = 12 };
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+            var icon = new FontIcon
+            {
+                Glyph = "\uEB9D",
+                Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
+            };
             var slider = new Slider
             {
                 Minimum = 0,
@@ -1157,46 +1489,39 @@ namespace ClevoKbGui
                 Value = State.FanOffset,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            AutomationProperties.SetName(slider, "Fan increment");
+            ToolTipService.SetToolTip(slider, "Fan increment");
             slider.ValueChanged += LaptopFanOffset_ValueChanged;
 
-            var value = new TextBlock
-            {
-                Text = $"{State.FanOffset}%",
-                FontSize = 12,
-                MinWidth = 34,
-                TextAlignment = TextAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
-            };
-
-            Grid.SetColumn(caption, 0);
+            Grid.SetColumn(icon, 0);
             Grid.SetColumn(slider, 1);
-            Grid.SetColumn(value, 2);
-            sliderRow.Children.Add(caption);
+            sliderRow.Children.Add(icon);
             sliderRow.Children.Add(slider);
-            sliderRow.Children.Add(value);
-            section.Children.Add(sliderRow);
+            card.Child = sliderRow;
+            section.Children.Add(card);
 
             _laptopFanOffsetSlider = slider;
-            _laptopFanOffsetLabel = value;
+            _laptopFanOffsetLabel = null;
             return section;
         }
 
         private FrameworkElement BuildChargeSection()
         {
-            var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
-            section.Children.Add(SectionLabel("\uE945", "FlexiCharge"));
+            var section = new StackPanel { Spacing = 6 };
+            section.Children.Add(SectionHeader("\uE945", "FlexiCharge", out _chargeStatus));
 
-            var grid = new Grid { ColumnSpacing = 8 };
+            var grid = new Grid { ColumnSpacing = 4 };
             for (var i = 0; i < 3; i++)
             {
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             }
 
+            // Label "Recommended" per the mockup; the persisted key stays
+            // "recommended" (State.ChargeMode values unchanged).
             var modes = new (string Label, string Key)[]
             {
                 ("Maximum", "maximum"),
-                ("Optimal", "recommended"),
+                ("Recommended", "recommended"),
                 ("Custom", "custom"),
             };
 
@@ -1205,9 +1530,7 @@ namespace ClevoKbGui
                 var (label, mode) = modes[i];
                 var pill = new ToggleButton
                 {
-                    Style = (Style)Application.Current.Resources["SegmentToggleStyle"],
-                    MinWidth = 0,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    Style = (Style)Application.Current.Resources["FlyoutSegmentStyle"],
                     Content = label,
                     Tag = mode,
                 };
@@ -1223,18 +1546,21 @@ namespace ClevoKbGui
 
         private FrameworkElement BuildOsdSection()
         {
-            var grid = new Grid { ColumnSpacing = 10, Margin = new Thickness(0, 4, 0, 4) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            var grid = new Grid { ColumnSpacing = 10 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var icon = new FontIcon { Glyph = "\uE7F4", FontSize = 14, Opacity = 0.85, VerticalAlignment = VerticalAlignment.Center };
+            // F210 KeyboardSettings (keyboard + gear) — the mockup's OSD icon.
+            var icon = new FontIcon
+            {
+                Glyph = "\uF210",
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
             var label = new TextBlock
             {
-                Text = "On-screen display",
-                FontSize = 14,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
+                Text = "OSD",
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
             };
             var toggle = new ToggleSwitch
             {
@@ -1242,6 +1568,8 @@ namespace ClevoKbGui
                 OffContent = string.Empty,
                 Margin = new Thickness(0),
                 MinWidth = 0,
+                MinHeight = 0,
+                Height = 24,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsOn = State.OsdEnabled,
             };
@@ -1443,51 +1771,51 @@ namespace ClevoKbGui
 
         /// <summary>
         /// Which controls every block shows, from the Settings "Tray flyout
-        /// controls" toggles. The five keyboard controls are shared by both
-        /// boards (one switch each in the redesign).
+        /// controls" toggles (keyboard controls shared by both boards).
         /// </summary>
-        private (bool Brightness, bool Speed, bool Recent, bool Favorite) BlockVisibility() =>
-            (State.TrayShowBrightness, State.TrayShowSpeed, State.TrayShowRecent, State.TrayShowFavorite);
+        private (bool Brightness, bool Speed, bool Recent) BlockVisibility() =>
+            (State.TrayShowBrightness, State.TrayShowSpeed, State.TrayShowRecent);
 
-        private BlockRefs BuildBlock(BlockKind kind, string title, bool controlsEnabled, bool unified = false)
+        private BlockRefs BuildBlock(BlockKind kind, string title, bool controlsEnabled, bool unified = false, string recentGlyph = "\uE81C")
         {
             var b = new BlockRefs { Kind = kind };
-            var host = new StackPanel { Spacing = 8 };
+            var host = new StackPanel { Spacing = 6 };
             host.Children.Add(BuildBlockHeader(b, kind, title, controlsEnabled, unified));
-            host.Children.Add(BuildControlsCard(b, kind, controlsEnabled, unified));
+            host.Children.Add(BuildControlsCard(b, kind, controlsEnabled, unified, recentGlyph));
             b.Root = host;
             RenderChips(b);
             return b;
         }
 
         /// <summary>
-        /// Header row: keyboard icon + name ... sun icon + backlight toggle.
-        /// The name row sits with NO card/background of its own — only the
-        /// controls below live in the card.
+        /// Header row (mockups): 20 px keyboard icon + 14 px SemiBold name on
+        /// the left, ED39 KeyboardBrightness icon + backlight toggle on the
+        /// right. The name row sits with NO card/background of its own — only
+        /// the controls below live in the card.
         /// </summary>
         private FrameworkElement BuildBlockHeader(BlockRefs b, BlockKind kind, string title, bool controlsEnabled, bool unified)
         {
             var header = new Grid { ColumnSpacing = 10 };
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var kbIcon = new FontIcon { Glyph = "\uE765", FontSize = 16 }; // KeyboardStandard
+            var kbIcon = new FontIcon
+            {
+                Glyph = "\uE765", // KeyboardClassic
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
             var name = new TextBlock
             {
                 Text = title,
-                FontSize = 14,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             var sun = new FontIcon
             {
-                Glyph = "\uE706",
-                FontSize = 14,
-                Opacity = 0.75,
-                VerticalAlignment = VerticalAlignment.Center,
+                Glyph = "\uED39", // KeyboardBrightness (half sun over horizon)
+                Style = (Style)Application.Current.Resources["FlyoutSectionIconSmall"],
             };
             var toggle = new ToggleSwitch
             {
@@ -1495,6 +1823,8 @@ namespace ClevoKbGui
                 OffContent = string.Empty,
                 Margin = new Thickness(0),
                 MinWidth = 0,
+                MinHeight = 0,
+                Height = 24,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsEnabled = controlsEnabled,
             };
@@ -1525,16 +1855,23 @@ namespace ClevoKbGui
             return header;
         }
 
-        /// <summary>Controls card: brightness, speed, recent + favorite effects.</summary>
-        private FrameworkElement BuildControlsCard(BlockRefs b, BlockKind kind, bool controlsEnabled, bool unified)
+        /// <summary>Controls card (mockups): brightness + speed slider rows, then
+        /// Recent Effects (label + two-line chips).</summary>
+        private FrameworkElement BuildControlsCard(BlockRefs b, BlockKind kind, bool controlsEnabled, bool unified, string recentGlyph)
         {
-            var (showBrightness, showSpeed, showRecent, showFavorite) = BlockVisibility();
+            var (showBrightness, showSpeed, showRecent) = BlockVisibility();
 
-            // Card: brightness, speed, recent + favorite effects — ONE card,
-            // nothing nested inside it.
-            var card = new Border { Style = (Style)Application.Current.Resources["FlyoutCard"] };
+            // ONE card, nothing nested inside it: 16 px side padding, tight
+            // slider rows (34 px pitch like the 1:1 keyboard mockup).
+            var card = new Border
+            {
+                Style = (Style)Application.Current.Resources["FlyoutCard"],
+                Padding = new Thickness(16, 6, 16, 14),
+            };
             var cardStack = new StackPanel { Spacing = 8 };
             card.Child = cardStack;
+
+            var sliderStack = new StackPanel { Spacing = 2 };
 
             Slider? brightness = null;
             if (showBrightness)
@@ -1572,7 +1909,7 @@ namespace ClevoKbGui
                 };
                 // Batch item 5: the slider icon is clickable — left click sends
                 // the slider to its MINIMUM, right click to its MAXIMUM.
-                cardStack.Children.Add(ClickableIconRow("\uE706", brightness));
+                sliderStack.Children.Add(ClickableIconRow("\uE706", brightness, "Brightness"));
             }
 
             Slider? speed = null;
@@ -1620,31 +1957,26 @@ namespace ClevoKbGui
                         }
                     }
                 };
-                cardStack.Children.Add(ClickableIconRow("\uEC4A", speed)); // SpeedHigh gauge
+                sliderStack.Children.Add(ClickableIconRow("\uEC4A", speed, "Effect speed")); // SpeedHigh gauge
+            }
+
+            if (showBrightness || showSpeed)
+            {
+                cardStack.Children.Add(sliderStack);
             }
 
             if (showRecent)
             {
-                // Batch item 7: U+E81C History (Segoe Fluent Icons list) replaces
-                // the old E816 Recent clock glyph.
-                cardStack.Children.Add(SectionLabel("\uE81C", "Recent Effects"));
-
-                b.ChipHost = new WrapPanel { HorizontalSpacing = ChipGap, VerticalSpacing = ChipGap };
-                cardStack.Children.Add(b.ChipHost);
+                // Laptop page mockup uses E794 Sparkles, Keyboards page mockup
+                // uses E81C History for the same Recent Effects label.
+                var recentBlock = new StackPanel { Spacing = 12 };
+                recentBlock.Children.Add(SectionLabel(recentGlyph, "Recent Effects"));
+                b.ChipHost = new WrapPanel { HorizontalSpacing = ChipGap, VerticalSpacing = 4 };
+                recentBlock.Children.Add(b.ChipHost);
+                cardStack.Children.Add(recentBlock);
             }
 
-            if (showFavorite)
-            {
-                // Favorite Effects: this device's pinned effects, same chip
-                // behaviour as Recent; the whole section hides when empty.
-                b.FavSection = new StackPanel { Spacing = 8 };
-                b.FavSection.Children.Add(SectionLabel("\uE734", "Favorite Effects")); // FavoriteStar
-                b.FavChipHost = new WrapPanel { HorizontalSpacing = ChipGap, VerticalSpacing = ChipGap };
-                b.FavSection.Children.Add(b.FavChipHost);
-                cardStack.Children.Add(b.FavSection);
-            }
-
-            if (!showBrightness && !showSpeed && !showRecent && !showFavorite)
+            if (!showBrightness && !showSpeed && !showRecent)
             {
                 // Every control hidden via Settings: the empty card collapses
                 // and only the name row remains.
@@ -1658,11 +1990,6 @@ namespace ClevoKbGui
                 {
                     recent.IsHitTestVisible = false;
                     recent.Opacity = 0.45;
-                }
-                if (b.FavChipHost is { } fav)
-                {
-                    fav.IsHitTestVisible = false;
-                    fav.Opacity = 0.45;
                 }
             }
 
@@ -1679,15 +2006,19 @@ namespace ClevoKbGui
         /// assignment so the slider's own ValueChanged handler applies the
         /// change to the device; no extra write path.
         /// </summary>
-        private static FrameworkElement ClickableIconRow(string glyph, Slider slider)
+        private static FrameworkElement ClickableIconRow(string glyph, Slider slider, string name)
         {
             var row = new Grid { ColumnSpacing = 12 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var iconButton = new Button
             {
-                Content = new FontIcon { Glyph = glyph, FontSize = 14 },
+                Content = new FontIcon
+                {
+                    Glyph = glyph,
+                    Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
+                },
                 // Transparent (NOT null): a null background disables hit-testing
                 // over the whole button face, so clicks in the padding would miss.
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
@@ -1704,6 +2035,7 @@ namespace ClevoKbGui
             iconButton.Click += (_, _) => slider.Value = slider.Minimum;
             iconButton.RightTapped += (_, _) => slider.Value = slider.Maximum;
 
+            AutomationProperties.SetName(slider, name);
             slider.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(iconButton, 0);
             Grid.SetColumn(slider, 1);
@@ -1712,20 +2044,22 @@ namespace ClevoKbGui
             return row;
         }
 
-        /// <summary>Section header: icon + bold label, dimensions matching the slider rows.</summary>
+        /// <summary>Sub-section label inside a card: 20 px icon + 14 px SemiBold label.</summary>
         private static StackPanel SectionLabel(string glyph, string text) => new()
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
             Children =
             {
-                new FontIcon { Glyph = glyph, FontSize = 14, Opacity = 0.85 },
+                new FontIcon
+                {
+                    Glyph = glyph,
+                    Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+                },
                 new TextBlock
                 {
                     Text = text,
-                    FontSize = 14,
-                    FontWeight = FontWeights.SemiBold,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
                 },
             },
         };
@@ -1784,27 +2118,14 @@ namespace ClevoKbGui
 
         private void RenderChips(BlockRefs b)
         {
-            // The selected key comes from ChipData regardless of section
-            // visibility — Favorite chips highlight the same active effect.
             var items = ChipData(b.Kind, out var selected);
             b.SelectedKey = selected;
 
-            // Sections hidden via Settings (item 8) have no chip hosts.
+            // Section hidden via Settings (item 8) has no chip host.
             if (b.ChipHost is { } recent)
             {
                 recent.Children.Clear();
                 AddCappedChips(b, recent, items, selected);
-            }
-
-            // Favorite Effects: this device's pinned effects in pin order,
-            // same two-line cap and chip behaviour as Recent. No pins for the
-            // device -> the whole section collapses (no empty header).
-            if (b.FavSection is { } favSection && b.FavChipHost is { } favHost)
-            {
-                var favs = FavoriteData(b.Kind);
-                favSection.Visibility = favs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-                favHost.Children.Clear();
-                AddCappedChips(b, favHost, favs, selected);
             }
         }
 
@@ -1839,44 +2160,14 @@ namespace ClevoKbGui
             }
         }
 
-        /// <summary>
-        /// (Key, Label) pairs a device has pinned, in pin order. Internal and
-        /// external boards keep independent pin lists (their effect sets
-        /// differ). Unresolvable keys are skipped.
-        /// </summary>
-        private List<(string Key, string Label)> FavoriteData(BlockKind kind)
-        {
-            if (kind == BlockKind.External)
-            {
-                var hid = _shell.ViaHid;
-                if (!hid.IsConnected)
-                {
-                    return new();
-                }
-
-                var def = ViaDefinitionStore.GetForDevice(hid.VendorId, hid.ProductId);
-                var disabled = State.ExternalDisabledEffects;
-                return ParseRecent(State.ExternalPinnedEffects)
-                    .Where(k => def.Effects.Any(e => e.Key == k && !disabled.Contains(e.Id)))
-                    .Select(k => (k, def.Effects.FirstOrDefault(e => e.Key == k)?.Label ?? ViaDefinitionStore.LabelFromKey(k)))
-                    .ToList();
-            }
-
-            var labels = EffectsPage.EffectModes.ToDictionary(m => m.Key, m => m.Label);
-            return ParseRecent(State.PinnedEffects)
-                .Where(labels.ContainsKey)
-                .Select(k => (k, labels[k]))
-                .ToList();
-        }
-
         private static double MeasureChip(string label)
         {
-            // MUST match FlyoutChipStyle's FontSize (13): measuring at 12 made
-            // the two-line cap admit more chips than the WrapPanel could fit
-            // per line, wrapping a third line (observed 2026-11-28).
-            var tb = new TextBlock { Text = label, FontSize = 13 };
+            // MUST match FlyoutChipStyle's FontSize (12) and horizontal padding
+            // (10 each side) so the two-line cap admits exactly what the
+            // WrapPanel can fit per line.
+            var tb = new TextBlock { Text = label, FontSize = 12 };
             tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            return Math.Ceiling(tb.DesiredSize.Width) + 24; // 2x chip horizontal padding
+            return Math.Ceiling(tb.DesiredSize.Width) + 20; // 2x chip horizontal padding
         }
 
         private Button MakeChip(BlockRefs b, string key, string label, bool selected)
@@ -2134,12 +2425,23 @@ namespace ClevoKbGui
 
         private void ShowRefreshingState()
         {
-            if (_keyboardTab is null)
+            // Works on whichever page is showing (the footer refresh button is
+            // on both pages): clears the active host and shows the spinner row
+            // until PollTick rebuilds the page after the re-query.
+            var host = _onLaptopTab ? _laptopTab?.LaptopHost : _keyboardTab?.DeviceHost;
+            if (host is null)
             {
                 return;
             }
 
-            _keyboardTab.DeviceHost.Children.Clear();
+            host.Children.Clear();
+            _blocks.Clear();
+            _laptopProfileTiles.Clear();
+            _laptopFanTiles.Clear();
+            _laptopChargeTiles.Clear();
+            _profileStatus = null;
+            _fanStatus = null;
+            _chargeStatus = null;
 
             var row = new StackPanel
             {
@@ -2155,7 +2457,7 @@ namespace ClevoKbGui
                 VerticalAlignment = VerticalAlignment.Center,
             });
 
-            _keyboardTab.DeviceHost.Children.Add(new Border
+            host.Children.Add(new Border
             {
                 Padding = new Thickness(4, 8, 4, 8),
                 Child = row,

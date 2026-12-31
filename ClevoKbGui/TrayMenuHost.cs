@@ -410,14 +410,17 @@ namespace ClevoKbGui
     }
 
     /// <summary>
-    /// Acrylic backdrop for the tray right-click menu that is always input
-    /// active. WinUI's shared MenuFlyout backdrop derives IsInputActive from
-    /// the popup's XamlRoot, which on the very first open still reports
-    /// inactive when the backdrop attaches (the popup opens without taking
-    /// focus), so the first menu renders the solid #2C2C2C fallback; later
-    /// opens reuse a popup whose XamlRoot already reports active and render
-    /// acrylic. The tray menu's host is kept in the foreground while the menu
-    /// is open, so each target's backdrop can be active unconditionally.
+    /// Desktop acrylic backdrop that is always input active, for transient
+    /// surfaces that may open without foreground: the tray right-click menu
+    /// popups and the tray flyout window.
+    ///
+    /// WinUI's built-in DesktopAcrylicBackdrop / MenuFlyout backdrop derive
+    /// IsInputActive from the window/popup activation state, which on the very
+    /// first open still reports inactive when the backdrop attaches (a tray
+    /// click leaves explorer in the foreground, and popups open without taking
+    /// focus), so the first open rendered the solid inactive fallback until
+    /// the user clicked the surface. Both hosts are kept foreground while open,
+    /// so each target's backdrop can be active unconditionally.
     ///
     /// A MenuFlyout shares one SystemBackdrop instance across its root popup
     /// and every submenu popup (WinUI forwards the flyout's backdrop to the
@@ -427,8 +430,16 @@ namespace ClevoKbGui
     /// controller and detaching all targets on connect made the root menu
     /// transparent as soon as a submenu opened.
     /// </summary>
-    public sealed class TrayMenuBackdrop : SystemBackdrop
+    public sealed class AlwaysActiveAcrylicBackdrop : SystemBackdrop
     {
+        private readonly string _label;
+
+        /// <param name="label">Log prefix, e.g. "tray menu" or "flyout".</param>
+        public AlwaysActiveAcrylicBackdrop(string label = "tray menu")
+        {
+            _label = label;
+        }
+
         private sealed class TargetEntry
         {
             public TargetEntry(
@@ -490,11 +501,11 @@ namespace ClevoKbGui
                     themeSource.ActualThemeChanged += entry.OnThemeChanged;
                 }
                 _targets[connectedTarget] = entry;
-                App.Log($"tray menu backdrop: connected theme={config.Theme} targets={_targets.Count}");
+                App.Log($"{_label} backdrop: connected theme={config.Theme} targets={_targets.Count}");
             }
             catch (Exception ex)
             {
-                App.Log("tray menu backdrop FAILED: " + ex.Message);
+                App.Log($"{_label} backdrop FAILED: " + ex.Message);
             }
         }
 
@@ -505,12 +516,12 @@ namespace ClevoKbGui
                 if (_targets.TryGetValue(disconnectedTarget, out var entry))
                 {
                     Detach(entry);
-                    App.Log($"tray menu backdrop: disconnected targets={_targets.Count}");
+                    App.Log($"{_label} backdrop: disconnected targets={_targets.Count}");
                 }
             }
             catch (Exception ex)
             {
-                App.Log("tray menu backdrop disconnect FAILED: " + ex.Message);
+                App.Log($"{_label} backdrop disconnect FAILED: " + ex.Message);
             }
         }
 
@@ -527,7 +538,7 @@ namespace ClevoKbGui
             }
             catch (Exception ex)
             {
-                App.Log("tray menu backdrop remove target FAILED: " + ex.Message);
+                App.Log($"{_label} backdrop remove target FAILED: " + ex.Message);
             }
             try
             {
@@ -535,7 +546,7 @@ namespace ClevoKbGui
             }
             catch (Exception ex)
             {
-                App.Log("tray menu backdrop close FAILED: " + ex.Message);
+                App.Log($"{_label} backdrop close FAILED: " + ex.Message);
             }
         }
     }

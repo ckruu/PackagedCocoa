@@ -56,6 +56,11 @@
     <Content Include="Assets\splash-icon.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Tray flyout header icon: the mug artwork from Assets\tray.ico (64px frame),
+         rendered 18x18 next to the app name (tray mockups). -->
+    <Content Include="Assets\mug.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Assets\chassis.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
