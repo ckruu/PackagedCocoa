@@ -13,19 +13,19 @@
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF9E9E9E" />
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
-            <AcrylicBrush x:Key="FlyoutPanelAcrylicBrush" TintColor="#F3F3F3" TintOpacity="0.0" TintLuminosityOpacity="0.9" FallbackColor="#F9F9F9" />
+            <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#00000000" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FF000000" />
             <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF646464" />
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FF454545" />
-            <AcrylicBrush x:Key="FlyoutPanelAcrylicBrush" TintColor="#202020" TintOpacity="0.5" TintLuminosityOpacity="0.96" FallbackColor="#2C2C2C" />
+            <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#30000000" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FFFFFFFF" />
             <SolidColorBrush x:Key="FlyoutSliderTrackBrush" Color="#FF9E9E9E" />
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
-            <AcrylicBrush x:Key="FlyoutPanelAcrylicBrush" TintColor="#F3F3F3" TintOpacity="0.0" TintLuminosityOpacity="0.9" FallbackColor="#F9F9F9" />
+            <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#00000000" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 

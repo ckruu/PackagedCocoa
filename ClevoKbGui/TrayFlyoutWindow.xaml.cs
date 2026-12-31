@@ -32,9 +32,11 @@ namespace ClevoKbGui
     /// size (Laptop 395x667, Keyboards 361x567 + Favorite Effects) with
     /// Win11 Action Center control metrics (12 px labels, 14 px icons, stock
     /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track).
-    /// The acrylic is an in-app AcrylicBrush inside the rounded panel, so the
-    /// whole panel + material slide up from behind the taskbar edge (clipped at
-    /// the work-area bottom) with a Composition animation timed/curved from the
+    /// The panel material is the window's real desktop acrylic
+    /// (AlwaysActiveAcrylicBackdrop), clipped to the panel's visible rect by
+    /// the window region so the 12 DIP gap stays desktop and the whole panel +
+    /// material slide up from behind the taskbar edge (clipped at the
+    /// work-area bottom) with a Composition animation timed/curved from the
     /// Win+A frame extracts: 215 ms cubic-bezier(0.13,0.76,0.19,0.88) open,
     /// 155 ms cubic-bezier(0.6,0,0.9,0.5) close. Lives in the GUI process, so
     /// killing the helper never takes it down; the window hides instead of
@@ -49,6 +51,9 @@ namespace ClevoKbGui
         // extends this far below the panel (transparent) so the panel can slide
         // in/out clipped at the taskbar edge, exactly like Win+A.
         private const int TrayGap = 12;
+        // Panel corner radius in DIP (PanelBorder CornerRadius=8; the window
+        // region that clips the acrylic uses the same radius).
+        private const int PanelCornerRadius = 8;
         // DIP -> physical px for the flyout's monitor (AppWindow sizes/positions,
         // DisplayArea work areas and tray-icon rects are physical pixels).
         private double Scale
@@ -61,6 +66,13 @@ namespace ClevoKbGui
         }
         private int TrayGapPx => (int)Math.Round(TrayGap * Scale);
         private int ExtraBottomPx => _anchorEdge == TrayEdge.Bottom ? TrayGapPx : 0;
+        // True while the window is extended down to the taskbar top for the
+        // open/close slide (height = panel + TrayGapPx, region clips the
+        // acrylic to the moving panel). At rest the window is the panel rect
+        // itself (no region) so DWM rounds and shadows the real window
+        // corners anti-aliased instead of a hard 1-bit region edge.
+        private bool _slideExpanded;
+        private int GapInWindowPx => _slideExpanded ? ExtraBottomPx : 0;
         private double WindowDpiScale()
         {
             try
@@ -290,12 +302,16 @@ namespace ClevoKbGui
             InitializeComponent();
             _dispatcher = DispatcherQueue.GetForCurrentThread();
 
-            // The acrylic is painted INSIDE PanelBorder by the in-app
-            // FlyoutPanelAcrylicBrush (see Themes/Chips.xaml) instead of a
-            // window SystemBackdrop: the panel + material then slide together
-            // and clip at the window's bottom edge (taskbar top) like Win+A,
-            // and in-app acrylic does not depend on window activation, so the
-            // first open paints the material without a click.
+            // Window-level desktop acrylic (DWM transient-window material,
+            // same always-input-active controller as the tray menus): it is
+            // the only backdrop that samples and blurs the desktop behind the
+            // window — the in-app AcrylicBrush has no host backdrop to sample
+            // and rendered as a flat tint. The material must cover the panel
+            // and nothing else, so the window region is clipped to the panel's
+            // visible rect (ApplyPanelRegion): the 12 DIP gap below the panel
+            // stays plain desktop and the open/close slide clips at the
+            // taskbar edge. PanelBorder paints no fill of its own.
+            SystemBackdrop = new AlwaysActiveAcrylicBackdrop("flyout");
             ExtendsContentIntoTitleBar = true;
 
             if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -316,7 +332,6 @@ namespace ClevoKbGui
             StripWindowChrome(_hwnd);
             SetToolWindow(_hwnd);
             EnableShadow(_hwnd);
-            EnableTransparentSurface();
             try
             {
                 // No border line: the DWM glass frame that makes the surface
@@ -914,11 +929,13 @@ namespace ClevoKbGui
                     return;
                 }
                 _contentHPx = fullH;
-                var winH = fullH + ExtraBottomPx;
+                _slideExpanded = true;
+                var winH = fullH + GapInWindowPx;
                 ResetPanelOffset();
                 RootGrid.Opacity = 0;
                 AppWindow.Resize(new SizeInt32(width, winH));
                 AppWindow.Move(new PointInt32(-32000, -32000));
+                ApplyPanelRegion(0);
                 AppWindow.Show(false);
                 RootGrid.UpdateLayout();
                 var t = _dispatcher.CreateTimer();
@@ -937,7 +954,8 @@ namespace ClevoKbGui
                         if (settled > 0 && Math.Abs(settled - _contentHPx) > 1)
                         {
                             _contentHPx = settled;
-                            AppWindow.Resize(new SizeInt32(width, settled + ExtraBottomPx));
+                            AppWindow.Resize(new SizeInt32(width, settled + GapInWindowPx));
+                            ApplyPanelRegion(0);
                         }
                         HideNow();
                         App.Log($"flyout: warmup done h={settled} (first measure {fullH})");
@@ -994,9 +1012,22 @@ namespace ClevoKbGui
             _slideTimer?.Stop();
             _closing = false;
             _slideOpen = false;
-            _slideOffsetPx = 0;
-            ResetPanelOffset();
             AppWindow.Hide();
+            // Leave the panel parked below the clip edge with the region
+            // empty: the hide is applied asynchronously, and clearing the
+            // region / resetting the offset while it was in flight flashed
+            // the full acrylic panel for a frame on close. ShowAtTray resets
+            // both before the next show.
+            if (_slideExpanded)
+            {
+                _slideOffsetPx = Math.Max(_slideDistancePx, _slideOffsetPx);
+                SetPanelOffsetY(_slideOffsetPx);
+            }
+            else
+            {
+                _slideOffsetPx = 0;
+                ResetPanelOffset();
+            }
         }
 
         private Visual PanelVisual => ElementCompositionPreview.GetElementVisual(PanelBorder);
@@ -1013,6 +1044,7 @@ namespace ClevoKbGui
             {
                 // Cosmetic-only.
             }
+            ApplyPanelRegion(0);
         }
 
         private void SetPanelOffsetY(double y)
@@ -1027,6 +1059,7 @@ namespace ClevoKbGui
             {
                 // Cosmetic-only.
             }
+            ApplyPanelRegion(y);
         }
 
         private void EnsureSlideTimer()
@@ -1053,6 +1086,7 @@ namespace ClevoKbGui
                 _slideOffsetPx = 0;
                 StopSlideAnimation();
                 SetPanelOffsetY(0);
+                CollapseToRest();
                 App.Log("flyout: open slide done");
                 // Self-heal: if the content height measured before/during Show
                 // was wrong (e.g. a re-entrant layout pass), correct it now.
@@ -1104,6 +1138,7 @@ namespace ClevoKbGui
             var distance = Math.Max(_slideDistancePx, _contentHPx + TrayGapPx);
             _slideDistancePx = distance;
             _slideOffsetPx = cur;
+            ExpandForSlide();
             StartSlideAnimation(cur, distance, EaseClose, CloseSlideMs);
         }
 
@@ -1168,6 +1203,10 @@ namespace ClevoKbGui
             if (p >= 1.0)
             {
                 StopSlideAnimation();
+                if (!_closing)
+                {
+                    CollapseToRest();
+                }
             }
         }
 
@@ -1222,7 +1261,8 @@ namespace ClevoKbGui
                     fullH = 500;
                 }
                 var gapPx = TrayGapPx;
-                var extraBottom = ExtraBottomPx;
+                _slideExpanded = true;
+                var extraBottom = GapInWindowPx;
                 var winH = fullH + extraBottom;
                 var (fx, fy) = WindowPosition(width, fullH);
                 var distance = fullH + gapPx;
@@ -1233,6 +1273,7 @@ namespace ClevoKbGui
                 SetPanelOffsetY(distance);
                 AppWindow.Resize(new SizeInt32(width, winH));
                 AppWindow.Move(new PointInt32(fx, fy));
+                ApplyPanelRegion(distance);
                 RootGrid.Opacity = 1;
                 AppWindow.Show();
                 Activate();
@@ -1254,6 +1295,7 @@ namespace ClevoKbGui
                     (fx, fy) = WindowPosition(width, fullH);
                     AppWindow.Resize(new SizeInt32(width, winH));
                     AppWindow.Move(new PointInt32(fx, fy));
+                    ApplyPanelRegion(distance);
                     distance = fullH + gapPx;
                     _contentHPx = fullH;
                     _slideDistancePx = distance;
@@ -1315,7 +1357,7 @@ namespace ClevoKbGui
             }
 
             var curW = _animatingSize ? _curW : AppWindow.Size.Width;
-            var curH = _animatingSize ? _curH : Math.Max(1, AppWindow.Size.Height - ExtraBottomPx);
+            var curH = _animatingSize ? _curH : Math.Max(1, AppWindow.Size.Height - GapInWindowPx);
             if (_animatingSize && Math.Abs(targetH - _sizeToH) < 2 && Math.Abs(targetW - _sizeToW) < 2)
             {
                 return; // already animating to this exact size
@@ -1378,7 +1420,7 @@ namespace ClevoKbGui
 
         private void ApplyAnimatedSize(int contentW, int contentH)
         {
-            var winH = contentH + ExtraBottomPx;
+            var winH = contentH + GapInWindowPx;
             if (_lastAppliedW == contentW && _lastAppliedH == winH)
             {
                 return;
@@ -1396,6 +1438,7 @@ namespace ClevoKbGui
                 {
                     AppWindow.Resize(new SizeInt32(contentW, winH));
                 }
+                ApplyPanelRegion(_slideOffsetPx);
             }
             catch
             {
@@ -1531,7 +1574,8 @@ namespace ClevoKbGui
                 }
 
                 _contentHPx = height;
-                AppWindow.Resize(new SizeInt32(width, height + ExtraBottomPx));
+                AppWindow.Resize(new SizeInt32(width, height + GapInWindowPx));
+                ApplyPanelRegion(_slideOffsetPx);
             }
             catch
             {
@@ -1663,7 +1707,7 @@ namespace ClevoKbGui
                 }
 
                 var size = AppWindow.Size;
-                var panelH = Math.Max(1, size.Height - ExtraBottomPx);
+                var panelH = Math.Max(1, size.Height - GapInWindowPx);
                 var (x, y) = WindowPosition(size.Width, panelH);
                 AppWindow.Move(new PointInt32(x, y));
             }
@@ -3466,84 +3510,138 @@ namespace ClevoKbGui
     }
 
     /// <summary>
-    /// WinUI 3 islands paint an opaque (black) background, which would show as
-    /// a black rectangle behind the panel while it slides inside the window.
-    /// Two pieces remove it (the community WinUI3 transparent-window recipe):
-    /// DWM blur-behind with a 1 px region makes the Win32 window surface
-    /// transparent, and a transparent color brush as the window's composition
-    /// backdrop removes the XAML island's opaque background. The panel keeps
-    /// its own in-app AcrylicBrush.
+    /// Extends the window down to the taskbar top (height + TrayGapPx) for the
+    /// open/close slide, then clips it to the panel with ApplyPanelRegion.
+    /// The top-left corner never moves, so the panel stays put on screen.
     /// </summary>
-    private void EnableTransparentSurface()
+    private void ExpandForSlide()
     {
+        if (_slideExpanded)
+        {
+            return;
+        }
+        _slideExpanded = true;
         try
         {
-            var region = CreateRectRgn(-2, -2, -1, -1);
-            var bb = new DWM_BLURBEHIND
+            var size = AppWindow.Size;
+            if (ExtraBottomPx > 0)
             {
-                dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION,
-                fEnable = true,
-                hRgnBlur = region,
-            };
-            var hr = DwmEnableBlurBehindWindow(_hwnd, ref bb);
-            if (region != IntPtr.Zero)
-            {
-                DeleteObject(region);
+                // Clip to the panel before extending the window downward, so
+                // the added gap strip never paints acrylic.
+                var r = Math.Max(1, (int)Math.Round(PanelCornerRadius * Scale));
+                var rgn = CreateRoundRectRgn(0, 0, size.Width, size.Height, 2 * r, 2 * r);
+                if (rgn != IntPtr.Zero && SetWindowRgn(_hwnd, rgn, true) == 0)
+                {
+                    DeleteObject(rgn);
+                }
+                SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, size.Width, size.Height + ExtraBottomPx,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            App.Log($"flyout: blur-behind hr=0x{hr:X8}");
+            ApplyPanelRegion(_slideOffsetPx);
         }
-        catch (Exception ex)
+        catch
         {
-            App.Log("flyout: blur-behind failed: " + ex.Message);
-        }
-        try
-        {
-            SystemBackdrop = new TransparentWindowBackdrop(RootGrid);
-        }
-        catch (Exception ex)
-        {
-            App.Log("flyout: transparent backdrop failed: " + ex.Message);
+            // Cosmetic-only; worst case the slide keeps the rest geometry.
         }
     }
 
-    private sealed class TransparentWindowBackdrop : SystemBackdrop
+    /// <summary>
+    /// After the open slide lands, shrinks the window back to the panel rect
+    /// and drops the region so DWM's own rounded corners and shadow apply to
+    /// the real window (smooth anti-aliased edge at rest).
+    /// </summary>
+    private void CollapseToRest()
     {
-        private readonly UIElement _root;
-        private Windows.UI.Composition.Compositor? _compositor;
-        private Windows.UI.Composition.CompositionBrush? _clearBrush;
-
-        public TransparentWindowBackdrop(UIElement root)
+        if (!_slideExpanded || _closing || _slideOffsetPx > 0.5)
         {
-            _root = root;
+            return;
         }
-
-        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+        _slideExpanded = false;
+        try
         {
-            try
+            var size = AppWindow.Size;
+            if (ExtraBottomPx > 0 && size.Height > ExtraBottomPx)
             {
-                // The window's backdrop target takes a Windows.UI.Composition
-                // brush (the legacy interop type WinUI uses for SystemBackdrop).
-                _compositor ??= new Windows.UI.Composition.Compositor();
-                _clearBrush = _compositor.CreateColorBrush(Windows.UI.Color.FromArgb(0, 255, 255, 255));
-                connectedTarget.SystemBackdrop = _clearBrush;
-                App.Log("flyout: transparent backdrop connected");
+                SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, size.Width, size.Height - ExtraBottomPx,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            catch (Exception ex)
+            SetWindowRgn(_hwnd, IntPtr.Zero, true);
+        }
+        catch
+        {
+            // Cosmetic-only.
+        }
+    }
+
+    /// <summary>
+    /// Clips the window to the panel's visible rect while the window is
+    /// extended for the slide, so the window-level acrylic covers the panel
+    /// and nothing else. The window is taller than the panel on the bottom
+    /// taskbar anchor (TrayGapPx strip below it, the slide clip) and the
+    /// panel slides inside it; the region follows the panel's top edge
+    /// (Visual.Offset.Y) every slide frame:
+    ///  - sliding up/down with the bottom still below the taskbar top: a
+    ///    rect from the panel's top edge to the window bottom (square bottom
+    ///    clipped at the taskbar, rounded top corners),
+    ///  - panel fully visible above the gap: its rounded rect,
+    ///  - fully below the clip edge: empty (nothing painted).
+    /// At rest the window is collapsed to the panel rect and the region is
+    /// cleared (DWM rounds and shadows the real window corners); see
+    /// ExpandForSlide / CollapseToRest. SetWindowRgn takes ownership of the
+    /// region on success.
+    /// </summary>
+    private void ApplyPanelRegion(double offsetPx)
+    {
+        if (_hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+        try
+        {
+            if (!_slideExpanded)
             {
-                App.Log("flyout: transparent backdrop connect failed: " + ex.Message);
+                // Rest state: the window is the panel rect, no clip needed.
+                SetWindowRgn(_hwnd, IntPtr.Zero, true);
+                return;
+            }
+            var size = AppWindow.Size;
+            var w = size.Width;
+            var winH = size.Height;
+            if (w <= 0 || winH <= 0)
+            {
+                return;
+            }
+            var panelH = Math.Max(1, winH - ExtraBottomPx);
+            var top = (int)Math.Round(offsetPx);
+            var bottom = Math.Min(top + panelH, winH);
+            var r = Math.Max(1, (int)Math.Round(PanelCornerRadius * Scale));
+            IntPtr rgn;
+            if (top >= winH || bottom <= top)
+            {
+                rgn = CreateRectRgn(0, 0, 0, 0);
+            }
+            else if (top > 0 && bottom >= winH)
+            {
+                // Bottom cut off at the taskbar edge: round the top corners
+                // only; the bottom rounding falls outside the window.
+                rgn = CreateRoundRectRgn(0, top, w, winH + 2 * r, 2 * r, 2 * r);
+            }
+            else
+            {
+                rgn = CreateRoundRectRgn(0, top, w, bottom, 2 * r, 2 * r);
+            }
+            if (rgn == IntPtr.Zero)
+            {
+                return;
+            }
+            if (SetWindowRgn(_hwnd, rgn, true) == 0)
+            {
+                DeleteObject(rgn);
             }
         }
-
-        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
+        catch
         {
-            try
-            {
-                disconnectedTarget.SystemBackdrop = null;
-            }
-            catch
-            {
-                // Cosmetic-only.
-            }
+            // Cosmetic-only; never break the flyout over a frame.
         }
     }
 
@@ -3721,27 +3819,19 @@ namespace ClevoKbGui
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-        private const uint DWM_BB_ENABLE = 0x00000001;
-        private const uint DWM_BB_BLURREGION = 0x00000002;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct DWM_BLURBEHIND
-        {
-            public uint dwFlags;
-            [MarshalAs(UnmanagedType.Bool)] public bool fEnable;
-            public IntPtr hRgnBlur;
-            [MarshalAs(UnmanagedType.Bool)] public bool fTransitionOnMaximized;
-        }
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref DWM_BLURBEHIND blurBehind);
-
         [DllImport("gdi32.dll")]
         private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
 
         [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowRgn(IntPtr hwnd, IntPtr hRgn, bool redraw);
+
+        [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
 
+        private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
 

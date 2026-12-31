@@ -9,21 +9,22 @@
 
     <!-- Windows 11 Action Center / Quick Settings shell (tray mockups):
          Laptop page 395 DIP wide (mockup 790 px at 2x), Keyboards page 361 DIP
-         (mockup 361 px at 1x); acrylic panel painted INSIDE PanelBorder (in-app
-         AcrylicBrush) so the panel + its material slide together and clip at the
-         window's bottom edge (taskbar top) exactly like Win+A Control Center.
-         1 px ControlStrokeColorSecondary ring, header row (mug icon + app name +
-         Laptop/Keyboards text tabs with the animated accent pill), tab content,
-         footer bar. Header/footer sizes come per page from
-         TrayFlyoutWindow.ApplyChrome. PanelBorder's layout offset is (0,0) in
-         RootGrid (the 12 DIP gap above the taskbar is transparent window area
-         below it on the bottom anchor) so its hand-off Visual.Offset.Y carries
-         the Win+A open/close slide. -->
+         (mockup 361 px at 1x). The acrylic is the window's real DWM desktop
+         backdrop (TrayFlyoutWindow SystemBackdrop); PanelBorder paints no fill
+         and the window region is clipped to the panel's visible rect so the
+         material slides with the panel and clips at the taskbar top exactly
+         like Win+A Control Center. 1 px ControlStrokeColorSecondary ring,
+         header row (mug icon + app name + Laptop/Keyboards text tabs with the
+         animated accent pill), tab content, footer bar. Header/footer sizes
+         come per page from TrayFlyoutWindow.ApplyChrome. PanelBorder's layout
+         offset is (0,0) in RootGrid (the 12 DIP gap above the taskbar is
+         outside the panel's window region on the bottom anchor) so its
+         hand-off Visual.Offset.Y carries the Win+A open/close slide. -->
     <Grid x:Name="RootGrid" Background="Transparent">
         <Border x:Name="PanelBorder"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
-                Background="{ThemeResource FlyoutPanelAcrylicBrush}"
+                Background="Transparent"
                 BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}"
                 BorderThickness="1"
                 CornerRadius="8">
@@ -147,14 +148,15 @@
                 </Grid>
 
                 <!-- Footer bar on the flyout base: menu + refresh (+ power on the
-                     Laptop page). Solid base fill with rounded bottom corners,
-                     1 px top divider, ghost icon buttons. Height, button size
-                     and icon size come from ApplyChrome (mockups: 48 px footer
-                     with 14 px icons on Keyboards; 43 px with 13 px icons on
-                     Laptop). -->
+                     Laptop page). Translucent tint over the acrylic (the mockup
+                     footer is slightly darker than the panel, not a solid band),
+                     rounded bottom corners, ghost icon buttons. Height, button
+                     size and icon size come from ApplyChrome (mockups: 48 px
+                     footer with 14 px icons on Keyboards; 43 px with 13 px icons
+                     on Laptop). -->
                 <Border Grid.Row="2"
                         x:Name="FooterBar"
-                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        Background="{ThemeResource FlyoutFooterTintBrush}"
                         BorderThickness="0"
                         CornerRadius="0,0,7,7"
                         Height="48"
