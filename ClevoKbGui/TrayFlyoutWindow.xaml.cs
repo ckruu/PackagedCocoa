@@ -257,6 +257,7 @@ namespace ClevoKbGui
         private readonly List<ToggleButton> _laptopFanTiles = new();
         private readonly List<ToggleButton> _laptopChargeTiles = new();
         private ToggleSwitch? _laptopOsdToggle;
+        private ToggleSwitch? _syncToggle;
         private Slider? _laptopFanOffsetSlider;
         private TextBlock? _laptopFanOffsetLabel;
         private TextBlock? _profileStatus;
@@ -1898,11 +1899,18 @@ namespace ClevoKbGui
             _updatingUi = true;
             _keyboardTab.DeviceHost.Children.Clear();
             _blocks.Clear();
+            _syncToggle = null;
 
             try
             {
                 var helperRunning = HelperProcess.IsRunning(out _);
                 var hid = _shell.ViaHid;
+                // Sync keyboards row: only meaningful while an external VIA
+                // board is connected (otherwise there is nothing to sync).
+                if (hid.IsConnected)
+                {
+                    _keyboardTab.DeviceHost.Children.Add(BuildSyncRow());
+                }
                 var order = NormalizeOrder(State.TrayKeyboardOrder, KeyboardKeys);
                 var hidden = new HashSet<string>(
                     StateStore.ParseKeys(State.TrayKeyboardHidden),
@@ -2537,6 +2545,63 @@ namespace ClevoKbGui
         /// </summary>
         private (bool Brightness, bool Speed, bool Recent, bool Favorite) BlockVisibility() =>
             (State.TrayShowBrightness, State.TrayShowSpeed, State.TrayShowRecent, State.TrayShowFavorite);
+
+        /// <summary>
+        /// "Sync keyboards" row at the top of the Keyboards page: flips the
+        /// same ExternalSync setting as the main app's "Sync between
+        /// keyboards" card (E895 Sync glyph). While on, RenderBlocks collapses
+        /// both boards into one shared "Built-in &amp; [board]" block whose
+        /// controls drive both; off brings the per-keyboard blocks back.
+        /// </summary>
+        private FrameworkElement BuildSyncRow()
+        {
+            var m = M;
+            var grid = ToggleRowGrid(m);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon
+            {
+                Glyph = "\uE895", // Sync (same glyph as the main app's Sync card)
+                FontSize = m.SectionIconFont,
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
+            var label = new TextBlock
+            {
+                Text = "Sync keyboards",
+                FontSize = m.TitleFont,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
+            };
+            var toggle = CreateToggle(State.ExternalSync, controlsEnabled: true);
+            toggle.Toggled += SyncKeyboards_Toggled;
+
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(toggle, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(label);
+            grid.Children.Add(toggle);
+            ToolTipService.SetToolTip(grid, $"Sync backlight effects, brightness and speed between the Built-in Keyboard and {ProductName()}");
+            _syncToggle = toggle;
+            return grid;
+        }
+
+        private void SyncKeyboards_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleSwitch toggle)
+            {
+                return;
+            }
+            State.ExternalSync = toggle.IsOn;
+            _shell.SaveState();
+            // The layout changes (one shared block <-> per-keyboard blocks):
+            // rebuild now and animate the height like any other content change.
+            RenderActiveTab();
+            _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+            AnimateFlyoutHeight(MeasureContentHeightPx());
+            App.Log($"flyout: sync keyboards -> {State.ExternalSync}");
+        }
 
         private BlockRefs BuildBlock(BlockKind kind, string title, bool controlsEnabled, bool unified = false, string recentGlyph = "\uE81C")
         {
@@ -3346,6 +3411,10 @@ namespace ClevoKbGui
             _updatingUi = true;
             try
             {
+                if (_syncToggle is { } syncToggle && syncToggle.IsOn != State.ExternalSync)
+                {
+                    syncToggle.IsOn = State.ExternalSync;
+                }
                 foreach (var b in _blocks)
                 {
                     if (b.Kind == BlockKind.External)
