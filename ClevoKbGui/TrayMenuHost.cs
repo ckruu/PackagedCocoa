@@ -417,53 +417,80 @@ namespace ClevoKbGui
     /// focus), so the first menu renders the solid #2C2C2C fallback; later
     /// opens reuse a popup whose XamlRoot already reports active and render
     /// acrylic. The tray menu's host is kept in the foreground while the menu
-    /// is open, so the backdrop can be active unconditionally. The controller
-    /// is created once and reused (like OsdSurface's forced-active backdrops)
-    /// and is never closed while its brush may still be referenced.
+    /// is open, so each target's backdrop can be active unconditionally.
+    ///
+    /// A MenuFlyout shares one SystemBackdrop instance across its root popup
+    /// and every submenu popup (WinUI forwards the flyout's backdrop to the
+    /// submenu popup via MenuFlyoutSubItem::ForwardSystemBackdropToPopup), so
+    /// this class keeps a separate controller + configuration per connected
+    /// target, like the framework's DesktopAcrylicBackdrop. Using a single
+    /// controller and detaching all targets on connect made the root menu
+    /// transparent as soon as a submenu opened.
     /// </summary>
     public sealed class TrayMenuBackdrop : SystemBackdrop
     {
-        private DesktopAcrylicController? _controller;
-        private SystemBackdropConfiguration? _config;
-        private FrameworkElement? _themeSource;
+        private sealed class TargetEntry
+        {
+            public TargetEntry(
+                ICompositionSupportsSystemBackdrop target,
+                DesktopAcrylicController controller,
+                SystemBackdropConfiguration config,
+                FrameworkElement? themeSource)
+            {
+                Target = target;
+                Controller = controller;
+                Config = config;
+                ThemeSource = themeSource;
+            }
+
+            public ICompositionSupportsSystemBackdrop Target { get; }
+            public DesktopAcrylicController Controller { get; }
+            public SystemBackdropConfiguration Config { get; }
+            public FrameworkElement? ThemeSource { get; }
+
+            public void OnThemeChanged(FrameworkElement sender, object args)
+            {
+                Config.Theme = ToBackdropTheme(sender.ActualTheme);
+            }
+        }
+
+        private readonly Dictionary<ICompositionSupportsSystemBackdrop, TargetEntry> _targets = new();
 
         private static SystemBackdropTheme ToBackdropTheme(ElementTheme theme) =>
             theme == ElementTheme.Light ? SystemBackdropTheme.Light : SystemBackdropTheme.Dark;
 
-        private void OnThemeChanged(FrameworkElement sender, object args)
-        {
-            if (_config is not null)
-            {
-                _config.Theme = ToBackdropTheme(sender.ActualTheme);
-            }
-        }
+        private static ElementTheme ResolveTheme(FrameworkElement? source) =>
+            source?.ActualTheme
+                ?? (Application.Current.RequestedTheme == ApplicationTheme.Light ? ElementTheme.Light : ElementTheme.Dark);
 
         protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
         {
             try
             {
-                var themeSource = connectedTarget as FrameworkElement;
-                var theme = themeSource?.ActualTheme
-                    ?? (Application.Current.RequestedTheme == ApplicationTheme.Light ? ElementTheme.Light : ElementTheme.Dark);
+                if (_targets.TryGetValue(connectedTarget, out var existing))
+                {
+                    Detach(existing);
+                }
+
+                // The connected target is the popup's composition bridge, not a
+                // FrameworkElement; the popup's XamlRoot.Content is the
+                // MenuFlyoutPresenter, whose ActualTheme follows the popup.
+                var themeSource = xamlRoot?.Content as FrameworkElement ?? connectedTarget as FrameworkElement;
                 var config = new SystemBackdropConfiguration
                 {
                     IsInputActive = true,
-                    Theme = ToBackdropTheme(theme),
+                    Theme = ToBackdropTheme(ResolveTheme(themeSource)),
                 };
-                var controller = _controller ??= new DesktopAcrylicController();
-                controller.RemoveAllSystemBackdropTargets();
+                var controller = new DesktopAcrylicController();
                 controller.AddSystemBackdropTarget(connectedTarget);
                 controller.SetSystemBackdropConfiguration(config);
-                if (_themeSource is not null)
+                var entry = new TargetEntry(connectedTarget, controller, config, themeSource);
+                if (themeSource is not null)
                 {
-                    _themeSource.ActualThemeChanged -= OnThemeChanged;
+                    themeSource.ActualThemeChanged += entry.OnThemeChanged;
                 }
-                _themeSource = themeSource;
-                if (_themeSource is not null)
-                {
-                    _themeSource.ActualThemeChanged += OnThemeChanged;
-                }
-                _config = config;
+                _targets[connectedTarget] = entry;
+                App.Log($"tray menu backdrop: connected theme={config.Theme} targets={_targets.Count}");
             }
             catch (Exception ex)
             {
@@ -475,17 +502,40 @@ namespace ClevoKbGui
         {
             try
             {
-                if (_themeSource is not null)
+                if (_targets.TryGetValue(disconnectedTarget, out var entry))
                 {
-                    _themeSource.ActualThemeChanged -= OnThemeChanged;
-                    _themeSource = null;
+                    Detach(entry);
+                    App.Log($"tray menu backdrop: disconnected targets={_targets.Count}");
                 }
-                _config = null;
-                _controller?.RemoveAllSystemBackdropTargets();
             }
             catch (Exception ex)
             {
                 App.Log("tray menu backdrop disconnect FAILED: " + ex.Message);
+            }
+        }
+
+        private void Detach(TargetEntry entry)
+        {
+            if (entry.ThemeSource is not null)
+            {
+                entry.ThemeSource.ActualThemeChanged -= entry.OnThemeChanged;
+            }
+            _targets.Remove(entry.Target);
+            try
+            {
+                entry.Controller.RemoveSystemBackdropTarget(entry.Target);
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray menu backdrop remove target FAILED: " + ex.Message);
+            }
+            try
+            {
+                entry.Controller.Dispose();
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray menu backdrop close FAILED: " + ex.Message);
             }
         }
     }
