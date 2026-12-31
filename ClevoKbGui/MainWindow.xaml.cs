@@ -923,7 +923,7 @@ namespace ClevoKbGui
         /// <summary>
         /// Tray icon RIGHT click opens a real WinUI <see cref="MenuFlyout"/> at
         /// the cursor: the user's mockup (power profiles, OSD, Helper actions,
-        /// Run at startup, Open, Close) at the Windows 11 "new" context menu
+        /// Run at startup, Open, Close) at the Windows 11 taskbar context-menu
         /// metrics. A MenuFlyout needs a *visible* XamlRoot owner (a hidden
         /// main window renders nothing), so a tiny transparent
         /// <see cref="TrayMenuHost"/> is shown at the cursor purely as the
@@ -933,37 +933,69 @@ namespace ClevoKbGui
         {
             try
             {
-                _flyout?.Hide();
-                _trayMenu ??= BuildTrayMenu();
-                _menuHost ??= new TrayMenuHost();
-
-                var anchor = await _menuHost.ShowAtAsync(x, y);
-                _trayMenu.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+                // Right-clicking the tray icon while its menu is open toggles
+                // it closed (the click-outside hook leaves tray-icon presses to
+                // this callback).
+                if (_trayMenuOpen)
                 {
-                    Position = new Windows.Foundation.Point(0, 0),
+                    _trayMenu?.Hide();
+                    return;
+                }
+
+                _flyout?.Hide();
+                EnsureTrayMenuHost();
+                var menu = _trayMenu!;
+                var host = _menuHost!;
+
+                var anchor = await host.ShowAtAsync(x, y);
+                // The host must stay the foreground window while the popup is
+                // open: the flyout's acrylic backdrop only renders for the
+                // active window (otherwise the popup falls back to the solid
+                // #2C2C2C fill) and an inactive host never sees the outside
+                // click that light-dismisses the menu. Re-assert after ShowAt
+                // in case the popup grabbed foreground while opening.
+                host.EnsureForeground();
+                menu.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions
+                {
+                    Position = new Windows.Foundation.Point(-TrayMenuHost.HostOffset, -TrayMenuHost.HostOffset),
                 });
+                host.EnsureForeground();
+                _trayMenuOpen = true;
                 App.Log($"tray menu: shown at {x},{y}");
             }
             catch (Exception ex)
             {
                 // A context-menu failure must never take the shell down.
+                _trayMenuOpen = false;
+                _menuHost?.HideHost();
                 App.Log("tray context menu FAILED: " + ex);
             }
         }
 
         private MenuFlyout? _trayMenu;
         private TrayMenuHost? _menuHost;
+        private bool _trayMenuOpen;
+
+        private void EnsureTrayMenuHost()
+        {
+            _trayMenu ??= BuildTrayMenu();
+            if (_menuHost is null)
+            {
+                var host = new TrayMenuHost();
+                host.DismissRequested = () => _trayMenu?.Hide();
+                host.IsOwnTrayIcon = (px, py) =>
+                    _tray is { } tray
+                    && tray.TryGetScreenRect(out var left, out var top, out var right, out var bottom)
+                    && px >= left && px < right && py >= top && py < bottom;
+                _menuHost = host;
+            }
+        }
+
         private ToggleMenuFlyoutItem? _trayOsdItem;
         private ToggleMenuFlyoutItem? _trayStartupItem;
         private MenuFlyoutItem? _trayStartHelperItem;
         private MenuFlyoutItem? _trayTerminateHelperItem;
         private readonly List<(int Profile, ToggleMenuFlyoutItem Item)> _trayProfileItems = new();
-
-        // Item MinWidth + 2px presenter border = the mockup's menu width at 2x:
-        // 231 + 2 = 233 for the right-click root, 212 + 2 = 214 for the flyout
-        // "..." root and the Helper actions submenus.
-        private const double TrayRootItemMinWidth = 231;
-        private const double TraySubItemMinWidth = 212;
 
         private static Style TrayStyle(string key) => (Style)Application.Current.Resources[key];
 
@@ -982,16 +1014,13 @@ namespace ClevoKbGui
         private static MenuFlyoutItem TrayMenuAction(
             string text,
             string glyph,
-            Action onClick,
-            bool checkColumn = false,
-            double minWidth = TraySubItemMinWidth)
+            Action onClick)
         {
             var item = new MenuFlyoutItem
             {
                 Text = text,
                 Icon = TrayMenuIcon(glyph),
-                Style = TrayStyle(checkColumn ? "TrayCheckMenuItemStyle" : "TrayMenuItemStyle"),
-                MinWidth = minWidth,
+                Style = TrayStyle("TrayMenuItemStyle"),
             };
             item.Click += (_, _) => onClick();
             return item;
@@ -1000,14 +1029,16 @@ namespace ClevoKbGui
         /// <summary>
         /// Tray right-click menu (built once, re-synced from live state on
         /// every open). Order/icons/checks follow the user's mockup; metrics
-        /// come from the Windows 11 "new" context menu reference (32px rows,
-        /// 16px icons at 46px, labels at 74px, 9px separators, 8px radius).
+        /// match the Windows 11 taskbar right-click menu (28px rows, 16px
+        /// icons at 16px, labels at 44px, 7px separators, 8px radius,
+        /// content-driven width; toggles show the check in the icon slot).
         /// </summary>
         private MenuFlyout BuildTrayMenu()
         {
             var menu = new MenuFlyout
             {
                 MenuFlyoutPresenterStyle = TrayStyle("TrayMenuPresenterStyle"),
+                SystemBackdrop = new TrayMenuBackdrop(),
             };
 
             // Power profiles: Balanced = 3, Turbo = 2, Battery = 1, Quiet = 0.
@@ -1024,8 +1055,7 @@ namespace ClevoKbGui
                 {
                     Text = label,
                     Icon = TrayMenuIcon(glyph),
-                    Style = TrayStyle("TrayCheckToggleItemStyle"),
-                    MinWidth = TrayRootItemMinWidth,
+                    Style = TrayStyle("TrayToggleItemStyle"),
                     Tag = profile,
                 };
                 item.Click += TrayProfile_Click;
@@ -1039,8 +1069,7 @@ namespace ClevoKbGui
             {
                 Text = "OSD",
                 Icon = TrayMenuIcon("\uE706"),
-                Style = TrayStyle("TrayCheckToggleItemStyle"),
-                MinWidth = TrayRootItemMinWidth,
+                Style = TrayStyle("TrayToggleItemStyle"),
             };
             _trayOsdItem.Click += TrayOsd_Click;
             menu.Items.Add(_trayOsdItem);
@@ -1051,8 +1080,7 @@ namespace ClevoKbGui
             {
                 Text = "Helper actions",
                 Icon = TrayMenuIcon("\uE713"),
-                Style = TrayStyle("TrayCheckSubItemStyle"),
-                MinWidth = TrayRootItemMinWidth,
+                Style = TrayStyle("TraySubItemStyle"),
             };
             _trayStartHelperItem = TrayMenuAction(
                 "Start", "\uE768", () => _ = System.Threading.Tasks.Task.Run(HelperProcess.EnsureRunning));
@@ -1067,26 +1095,30 @@ namespace ClevoKbGui
 
             menu.Items.Add(TrayMenuSeparator());
 
+            // Unchecked shows the PowerButton glyph; checked overrides it with
+            // the check glyph in the same slot (TrayToggleItemTemplate).
             _trayStartupItem = new ToggleMenuFlyoutItem
             {
                 Text = "Run at startup",
-                Style = TrayStyle("TrayCheckToggleItemStyle"),
-                MinWidth = TrayRootItemMinWidth,
+                Icon = TrayMenuIcon("\uE7E8"),
+                Style = TrayStyle("TrayToggleItemStyle"),
             };
             // ToggleMenuFlyoutItem flips IsChecked before Click fires.
             _trayStartupItem.Click += (_, _) => SetRunAtStartup(_trayStartupItem.IsChecked);
             menu.Items.Add(_trayStartupItem);
 
-            menu.Items.Add(TrayMenuAction(
-                "Open PackagedCocoa", "\uE8A7", ShowFromTray, checkColumn: true, minWidth: TrayRootItemMinWidth));
-            menu.Items.Add(TrayMenuAction(
-                "Close", "\uE711", () => ExitApplication(stopHelper: true), checkColumn: true, minWidth: TrayRootItemMinWidth));
+            menu.Items.Add(TrayMenuAction("Open PackagedCocoa", "\uE8A7", ShowFromTray));
+            menu.Items.Add(TrayMenuAction("Close", "\uE711", () => ExitApplication(stopHelper: true)));
 
             // Checks + helper-dependent enablement are re-read on every open.
             menu.Opening += (_, _) => SyncTrayMenuState();
 
             // The host window exists only to own the popup; hide it with the menu.
-            menu.Closed += (_, _) => _menuHost?.HideHost();
+            menu.Closed += (_, _) =>
+            {
+                _trayMenuOpen = false;
+                _menuHost?.HideHost();
+            };
 
             return menu;
         }

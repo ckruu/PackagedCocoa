@@ -1,5 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +23,23 @@ namespace ClevoKbGui
     public sealed class TrayMenuHost : Window
     {
         private readonly FrameworkElement _root;
+        private readonly IntPtr _hwnd;
+        private readonly DispatcherQueue _dispatcher;
         private bool _shown;
+        private int _showGeneration;
+        private IntPtr _mouseHook;
+        private HOOKPROC? _mouseHookProc;
+
+        /// <summary>Invoked on the UI thread when a press lands outside the menu popups.</summary>
+        public Action? DismissRequested { get; set; }
+
+        /// <summary>
+        /// Returns true when the point is on our own tray icon. Presses there
+        /// are left to the tray callback (mouse-up): a left click opens the
+        /// flyout and a right click toggles this menu, instead of hiding the
+        /// popup on mouse-down and immediately reopening it.
+        /// </summary>
+        public Func<int, int, bool>? IsOwnTrayIcon { get; set; }
 
         public TrayMenuHost()
         {
@@ -34,10 +54,14 @@ namespace ClevoKbGui
 
             AppWindow.IsShownInSwitchers = false;
 
-            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            EnableRoundCorners(hwnd);
-            StripWindowChrome(hwnd);
-            SetToolWindow(hwnd);
+            _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            _dispatcher = DispatcherQueue.GetForCurrentThread();
+            // The host is a 2x2 invisible anchor; DWM's rounded-corner frame
+            // (DWMWCP_ROUND) around a window this small draws a visible ring
+            // over the tray icon while the menu is open, so keep it square.
+            DisableRoundCorners(_hwnd);
+            StripWindowChrome(_hwnd);
+            SetToolWindow(_hwnd);
 
             _root = new Grid
             {
@@ -47,7 +71,11 @@ namespace ClevoKbGui
 
             // Closing this window must never tear the app down; the menu host is
             // a disposable helper (the real exit path closes it explicitly).
-            Closed += (_, _) => _shown = false;
+            Closed += (_, _) =>
+            {
+                _shown = false;
+                UninstallDismissHook();
+            };
         }
 
         /// <summary>The XamlRoot-bearing element to pass to MenuFlyout.ShowAt.</summary>
@@ -59,10 +87,18 @@ namespace ClevoKbGui
         /// </summary>
         public async Task<FrameworkElement> ShowAtAsync(int x, int y)
         {
-            AppWindow.Move(new PointInt32(x, y));
+            _showGeneration++;
+            // Offset the 2x2 host from the exact cursor point: it sits on top
+            // of the tray icon, and the caller compensates with
+            // FlyoutShowOptions.Position = (-HostOffset, -HostOffset) so the
+            // menu still opens at the cursor. Keeping the host off the click
+            // point lets the next click on the icon reach the taskbar instead
+            // of being swallowed by the host window.
+            AppWindow.Move(new PointInt32(x + HostOffset, y + HostOffset));
             AppWindow.Resize(new SizeInt32(1, 1));
             AppWindow.Show();
             Activate();
+            EnsureForeground();
             _shown = true;
 
             if (_root.XamlRoot is null)
@@ -86,11 +122,46 @@ namespace ClevoKbGui
                 await loaded.Task;
             }
 
+            InstallDismissHook();
             return _root;
+        }
+
+        /// <summary>
+        /// Brings the host to the foreground (same AttachThreadInput pattern as
+        /// TrayFlyoutWindow.ForceForeground). A tray click leaves explorer in
+        /// the foreground; without this the host and its menu popup open
+        /// inactive, the acrylic backdrop falls back to its solid fill and an
+        /// outside click never deactivates the host to light-dismiss the menu.
+        /// </summary>
+        public void EnsureForeground()
+        {
+            try
+            {
+                if (GetForegroundWindow() == _hwnd)
+                {
+                    return;
+                }
+
+                var fgThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+                var me = GetCurrentThreadId();
+                var attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+                BringWindowToTop(_hwnd);
+                SetForegroundWindow(_hwnd);
+                if (attached)
+                {
+                    AttachThreadInput(me, fgThread, false);
+                }
+                SetFocus(_hwnd);
+            }
+            catch
+            {
+                // Cosmetic-only; worst case the previous behaviour remains.
+            }
         }
 
         public void HideHost()
         {
+            UninstallDismissHook();
             if (_shown)
             {
                 _shown = false;
@@ -103,11 +174,11 @@ namespace ClevoKbGui
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        private static void EnableRoundCorners(IntPtr hwnd)
+        private static void DisableRoundCorners(IntPtr hwnd)
         {
             try
             {
-                var preference = 2; // DWMWCP_ROUND
+                var preference = 1; // DWMWCP_DONOTROUND
                 _ = DwmSetWindowAttribute(hwnd, 33, ref preference, sizeof(int));
             }
             catch
@@ -138,6 +209,9 @@ namespace ClevoKbGui
             }
         }
 
+        /// <summary>Offset of the 2x2 host from the cursor point (see ShowAtAsync).</summary>
+        public const int HostOffset = 2;
+
         private static void SetToolWindow(IntPtr hwnd)
         {
             try
@@ -150,6 +224,268 @@ namespace ClevoKbGui
             catch
             {
                 // Cosmetic-only.
+            }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetFocus(IntPtr hWnd);
+
+        // ------------------------------------------------------ click-outside hook
+
+        // Global low-level mouse hook: any press outside this host and its menu
+        // popups dismisses the menu (MenuFlyout's own light dismiss only fires
+        // while the host is active). The host itself is not part of the menu, so
+        // a press on its 2x2 anchor counts as outside too.
+        private const int WH_MOUSE_LL = 14;
+        private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_MBUTTONDOWN = 0x0205;
+        private const int WM_XBUTTONDOWN = 0x020B;
+        private const uint GA_ROOT = 2;
+
+        private delegate IntPtr HOOKPROC(int code, IntPtr wParam, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MSLLHOOKSTRUCT
+        {
+            public int X;
+            public int Y;
+            public uint MouseData;
+            public uint Flags;
+            public uint Time;
+            public UIntPtr ExtraInfo;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookExW(int idHook, HOOKPROC lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr GetModuleHandleW(string? lpModuleName);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(POINT point);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassNameW(IntPtr hwnd, StringBuilder sb, int max);
+
+        private void InstallDismissHook()
+        {
+            if (_mouseHook != IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                _mouseHookProc = DismissHookProc;
+                _mouseHook = SetWindowsHookExW(WH_MOUSE_LL, _mouseHookProc, GetModuleHandleW(null), 0);
+                if (_mouseHook == IntPtr.Zero)
+                {
+                    App.Log("tray menu: dismiss hook FAILED, err=" + Marshal.GetLastWin32Error());
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray menu: dismiss hook install failed: " + ex.Message);
+            }
+        }
+
+        private void UninstallDismissHook()
+        {
+            if (_mouseHook != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(_mouseHook);
+                _mouseHook = IntPtr.Zero;
+                _mouseHookProc = null;
+            }
+        }
+
+        private IntPtr DismissHookProc(int code, IntPtr wParam, IntPtr lParam)
+        {
+            if (code >= 0)
+            {
+                var msg = wParam.ToInt64();
+                if (msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN or WM_XBUTTONDOWN)
+                {
+                    var click = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                    var onHost = IsOnHost(click.X, click.Y);
+                    if (!IsInsideMenu(click.X, click.Y)
+                        && (onHost || IsOwnTrayIcon?.Invoke(click.X, click.Y) != true))
+                    {
+                        var gen = _showGeneration;
+                        _dispatcher.TryEnqueue(() =>
+                        {
+                            if (_shown && gen == _showGeneration)
+                            {
+                                DismissRequested?.Invoke();
+                            }
+                        });
+                    }
+                }
+            }
+
+            return CallNextHookEx(_mouseHook, code, wParam, lParam);
+        }
+
+        /// <summary>True when the press landed on the tiny host window itself.</summary>
+        private bool IsOnHost(int x, int y)
+        {
+            try
+            {
+                var hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+                return hwnd != IntPtr.Zero && GetAncestor(hwnd, GA_ROOT) == _hwnd;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>True when the press landed on one of this process's menu popups.</summary>
+        private bool IsInsideMenu(int x, int y)
+        {
+            try
+            {
+                var hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+                if (hwnd == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                var root = GetAncestor(hwnd, GA_ROOT);
+                if (root == _hwnd)
+                {
+                    return false;
+                }
+
+                GetWindowThreadProcessId(root, out var pid);
+                if (pid != (uint)Environment.ProcessId)
+                {
+                    return false;
+                }
+
+                var cls = new StringBuilder(256);
+                GetClassNameW(root, cls, cls.Capacity);
+                return cls.ToString() == "Microsoft.UI.Content.PopupWindowSiteBridge";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Acrylic backdrop for the tray right-click menu that is always input
+    /// active. WinUI's shared MenuFlyout backdrop derives IsInputActive from
+    /// the popup's XamlRoot, which on the very first open still reports
+    /// inactive when the backdrop attaches (the popup opens without taking
+    /// focus), so the first menu renders the solid #2C2C2C fallback; later
+    /// opens reuse a popup whose XamlRoot already reports active and render
+    /// acrylic. The tray menu's host is kept in the foreground while the menu
+    /// is open, so the backdrop can be active unconditionally. The controller
+    /// is created once and reused (like OsdSurface's forced-active backdrops)
+    /// and is never closed while its brush may still be referenced.
+    /// </summary>
+    public sealed class TrayMenuBackdrop : SystemBackdrop
+    {
+        private DesktopAcrylicController? _controller;
+        private SystemBackdropConfiguration? _config;
+        private FrameworkElement? _themeSource;
+
+        private static SystemBackdropTheme ToBackdropTheme(ElementTheme theme) =>
+            theme == ElementTheme.Light ? SystemBackdropTheme.Light : SystemBackdropTheme.Dark;
+
+        private void OnThemeChanged(FrameworkElement sender, object args)
+        {
+            if (_config is not null)
+            {
+                _config.Theme = ToBackdropTheme(sender.ActualTheme);
+            }
+        }
+
+        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+        {
+            try
+            {
+                var themeSource = connectedTarget as FrameworkElement;
+                var theme = themeSource?.ActualTheme
+                    ?? (Application.Current.RequestedTheme == ApplicationTheme.Light ? ElementTheme.Light : ElementTheme.Dark);
+                var config = new SystemBackdropConfiguration
+                {
+                    IsInputActive = true,
+                    Theme = ToBackdropTheme(theme),
+                };
+                var controller = _controller ??= new DesktopAcrylicController();
+                controller.RemoveAllSystemBackdropTargets();
+                controller.AddSystemBackdropTarget(connectedTarget);
+                controller.SetSystemBackdropConfiguration(config);
+                if (_themeSource is not null)
+                {
+                    _themeSource.ActualThemeChanged -= OnThemeChanged;
+                }
+                _themeSource = themeSource;
+                if (_themeSource is not null)
+                {
+                    _themeSource.ActualThemeChanged += OnThemeChanged;
+                }
+                _config = config;
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray menu backdrop FAILED: " + ex.Message);
+            }
+        }
+
+        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
+        {
+            try
+            {
+                if (_themeSource is not null)
+                {
+                    _themeSource.ActualThemeChanged -= OnThemeChanged;
+                    _themeSource = null;
+                }
+                _config = null;
+                _controller?.RemoveAllSystemBackdropTargets();
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray menu backdrop disconnect FAILED: " + ex.Message);
             }
         }
     }

@@ -529,19 +529,20 @@
 
     <!-- ======================= tray context menus ======================= -->
 
-    <!-- Windows 11 "new" context menu metrics, measured from the user's
-         reference screenshot (View / Sort by / Refresh / … menu at 100%):
-         outer width 231 for its content, 1px SurfaceStrokeColorFlyout border,
-         8px corner radius, 3px presenter top/bottom padding, 32px item rows
-         (4px item margin + 11px padding + 14px Segoe UI Variable text), 16px
-         icon box at 16px from the menu edge, labels at 44px (28px icon
-         placeholder), 12px chevron ink ending 19px from the right edge, 9px
-         separator block (1px DividerStroke line + 4px above/below).
-         The mockup's check column sits left of the icon: 14px E73E check
-         glyph with Margin 3,0,13,0 = 30px column -> icon at 46px, labels at
-         74px. Item MinWidths set the menu widths: 231 + 2px border = 233 for
-         the tray right-click root (mockup 466px @2x), 212 + 2 = 214 for the
-         flyout "..." root and both Helper actions submenus (mockup 428px). -->
+    <!-- Windows 11 taskbar context-menu metrics, measured live on this machine
+         (taskbar right-click menu at 100% DPI: UIA bounds + pixel scan):
+         outer width fits the content (longest label + 60px), 1px
+         ControlStrokeColorSecondary border painted over the acrylic, 8px
+         corner radius, 5px top/bottom inset (1px border + 4px padding), 28px
+         item rows (4px side margin + 11px padding, 16px Segoe Fluent Icons
+         glyph at 16px from the menu edge, label at 44px, 14px Segoe UI
+         Variable text), 7px separator block (1px DividerStroke line + 3px
+         above/below), 12px chevron ink ending 19px from the right edge.
+         ONE leading slot per row: toggles draw the 16px E73E check glyph in
+         the icon slot when checked and their own icon when unchecked (check
+         overrides the icon — no separate check column, so every label starts
+         at 44px). Item widths are content-driven like the taskbar menu; no
+         fixed MinWidth. -->
 
     <Style x:Key="TrayMenuPresenterStyle" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
         <!-- 1px ring reserved in padding; the stroke itself is painted on top
@@ -550,8 +551,10 @@
              which insets the acrylic backdrop by 1px, so a translucent stroke
              blended with whatever sits behind the transparent popup window
              (measured 34 instead of 59). Here the acrylic fills the whole
-             rounded box and a 1px overlay border paints the stroke over it. -->
-        <Setter Property="Padding" Value="1,4,1,4" />
+             rounded box and a 1px overlay border paints the stroke over it.
+             Top/bottom 5 = 1px overlay border + 4px padding, matching the
+             taskbar menu's item inset (5px from the outer edge). -->
+        <Setter Property="Padding" Value="1,5,1,5" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="BorderThickness" Value="0" />
         <!-- Light-on-dark / dark-on-light 1px edge as in the mockups (measured
@@ -593,7 +596,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuFlyoutSeparator">
-                    <Rectangle Fill="{TemplateBinding Background}" Height="1" Margin="0,4,0,4" />
+                    <Rectangle Fill="{TemplateBinding Background}" Height="1" Margin="0,3,0,3" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -601,7 +604,7 @@
 
     <ControlTemplate x:Key="TrayMenuItemTemplate" TargetType="MenuFlyoutItem">
         <Grid x:Name="LayoutRoot"
-              Height="32"
+              Height="28"
               Margin="4,0,4,0"
               Padding="{TemplateBinding Padding}"
               Background="{TemplateBinding Background}"
@@ -648,58 +651,9 @@
         </Grid>
     </ControlTemplate>
 
-    <ControlTemplate x:Key="TrayCheckMenuItemTemplate" TargetType="MenuFlyoutItem">
+    <ControlTemplate x:Key="TrayToggleItemTemplate" TargetType="ToggleMenuFlyoutItem">
         <Grid x:Name="LayoutRoot"
-              Height="32"
-              Margin="4,0,4,0"
-              Padding="{TemplateBinding Padding}"
-              Background="{TemplateBinding Background}"
-              BorderBrush="{TemplateBinding BorderBrush}"
-              BorderThickness="{TemplateBinding BorderThickness}"
-              CornerRadius="{TemplateBinding CornerRadius}"
-              FlowDirection="LeftToRight">
-            <VisualStateManager.VisualStateGroups>
-                <VisualStateGroup x:Name="CommonStates">
-                    <VisualState x:Name="Normal" />
-                    <VisualState x:Name="PointerOver">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutItemBackgroundPointerOver}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundPointerOver}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundPointerOver}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="Pressed">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutItemBackgroundPressed}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundPressed}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundPressed}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="Disabled">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutItemBackgroundDisabled}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundDisabled}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutItemForegroundDisabled}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                </VisualStateGroup>
-            </VisualStateManager.VisualStateGroups>
-            <Viewbox x:Name="IconRoot" Width="16" Height="16" Margin="30,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <ContentPresenter x:Name="IconContent" Content="{TemplateBinding Icon}" />
-            </Viewbox>
-            <TextBlock x:Name="TextBlock"
-                       Margin="58,0,0,0"
-                       Text="{TemplateBinding Text}"
-                       TextTrimming="CharacterEllipsis"
-                       Foreground="{TemplateBinding Foreground}"
-                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                       VerticalAlignment="Center" />
-        </Grid>
-    </ControlTemplate>
-
-    <ControlTemplate x:Key="TrayCheckToggleItemTemplate" TargetType="ToggleMenuFlyoutItem">
-        <Grid x:Name="LayoutRoot"
-              Height="32"
+              Height="28"
               Margin="4,0,4,0"
               Padding="{TemplateBinding Padding}"
               Background="{TemplateBinding Background}"
@@ -736,38 +690,45 @@
                     </VisualState>
                 </VisualStateGroup>
                 <VisualStateGroup x:Name="CheckStates">
-                    <VisualState x:Name="Unchecked" />
-                    <VisualState x:Name="Checked">
+                    <VisualState x:Name="Unchecked">
                         <VisualState.Setters>
-                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                            <Setter Target="CheckRoot.Opacity" Value="0" />
+                            <Setter Target="IconRoot.Opacity" Value="1" />
                         </VisualState.Setters>
                     </VisualState>
-                    <VisualState x:Name="UncheckedWithIcon" />
+                    <VisualState x:Name="Checked">
+                        <VisualState.Setters>
+                            <Setter Target="CheckRoot.Opacity" Value="1" />
+                            <Setter Target="IconRoot.Opacity" Value="0" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="UncheckedWithIcon">
+                        <VisualState.Setters>
+                            <Setter Target="CheckRoot.Opacity" Value="0" />
+                            <Setter Target="IconRoot.Opacity" Value="1" />
+                        </VisualState.Setters>
+                    </VisualState>
                     <VisualState x:Name="CheckedWithIcon">
                         <VisualState.Setters>
-                            <Setter Target="CheckGlyph.Opacity" Value="1" />
+                            <Setter Target="CheckRoot.Opacity" Value="1" />
+                            <Setter Target="IconRoot.Opacity" Value="0" />
                         </VisualState.Setters>
                     </VisualState>
                 </VisualStateGroup>
             </VisualStateManager.VisualStateGroups>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <FontIcon x:Name="CheckGlyph"
-                      Grid.Column="0"
-                      FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                      Glyph="&#xE73E;"
-                      FontSize="14"
-                      Foreground="{ThemeResource MenuFlyoutItemForeground}"
-                      Opacity="0"
-                      Margin="3,0,13,0"
-                      VerticalAlignment="Center" />
-            <Viewbox x:Name="IconRoot" Grid.Column="1" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center">
+            <!-- One leading 16px slot: the check glyph overrides the item's own
+                 icon when active, otherwise the icon shows. -->
+            <Viewbox x:Name="CheckRoot" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center" Opacity="0">
+                <FontIcon x:Name="CheckGlyph"
+                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                          Glyph="&#xE73E;"
+                          FontSize="16"
+                          Foreground="{ThemeResource MenuFlyoutItemForeground}" />
+            </Viewbox>
+            <Viewbox x:Name="IconRoot" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center">
                 <ContentPresenter x:Name="IconContent" Content="{TemplateBinding Icon}" />
             </Viewbox>
             <TextBlock x:Name="TextBlock"
-                       Grid.Column="1"
                        Margin="28,0,0,0"
                        Text="{TemplateBinding Text}"
                        TextTrimming="CharacterEllipsis"
@@ -779,7 +740,7 @@
 
     <ControlTemplate x:Key="TraySubItemTemplate" TargetType="MenuFlyoutSubItem">
         <Grid x:Name="LayoutRoot"
-              Height="32"
+              Height="28"
               Margin="4,0,4,0"
               Padding="{TemplateBinding Padding}"
               Background="{TemplateBinding Background}"
@@ -851,87 +812,9 @@
         </Grid>
     </ControlTemplate>
 
-    <ControlTemplate x:Key="TrayCheckSubItemTemplate" TargetType="MenuFlyoutSubItem">
-        <Grid x:Name="LayoutRoot"
-              Height="32"
-              Margin="4,0,4,0"
-              Padding="{TemplateBinding Padding}"
-              Background="{TemplateBinding Background}"
-              BorderBrush="{TemplateBinding BorderBrush}"
-              BorderThickness="{TemplateBinding BorderThickness}"
-              CornerRadius="{TemplateBinding CornerRadius}"
-              FlowDirection="LeftToRight">
-            <VisualStateManager.VisualStateGroups>
-                <VisualStateGroup x:Name="CommonStates">
-                    <VisualState x:Name="Normal" />
-                    <VisualState x:Name="PointerOver">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutSubItemBackgroundPointerOver}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundPointerOver}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundPointerOver}" />
-                            <Setter Target="SubItemChevron.Foreground" Value="{ThemeResource MenuFlyoutSubItemChevronPointerOver}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="Pressed">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutSubItemBackgroundPressed}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundPressed}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundPressed}" />
-                            <Setter Target="SubItemChevron.Foreground" Value="{ThemeResource MenuFlyoutSubItemChevronPressed}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="SubMenuOpened">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutSubItemBackgroundSubMenuOpened}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundSubMenuOpened}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundSubMenuOpened}" />
-                            <Setter Target="SubItemChevron.Foreground" Value="{ThemeResource MenuFlyoutSubItemChevronSubMenuOpened}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                    <VisualState x:Name="Disabled">
-                        <VisualState.Setters>
-                            <Setter Target="LayoutRoot.Background" Value="{ThemeResource MenuFlyoutSubItemBackgroundDisabled}" />
-                            <Setter Target="TextBlock.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundDisabled}" />
-                            <Setter Target="IconContent.Foreground" Value="{ThemeResource MenuFlyoutSubItemForegroundDisabled}" />
-                            <Setter Target="SubItemChevron.Foreground" Value="{ThemeResource MenuFlyoutSubItemChevronDisabled}" />
-                        </VisualState.Setters>
-                    </VisualState>
-                </VisualStateGroup>
-            </VisualStateManager.VisualStateGroups>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Viewbox x:Name="IconRoot" Width="16" Height="16" Margin="30,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <ContentPresenter x:Name="IconContent" Content="{TemplateBinding Icon}" />
-            </Viewbox>
-            <TextBlock x:Name="TextBlock"
-                       Margin="58,0,0,0"
-                       Text="{TemplateBinding Text}"
-                       TextTrimming="CharacterEllipsis"
-                       Foreground="{TemplateBinding Foreground}"
-                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                       VerticalAlignment="Center" />
-            <FontIcon x:Name="SubItemChevron"
-                      Grid.Column="1"
-                      Glyph="&#xE974;"
-                      FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                      FontSize="12"
-                      AutomationProperties.AccessibilityView="Raw"
-                      Foreground="{ThemeResource MenuFlyoutSubItemChevron}"
-                      Margin="24,0,0,-1"
-                      VerticalAlignment="Center"
-                      MirroredWhenRightToLeft="True" />
-        </Grid>
-    </ControlTemplate>
-
     <Style x:Key="TrayMenuItemStyle" TargetType="MenuFlyoutItem" BasedOn="{StaticResource DefaultMenuFlyoutItemStyle}">
         <Setter Property="Padding" Value="11,0,11,0" />
         <Setter Property="Template" Value="{StaticResource TrayMenuItemTemplate}" />
-    </Style>
-
-    <Style x:Key="TrayCheckMenuItemStyle" TargetType="MenuFlyoutItem" BasedOn="{StaticResource TrayMenuItemStyle}">
-        <Setter Property="Template" Value="{StaticResource TrayCheckMenuItemTemplate}" />
     </Style>
 
     <Style x:Key="TraySubItemStyle" TargetType="MenuFlyoutSubItem" BasedOn="{StaticResource DefaultMenuFlyoutSubItemStyle}">
@@ -939,13 +822,9 @@
         <Setter Property="Template" Value="{StaticResource TraySubItemTemplate}" />
     </Style>
 
-    <Style x:Key="TrayCheckSubItemStyle" TargetType="MenuFlyoutSubItem" BasedOn="{StaticResource TraySubItemStyle}">
-        <Setter Property="Template" Value="{StaticResource TrayCheckSubItemTemplate}" />
-    </Style>
-
-    <Style x:Key="TrayCheckToggleItemStyle" TargetType="ToggleMenuFlyoutItem" BasedOn="{StaticResource DefaultToggleMenuFlyoutItemStyle}">
+    <Style x:Key="TrayToggleItemStyle" TargetType="ToggleMenuFlyoutItem" BasedOn="{StaticResource DefaultToggleMenuFlyoutItemStyle}">
         <Setter Property="Padding" Value="11,0,11,0" />
-        <Setter Property="Template" Value="{StaticResource TrayCheckToggleItemTemplate}" />
+        <Setter Property="Template" Value="{StaticResource TrayToggleItemTemplate}" />
     </Style>
 
     <!-- ============================ misc ============================ -->

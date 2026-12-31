@@ -865,10 +865,9 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Batch item 9: the "Run at startup" checkmark renders in the ICON
-        /// slot itself (MenuFlyoutItem with an E73E CheckMark icon when on, no
-        /// icon at all when off) — the stock ToggleMenuFlyoutItem template
-        /// reserved a separate check column leaving stray whitespace.
+        /// The "Run at startup" row shows its PowerButton glyph (E7E8) when
+        /// off and swaps to the E73E CheckMark in the same icon slot when on
+        /// (no separate check column).
         /// </summary>
         private void RootMenu_Opening(object sender, object e) => UpdateMenuStates();
 
@@ -881,9 +880,11 @@ namespace ClevoKbGui
             if (checkedNow != _lastStartupCheck)
             {
                 _lastStartupCheck = checkedNow;
-                RunAtStartupItem.Icon = checkedNow
-                    ? new FontIcon { Glyph = "\uE73E", FontSize = 16 } // CheckMark in the icon slot
-                    : null;
+                RunAtStartupItem.Icon = new FontIcon
+                {
+                    Glyph = checkedNow ? "\uE73E" : "\uE7E8",
+                    FontSize = 16,
+                };
             }
         }
 
