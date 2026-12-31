@@ -35,6 +35,7 @@ namespace Hardware
 		int chargeEnd = -1;        // stop %
 		int gc6Flag = -1;          // EnableCoprocPowerControl bit 0x40 (-1 unknown)
 		int fanOffset = -1;        // EC fan-offset percent (AppSettings 4,7; -1 unknown)
+		int ecFanMode = -1;        // EC fan-mode byte readback (AppSettings 4,5: 0 auto / 1 max / 6 custom / 9 IQST; -1 unknown)
 		int winLock = -1;          // Windows-key hook state 0/1 (-1 unknown)
 		uint64_t tick = 0;
 	};

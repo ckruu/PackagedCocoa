@@ -45,6 +45,12 @@ public sealed class LockKeyMonitor : IDisposable
     public const int VkScrollLock = 0x91;
     public const int VkInsert = 0x2D;
 
+    // The F1 touchpad chord: LCtrl + LWin + F24 (ACPI\MSFT0001).
+    private const int VkLControl = 0xA2;
+    private const int VkLWin = 0x5B;
+    private const int VkF24 = 0x87;
+    private const int ChordDebounceMs = 300;
+
     /// <summary>
     /// While a key is held, Windows repeats its key-down about 30 times a
     /// second and every repeat flips the toggle again. Pills follow at most
@@ -81,6 +87,14 @@ public sealed class LockKeyMonitor : IDisposable
     /// Diagnostic only: Insert has no state to confirm.
     /// </summary>
     public event Action<int, bool>? Released;
+
+    /// <summary>
+    /// F1 (touchpad) press signal, on the UI thread: the firmware emits the
+    /// standard LCtrl + LWin + F24 chord through ACPI\MSFT0001 on every press,
+    /// whether the stock stack runs or is stashed (seen in both audit rounds).
+    /// Passive observation only - the chord keys are passed on untouched.
+    /// </summary>
+    public event Action? ChordPressed;
 
     /// <summary>
     /// Timing of one press, for the log. EventAgeMs: how long after the key
@@ -141,6 +155,12 @@ public sealed class LockKeyMonitor : IDisposable
     private int _disposed;
     private bool _timerOn;
     private bool _settleBlind;
+
+    // Hook thread only: the touchpad chord state.
+    private bool _chordCtrlDown;
+    private bool _chordWinDown;
+    private long _lastChordAt;
+    private int _chordQueued;
 
     /// <summary>
     /// Test seam for the OSD harness only, null in the app. When set it
@@ -253,6 +273,10 @@ public sealed class LockKeyMonitor : IDisposable
                 {
                     Notify(SlotOf(vk), up, down ? EventAge(lParam) : 0);
                 }
+                else
+                {
+                    TrackChord(vk, down);
+                }
             }
         }
         catch
@@ -261,6 +285,58 @@ public sealed class LockKeyMonitor : IDisposable
         }
 
         return CallNextHookEx(_hook, code, wParam, lParam);
+    }
+
+    /// <summary>
+    /// Watches for the firmware's touchpad chord (LCtrl down, LWin down, F24
+    /// down) on the hook thread. Fires once per chord, handed to the UI thread.
+    /// </summary>
+    private void TrackChord(int vk, bool down)
+    {
+        if (vk == VkLControl)
+        {
+            _chordCtrlDown = down;
+            return;
+        }
+
+        if (vk == VkLWin)
+        {
+            _chordWinDown = down;
+            return;
+        }
+
+        if (vk != VkF24 || !down || !_chordCtrlDown || !_chordWinDown)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (now - _lastChordAt < ChordDebounceMs)
+        {
+            return;
+        }
+
+        _lastChordAt = now;
+        if (Interlocked.Exchange(ref _chordQueued, 1) != 0)
+        {
+            return;
+        }
+
+        if (!_dispatcher.TryEnqueue(() =>
+            {
+                Interlocked.Exchange(ref _chordQueued, 0);
+                try
+                {
+                    ChordPressed?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    App.Log("osd: chord handler FAILED: " + ex.Message);
+                }
+            }))
+        {
+            Interlocked.Exchange(ref _chordQueued, 0);
+        }
     }
 
     /// <summary>

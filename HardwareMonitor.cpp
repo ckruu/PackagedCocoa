@@ -719,6 +719,15 @@ namespace Hardware
 			{
 				snapshot.fanOffset = static_cast<int>(offset);
 			}
+
+			// EC fan-mode byte (page 4 offset 5; same read as the startup seed
+			// above). Passive readback: lets the GUI's Stash-mode OSD see the
+			// firmware's Fn+F1 fan-mode toggle.
+			UINT8 fanMode = 0xFF;
+			if (m_readAppSettings(4, 5, 1, &fanMode) != 0)
+			{
+				snapshot.ecFanMode = static_cast<int>(fanMode);
+			}
 		}
 
 		ReadGc6Flag(snapshot.gc6Flag);
@@ -1123,7 +1132,7 @@ namespace Hardware
 			"Rpm1=%u\r\nRpm2=%u\r\nProfile=%d\r\n"
 			"ChargeStatus=%d\r\nChargeStart=%d\r\nChargeEnd=%d\r\nGc6=%d\r\n"
 			"FanOffset=%d\r\nWinLock=%d\r\n"
-			"FanMode=%d\r\nCurveEnabled=%d\r\n"
+			"FanMode=%d\r\nCurveEnabled=%d\r\nEcFanMode=%d\r\n"
 			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
 			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
 			m_elevated ? 1 : 0, m_snapshot.valid ? 1 : 0,
@@ -1133,7 +1142,7 @@ namespace Hardware
 			m_snapshot.rpm1, m_snapshot.rpm2, m_snapshot.profile,
 			m_snapshot.chargeStatus, m_snapshot.chargeStart, m_snapshot.chargeEnd,
 			m_snapshot.gc6Flag, m_snapshot.fanOffset, m_snapshot.winLock,
-			m_fanMode, m_curveEnabled ? 1 : 0,
+			m_fanMode, m_curveEnabled ? 1 : 0, m_snapshot.ecFanMode,
 			m_lastAckGeneration, m_lastAckDetail.c_str());
 
 		if (ackDetail != nullptr)

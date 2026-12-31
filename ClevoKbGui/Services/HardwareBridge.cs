@@ -30,6 +30,8 @@ public sealed class HardwareBridge
         int WinLock,          // 0/1, -1 unknown
         int FanMode,          // 0 auto / 1 max / 2 custom / 3 iqst
         int CurveEnabled,
+        int EcFanMode,        // EC AppSettings 4,5 fan-mode byte (0 auto / 1 max / 6 custom / 9 IQST), -1 unknown
+        long Tick,
         long AckGeneration,
         string AckDetail);
 
@@ -45,7 +47,7 @@ public sealed class HardwareBridge
         var path = Path.Combine(StateStore.Directory, TelemetryFileName);
         if (!File.Exists(path))
         {
-            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, "");
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, "");
         }
 
         ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
@@ -72,11 +74,18 @@ public sealed class HardwareBridge
             IniInt(path, "Hardware", "WinLock"),
             IniInt(path, "Hardware", "FanMode"),
             IniInt(path, "Hardware", "CurveEnabled"),
-            long.TryParse(Ini(path, "Ack", "Generation"), out var gen) ? gen : 0,
-            Ini(path, "Ack", "Detail") ?? "");
+            IniInt(path, "Hardware", "EcFanMode"),
+            IniLong(path, "Hardware", "Tick"),
+            // The helper's ack generation survives in [Last] Generation; the
+            // [Ack] section is only present in the write that acks a command.
+            IniLong(path, "Last", "Generation") is var lastGen and > 0
+                ? lastGen
+                : IniLong(path, "Ack", "Generation"),
+            Ini(path, "Last", "Detail") ?? Ini(path, "Ack", "Detail") ?? "");
     }
 
-    private static void Send(string action, Dictionary<string, string> args)
+    /// <summary>Writes one command; returns its generation (0 when it could not be written).</summary>
+    private static int Send(string action, Dictionary<string, string> args)
     {
         var path = Path.Combine(StateStore.Directory, CmdFileName);
         try
@@ -100,18 +109,22 @@ public sealed class HardwareBridge
             {
                 IniWrite(path, "Command", key, value);
             }
+
+            return _generation;
         }
         catch
         {
             // Command sends are best-effort; the helper polls defensively.
+            return 0;
         }
     }
 
     /// <summary>
     /// Fan configuration. <paramref name="incrementPercent"/> (0-100) drives the
     /// EC's automatic-mode fan offset (CCC parity); -1 leaves the EC value alone.
+    /// Returns the command generation (0 when it could not be written).
     /// </summary>
-    public static void SendConfigure(string fanMode, string fanCurveCsv, bool curveEnabled, int incrementPercent = -1)
+    public static int SendConfigure(string fanMode, string fanCurveCsv, bool curveEnabled, int incrementPercent = -1)
     {
         var args = new Dictionary<string, string>
         {
@@ -124,7 +137,29 @@ public sealed class HardwareBridge
             args["Increment"] = incrementPercent.ToString();
         }
 
-        Send("configure", args);
+        return Send("configure", args);
+    }
+
+    /// <summary>Waits until hardware.ini reports the command generation as acknowledged.</summary>
+    public static async Task<bool> WaitForAckAsync(int generation, int timeoutMs)
+    {
+        if (generation <= 0)
+        {
+            return false;
+        }
+
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (Read().AckGeneration >= generation)
+            {
+                return true;
+            }
+
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+
+        return Read().AckGeneration >= generation;
     }
 
     /// <summary>Profile switch with an optional atomic dGPU detach/restore (0/1).</summary>
@@ -167,6 +202,9 @@ public sealed class HardwareBridge
 
     private static int IniInt(string file, string section, string key) =>
         int.TryParse(Ini(file, section, key), out var value) ? value : -1;
+
+    private static long IniLong(string file, string section, string key) =>
+        long.TryParse(Ini(file, section, key), out var value) ? value : 0;
 
     private static void IniWrite(string file, string section, string key, string value) =>
         WritePrivateProfileStringW(section, key, value, file);

@@ -68,6 +68,7 @@ namespace ClevoKbGui
         private OsdWindow? _osd;
         private Services.HotkeyOsdService? _osdService;
         private Services.LockKeyMonitor? _lockKeys;
+        private Services.RawHidMonitor? _rawHid;
         private bool _reallyExiting;
         private XamlRoot? _scaleRoot;
 
@@ -376,11 +377,27 @@ namespace ClevoKbGui
                 _lockKeys.Settled += (vk, toggled) => _osdService?.ConfirmLockKey(vk, toggled);
                 // Insert only (diagnostic line).
                 _lockKeys.Released += (vk, toggled) => _osdService?.ConfirmLockKey(vk, toggled);
+                // F1 touchpad: the firmware's Ctrl+Win+F24 chord (also under Stash).
+                _lockKeys.ChordPressed += () => _osdService?.ShowTrackpadSignal();
                 _lockKeys.Start();
             }
             catch (Exception ex)
             {
                 App.Log("lock-key monitor init FAILED: " + ex);
+            }
+
+            // Fn+F11 airplane: the Intel HID event filter's [08 01] report
+            // (HID\INTC816), a passive RawInput sink that also works under
+            // Stash. The state comes from Windows' radio state.
+            try
+            {
+                _rawHid = new Services.RawHidMonitor();
+                _rawHid.AirplaneReport += () => _osdService?.ShowAirplaneReport();
+                _rawHid.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Log("raw-hid monitor init FAILED: " + ex);
             }
 
             // Page transitions: the standard entrance effect for top-level pages;
@@ -1401,6 +1418,7 @@ namespace ClevoKbGui
             _tray?.Dispose();
             _osdService?.Dispose();
             _lockKeys?.Dispose();
+            _rawHid?.Dispose();
             _flyout?.Close();
             _menuHost?.Close();
             _osd?.CloseAll();

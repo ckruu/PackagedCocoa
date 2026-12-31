@@ -15,7 +15,12 @@ namespace ClevoKbGui
     /// </summary>
     public sealed class OsdWindow
     {
-        public sealed record Pill(string Key, string? Icon, string FullLabel, string CompactLabel, bool? Accent);
+        /// <summary>
+        /// One pill. <see cref="Fallback"/> marks a state-less code fallback
+        /// (Arg001 only, no ShowOSD line yet): a real ShowOSD pill of the same
+        /// key may replace it inside the duplicate window.
+        /// </summary>
+        public sealed record Pill(string Key, string? Icon, string FullLabel, string CompactLabel, bool? Accent, bool Fallback = false);
 
         private readonly Dictionary<string, OsdSurface> _surfaces = new(StringComparer.Ordinal);
         private OsdSurface? _current;

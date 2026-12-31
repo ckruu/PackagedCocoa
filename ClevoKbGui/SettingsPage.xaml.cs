@@ -133,8 +133,24 @@ namespace ClevoKbGui
             var ok = await System.Threading.Tasks.Task.Run(() => Services.OemCenterService.RunWithElevation(operation));
             if (ok)
             {
-                ShowInfo(InfoBarSeverity.Success, "Done",
-                    $"The '{operation}' operation completed.");
+                var message = $"The '{operation}' operation completed.";
+                if (operation.Equals("restore", StringComparison.OrdinalIgnoreCase))
+                {
+                    // FnKey's startup after Restore resets the EC fan mode to
+                    // auto ("Set Fan Mode by power mode | FanMode = 0") while
+                    // the app still reports its own mode: re-apply it once
+                    // FnKey's startup write has landed.
+                    var fanMode = State.FanMode;
+                    var fanCurve = State.FanCurve;
+                    var fanOffset = State.FanOffset;
+                    var fanOk = await System.Threading.Tasks.Task.Run(
+                        () => Services.HardwareActions.ReapplyFanAfterRestoreAsync(fanMode, fanCurve, fanOffset));
+                    message += fanOk
+                        ? $" Fan mode re-applied ({fanMode}, offset {fanOffset}%)."
+                        : " Fan mode re-apply was not acknowledged; check gui.log.";
+                }
+
+                ShowInfo(InfoBarSeverity.Success, "Done", message);
             }
             else
             {
