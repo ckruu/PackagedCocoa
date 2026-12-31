@@ -791,3 +791,23 @@ shell behind it (`MainWindow.RunSplashSequenceAsync` -> `StartReveal`).
 Theme: the splash uses only theme-aware styles/brushes (no hardcoded colours) and the same
 backdrop as the shell, so light and dark both follow the system theme. DPI: all sizes are DIP
 (PerMonitorV2 manifest scales them at 175%: 116x160 -> 203x280 px, ring 32 -> 56 px).
+
+### Tray flyout 1:1 pass 2 (Dec 31) — Action Center scale, stock controls, Win+A slide, elastic pill
+
+Second fidelity pass on `TrayFlyoutWindow` against the user's 1:1 mockups and the
+60 fps Win+A frame extracts; all numbers live in `TrayFlyoutWindow.Lap` / `.Kb`
+(per-page `FlyoutMetrics`, DIP at the mockup's true scale):
+
+| Area | Decision |
+|---|---|
+| Page sizes | Laptop **395 x 667 DIP** (mockup 790x1334 @2x); Keyboards **361 DIP** wide, 568 base (+ 67 when the pinned Favorite Effects section is shown, live 635). Bottom-anchored 12 DIP above the taskbar. |
+| Type / icons | Action Center scale: text ~11.5-11.8 px, icons 14 DIP, chip height 27 (laptop 26.9), footer 47, card radius 8, card padding 10/10/13-15. |
+| Toggles | Stock WinUI 3 `ToggleSwitch` (`FlyoutToggleStyle` BasedOn `DefaultToggleSwitchStyle`, MinWidth 0, right margin -12 to fold the 12 px content column) inside a 40-tall row folded to the mockup row height with negative vertical margins. The old custom toggle template and its `FlyoutToggle*` brushes are gone. |
+| Sliders | Single `FlyoutSliderStyle`: 22 DIP ring, 4 DIP track, 10 DIP dot, ring margin -6, hit-test off; value tooltip via the built-in `ThumbToolTip` + `TraySliderValueConverter` (`{0:0}%` / `{0:0.##}x`) instead of an empty tooltip. |
+| Panel surface | In-app `FlyoutPanelAcrylicBrush` on `PanelBorder` + transparent window surface (`DwmEnableBlurBehindWindow` 1 px region + transparent `Windows.UI.Composition` colour brush as `SystemBackdrop`); `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` removes the glass-frame hairline. The window's bottom edge is the taskbar top so the panel clips there while sliding. |
+| Win+A open/close | Panel starts fully below the clip edge (distance = panel height + 12 DIP gap = 679 px) and slides on `PanelBorder`'s hand-off `Visual.Offset.Y` driven per frame from `CompositionTarget.Rendering`; open 215 ms `cubic-bezier(0.13, 0.76, 0.19, 0.88)`, close 155 ms `cubic-bezier(0.6, 0, 0.9, 0.5)`; the clock starts on the first presented frame; opacity stays 1. Verified live: open rmse 5.8 px, close rmse 6.8 px over 679 px. |
+| Tab pill | Single `Border` (`TabPill` container + `PillFill` accent child) in a `Canvas` overlay; NavigationView top-mode incoming-indicator recipe on `PillFill`'s visual (Offset.X from old-new to 0, Scale.X stretch `(0.9,0.1,1,0.2)` 0-200 ms, CenterPoint.X pivot jump at 200 ms, contract `(0.1,0.9,0.2,1)` to 600 ms, reset at 660 ms). The animation runs on the stationary child because the tab-switch size animation re-lays out the header every frame. |
+| Tab-switch resize | Per-frame `SetWindowPos` bottom-pinned to the tray anchor: grow 200 ms `(0,0,0,1)`, shrink 150 ms `(1,0,1,1)`, both width and height. |
+| First open | `TrayFlyoutWindow.WarmUp()` runs ~700 ms after the shell reveal: renders the active page once in a transparent off-screen window (`Show(false)`) and hides it, so the first tray click skips the fresh window's ~300-400 ms first layout/render pass (measured: first open now starts its slide immediately). |
+| Tray click vs deactivation | `TrayIcon` collapses a double-click (swallows the DBLCLK/UP pair) into one toggle; the flyout's low-level mouse hook marks clicks on its own tray icon and the `Deactivated` handler defers to the tray toggle instead of starting a close slide. |
+| External backlight | Toggle off remembers the last lit brightness (`_extLastBrightness`); toggle on restores it instead of the 0 read-back. |

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using ClevoKbGui.Services;
 using CommunityToolkit.WinUI.Controls;
@@ -11,6 +12,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
@@ -21,25 +24,30 @@ namespace ClevoKbGui
     /// <summary>
     /// Windows 11 Action Center style flyout anchored above the tray icon:
     /// header row (mug icon + app name + Laptop / Keyboards text tabs with the
-    /// accent underline), Laptop page (Profile tiles, Fan Mode tiles + fan
+    /// animated accent pill), Laptop page (Profile tiles, Fan Mode tiles + fan
     /// slider, Built-in Keyboard card, FlexiCharge tiles, OSD row) and
     /// Keyboards page (per-device cards with brightness / backlight sliders and
-    /// two-line Recent Effects chips), plus a 48 px footer with the "..." menu,
-    /// refresh and power buttons. Acrylic backdrop is always input-active so
-    /// the first open paints the material without a click; open/close grow and
-    /// shrink the window from the taskbar edge like Win+A. Lives in the GUI
-    /// process, so killing the helper never takes it down; the window hides
-    /// instead of closing and is reused for every show.
+    /// two-line Recent Effects chips), plus a footer with the "..." menu,
+    /// refresh and power buttons. Each page renders at its mockup's real DIP
+    /// size (Laptop 395x667, Keyboards 361x567 + Favorite Effects) with
+    /// Win11 Action Center control metrics (12 px labels, 14 px icons, stock
+    /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track).
+    /// The acrylic is an in-app AcrylicBrush inside the rounded panel, so the
+    /// whole panel + material slide up from behind the taskbar edge (clipped at
+    /// the work-area bottom) with a Composition animation timed/curved from the
+    /// Win+A frame extracts: 215 ms cubic-bezier(0.13,0.76,0.19,0.88) open,
+    /// 155 ms cubic-bezier(0.6,0,0.9,0.5) close. Lives in the GUI process, so
+    /// killing the helper never takes it down; the window hides instead of
+    /// closing and is reused for every show.
     /// </summary>
     public sealed partial class TrayFlyoutWindow : Window
     {
-        // Windows 11 Quick Settings shell width. Heights are content-driven and
-        // match the mockups: Laptop 360x608 DIP, Keyboards 360x566 DIP.
-        private const int FlyoutWidth = 360;
         private const double ChipGap = 4.0;
         private const int ChipMaxLines = 2;
         // Vertical gap the flyout floats above the taskbar with (Quick
-        // Settings does not touch the bar).
+        // Settings does not touch the bar). On the bottom anchor the window
+        // extends this far below the panel (transparent) so the panel can slide
+        // in/out clipped at the taskbar edge, exactly like Win+A.
         private const int TrayGap = 12;
         // DIP -> physical px for the flyout's monitor (AppWindow sizes/positions,
         // DisplayArea work areas and tray-icon rects are physical pixels).
@@ -52,6 +60,7 @@ namespace ClevoKbGui
             }
         }
         private int TrayGapPx => (int)Math.Round(TrayGap * Scale);
+        private int ExtraBottomPx => _anchorEdge == TrayEdge.Bottom ? TrayGapPx : 0;
         private double WindowDpiScale()
         {
             try
@@ -69,40 +78,44 @@ namespace ClevoKbGui
             return 1.0;
         }
 
-        // Motion (Win11 Control Center feel). The panel is shown at its final
-        // size on the first frame; the content slides up OpenSlideDp while
-        // fading in over 180 ms on the WinUI flyout decelerate curve
-        // cubic-bezier(0.1,0.9,0.2,1), and the acrylic tint fades in with it.
-        // Close slides down and fades out over 130 ms on the accelerate curve
-        // cubic-bezier(0.7,0,1,0.5). Tab-switch / content height changes keep
-        // the bottom-pinned window resize: 200 ms decelerate grow (0,0,0,1),
-        // 150 ms accelerate shrink (1,0,1,1).
-        private const int OpenSlideMs = 180;
-        private const int OpenFadeMs = 160;
-        private const int CloseSlideMs = 130;
-        private const int CloseFadeMs = 110;
+        // Motion, measured from the user's 60 fps Win+A frame extracts
+        // (Frames\Open 19 frames, Frames\Close 13 frames): the whole panel
+        // slides up from fully below the bottom clip edge (distance = panel
+        // height + gap, 588 px in the extract) with a fast-start decelerating
+        // curve over ~215 ms (fit: cubic-bezier(0.13,0.76,0.19,0.88),
+        // rms 3 px), opacity stays 1; close slides down the same distance with
+        // an accelerating curve over ~155 ms (cubic-bezier(0.6,0,0.9,0.5)).
+        // The slide is driven per frame from CompositionTarget.Rendering on
+        // PanelBorder's hand-off Visual.Offset.Y (same frame clock as the
+        // size animation, and the clock starts on the first presented frame
+        // so the first open does not lose its start while the window commits).
+        private const int OpenSlideMs = 215;
+        private const int CloseSlideMs = 155;
         private const int ResizeGrowMs = 200;
         private const int ResizeShrinkMs = 150;
-        private const double OpenSlideDp = 14.0;
 
-        private static readonly (double X1, double Y1, double X2, double Y2) EaseEnter = (0.1, 0.9, 0.2, 1);
-        private static readonly (double X1, double Y1, double X2, double Y2) EaseExit = (0.7, 0, 1, 0.5);
+        private static readonly (double X1, double Y1, double X2, double Y2) EaseOpen = (0.13, 0.76, 0.19, 0.88);
+        private static readonly (double X1, double Y1, double X2, double Y2) EaseClose = (0.6, 0, 0.9, 0.5);
         private static readonly (double X1, double Y1, double X2, double Y2) EaseResizeIn = (0, 0, 0, 1);
         private static readonly (double X1, double Y1, double X2, double Y2) EaseResizeOut = (1, 0, 1, 1);
 
         /// <summary>
-        /// Per-page metrics measured from the mockups at their true scales:
-        /// Laptop mockup (790x1334 px = 360x608 DIP at 2.194x): 11 px text,
-        /// 13 px icons, 36.5x18 toggle, 20 px slider thumb, 24.5 px chips,
-        /// 164.9 px card, 43 px footer. Keyboards mockup (1:1, 360x566 DIP):
-        /// 12 px text, 14 px icons, 40x20 toggle, 22 px slider thumb, 27 px
-        /// chips, 182 px card, 46 px footer.
+        /// Per-page metrics at each mockup's TRUE DIP scale, with fonts/icons/
+        /// toggles/sliders copied from the Win11 Action Center reference at 1:1:
+        /// Laptop mockup 790x1334 px = 395x667 DIP at 2x (text 11.5 px -> 12 px
+        /// ink, icons 14.3 px, stock 40x20 toggle, 22 px thumb ring / 10 px dot,
+        /// 4 px track, 26.9 px chips, 60 px tiles, 29 px pills, 47 px footer);
+        /// Keyboards mockup 361x567 px at 1x (12 px text, 14 px icons, 40x20
+        /// toggle, 27 px chips, 47 px footer). Both pages share the Action
+        /// Center component sizes; only the panel width/layout differs.
         /// </summary>
         private sealed class FlyoutMetrics
         {
+            public double Width;
             public double HeaderLeft, HeaderRight, MugTop, MugSize, NameTop, NameGap, TabTop, TabGap, TabUnderlineGap;
             public double AppFont, ContentTop;
             public string TabStyle = "";
+            public double UnderlineWidth, UnderlineHeight;
             public double PagePad, PageBottomPad, SectionGap, HeaderRowH, ToggleRowH, HeaderGap, PillsToCardGap;
             public double TitleFont, StatusFont, LabelFont, ChipFont;
             public double SectionIconFont, SliderIconFont, SunIconFont, TileIconFont, FooterIconFont;
@@ -112,45 +125,52 @@ namespace ClevoKbGui
             public string SliderStyle = "";
             public double ChipHeight, ChipPadH, ChipRadius, ChipRowGap, FavSectionGap;
             public string ToggleStyle = "";
-            public double ToggleW, ToggleH;
             public double FooterH, FooterBtn, FooterRightPad;
             public double TileH, PillH;
         }
 
+        // Laptop mockup (790x1334 px) at 2x = 395x667 DIP. Values are the
+        // CLEV-13 360-DIP calibration scaled by 395/360 = 1.097222 (the whole
+        // layout, including fonts and icons, was ~9 % too small at 360).
         private static readonly FlyoutMetrics Lap = new()
         {
-            HeaderLeft = 14.4, HeaderRight = 13.7, MugTop = 17.3, MugSize = 17.5, NameTop = 18.6, NameGap = 6.3,
-            TabTop = 19, TabGap = 4, TabUnderlineGap = 5,
-            AppFont = 10.5, ContentTop = 14,
+            Width = 395,
+            HeaderLeft = 15.80, HeaderRight = 15.53, MugTop = 18.98, MugSize = 19.20, NameTop = 20.0, NameGap = 6.91,
+            TabTop = 18.35, TabGap = 4.89, TabUnderlineGap = 7.79,
+            AppFont = 11.75, ContentTop = 22.48,
             TabStyle = "FlyoutTabButtonCompactStyle",
-            PagePad = 16, PageBottomPad = 14.5, SectionGap = 14, HeaderRowH = 16, ToggleRowH = 20, HeaderGap = 8, PillsToCardGap = 4,
-            TitleFont = 10.5, StatusFont = 10.5, LabelFont = 10.5, ChipFont = 10.5,
-            SectionIconFont = 13, SliderIconFont = 13, SunIconFont = 13, TileIconFont = 13, FooterIconFont = 13,
-            HeaderIconGap = 9, HeaderSunGap = 8,
-            CardPadX = 9, CardPadTop = 9, CardPadBottom = 11, CardRadius = 7,
-            SliderRowH = 20, SliderGap = 11, SliderIconGap = 11, SliderRightMargin = 4, SliderToLabel = 13, LabelRowH = 18, LabelToChips = 7.5,
-            SliderStyle = "FlyoutSliderCompactStyle",
-            ChipHeight = 24.5, ChipPadH = 11, ChipRadius = 12.25, ChipRowGap = 4, FavSectionGap = 11,
-            ToggleStyle = "FlyoutToggleCompactStyle", ToggleW = 36.5, ToggleH = 18,
-            FooterH = 43, FooterBtn = 30.5, FooterRightPad = 8,
-            TileH = 54.7, PillH = 26.4,
+            UnderlineWidth = 24.14, UnderlineHeight = 3,
+            PagePad = 18.0, PageBottomPad = 14.85, SectionGap = 15.0, HeaderRowH = 17.56, ToggleRowH = 21.94, HeaderGap = 8.78, PillsToCardGap = 4.39,
+            TitleFont = 11.52, StatusFont = 11.8, LabelFont = 11.52, ChipFont = 11.52,
+            SectionIconFont = 14.26, SliderIconFont = 14.26, SunIconFont = 14.26, TileIconFont = 14.26, FooterIconFont = 14.26,
+            HeaderIconGap = 9.88, HeaderSunGap = 8.78,
+            CardPadX = 9.88, CardPadTop = 9.88, CardPadBottom = 15.07, CardRadius = 7.68,
+            SliderRowH = 21.94, SliderGap = 12.07, SliderIconGap = 12.07, SliderRightMargin = 4.39, SliderToLabel = 14.26, LabelRowH = 19.75, LabelToChips = 8.23,
+            SliderStyle = "FlyoutSliderStyle",
+            ChipHeight = 26.88, ChipPadH = 12.07, ChipRadius = 13.44, ChipRowGap = 4.39, FavSectionGap = 12.07,
+            ToggleStyle = "FlyoutToggleStyle",
+            FooterH = 47.18, FooterBtn = 33.47, FooterRightPad = 8.78,
+            TileH = 60.02, PillH = 28.97,
         };
 
+        // Keyboards mockup (361x567 px) at 1x = 361x567 DIP.
         private static readonly FlyoutMetrics Kb = new()
         {
-            HeaderLeft = 15.2, HeaderRight = 15.5, MugTop = 18.0, MugSize = 19, NameTop = 18.5, NameGap = 7.0,
-            TabTop = 19, TabGap = 4, TabUnderlineGap = 6,
-            AppFont = 12, ContentTop = 16,
+            Width = 361,
+            HeaderLeft = 16.2, HeaderRight = 15.5, MugTop = 18.0, MugSize = 19, NameTop = 19.5, NameGap = 7.0,
+            TabTop = 19, TabGap = 4, TabUnderlineGap = 7,
+            AppFont = 11.75, ContentTop = 24,
             TabStyle = "FlyoutTabButtonStyle",
+            UnderlineWidth = 23, UnderlineHeight = 3,
             PagePad = 18, PageBottomPad = 17, SectionGap = 16, HeaderRowH = 20, ToggleRowH = 20, HeaderGap = 10, PillsToCardGap = 4,
-            TitleFont = 12, StatusFont = 12, LabelFont = 12, ChipFont = 12,
+            TitleFont = 11.75, StatusFont = 11.75, LabelFont = 12, ChipFont = 12,
             SectionIconFont = 14, SliderIconFont = 14, SunIconFont = 14, TileIconFont = 14, FooterIconFont = 14,
             HeaderIconGap = 10, HeaderSunGap = 10,
             CardPadX = 10, CardPadTop = 10, CardPadBottom = 13, CardRadius = 8,
             SliderRowH = 22, SliderGap = 12, SliderIconGap = 12, SliderRightMargin = 4, SliderToLabel = 14, LabelRowH = 20, LabelToChips = 9,
             SliderStyle = "FlyoutSliderStyle",
             ChipHeight = 27, ChipPadH = 12, ChipRadius = 13.5, ChipRowGap = 4, FavSectionGap = 12,
-            ToggleStyle = "FlyoutToggleStyle", ToggleW = 40, ToggleH = 20,
+            ToggleStyle = "FlyoutToggleStyle",
             FooterH = 47, FooterBtn = 34, FooterRightPad = 8,
             TileH = 54.7, PillH = 26.4,
         };
@@ -158,7 +178,7 @@ namespace ClevoKbGui
         private FlyoutMetrics M => _onLaptopTab ? Lap : Kb;
 
         // Inner panel width (1 px border each side) minus page and card insets.
-        private double ChipAreaWidth => FlyoutWidth - 2 - 2 * M.PagePad - 2 * (M.CardPadX + 1);
+        private double ChipAreaWidth => M.Width - 2 - 2 * M.PagePad - 2 * (M.CardPadX + 1);
 
         private enum HelperAction { None, Starting, Restarting, Stopping }
         private enum BlockKind { Internal, External }
@@ -191,12 +211,17 @@ namespace ClevoKbGui
         // and the background read-back only corrects it if it truly differs
         // (batch item 4d — no flash of wrong state).
         private bool _extBacklightOn;
+        // Last non-zero external brightness: the device reads back 0 while the
+        // backlight toggle is off, so switching back on restores this instead.
+        private int _extLastBrightness = 255;
         private string _blockSignature = "";
         private IntPtr _hwnd;
         private IntPtr _mainHwnd;
         private uint _ourPid;
         private IntPtr _mouseHook;
         private HOOKPROC? _mouseHookProc;
+        private bool _trayClickPending;
+        private DateTime _trayClickAt;
         private DispatcherQueueTimer _dismissDelay = null!;
         // AppWindow.IsVisible does not reliably track AppWindow.Hide() on this
         // SDK build (observed: toggle thought the hidden flyout was open), so
@@ -230,41 +255,34 @@ namespace ClevoKbGui
         private int _iconLeft, _iconTop, _iconRight, _iconBottom;
         private TrayEdge _anchorEdge = TrayEdge.Bottom;
 
-        // One dispatcher timer drives every animation: the open/close slide +
-        // fade (window stays at full size; content translate/opacity + acrylic
-        // tint) and the bottom-pinned height changes for tab switches and
-        // content rebuilds. Storyboards cannot drive AppWindow position/size,
-        // so the window work runs here; the height animation keeps the bottom
-        // edge anchored to the tray icon.
-        private enum AnimMode { None, Height, Slide }
+        // Open/close slide: a Composition scalar animation on PanelBorder's
+        // hand-off Visual.Offset.Y (GPU-composited at display refresh rate).
+        // A one-shot timer only marks completion (self-heal height / hide).
+        private DispatcherQueueTimer? _slideTimer;
+        private bool _showing;
+        private double _slideOffsetPx;
+        private double _slideDistancePx;
+        private double _contentHPx;
+        private bool _slideOpen;
 
-        private DispatcherQueueTimer? _sizeAnim;
-        private AnimMode _animMode = AnimMode.None;
-        private DateTime _animStart;
+        // Tab-switch / rebuild height (and page width) animation: per-frame
+        // window bounds via SetWindowPos, bottom-pinned to the tray anchor.
         private bool _animatingSize;
         private bool _closing;
-        private bool _hideAfterAnim;
-        private int _sizeFrom, _sizeTo, _sizeMs;
+        private int _sizeFromW, _sizeToW, _sizeFromH, _sizeToH, _sizeMs;
         private double _sizeX1, _sizeY1, _sizeX2, _sizeY2;
-        // Content fade runs on its own clock, decoupled from the height
-        // animation: a height retarget (e.g. the first poll rebuild arriving
-        // mid-open) restarts _animStart but must not cancel a fade in flight
-        // or zero its targets (which left the panel stuck at Opacity 0).
-        private double _fadeFrom, _fadeTo;
-        private int _fadeMs;
-        private DateTime _fadeStart;
-        // Open/close slide: window stays full size, the panel content is
-        // translated down by _slideOffsetPx at the start (clipped at the bottom
-        // edge) and slides to 0 while fading in; close is the reverse.
-        private double _slideFromPx, _slideToPx;
-        private int _slideCurPx;
-        private TranslateTransform? _panelSlide;
-        private AlwaysActiveAcrylicBackdrop? _backdrop;
-        private int _lastWidthPx;
+        private int _curW, _curH;
+        private DateTime _animStart;
+        private bool _renderingHooked;
+        private int _lastAppliedW, _lastAppliedH;
+        private int _animFrames;
+
+        // Tab selection pill (NavigationView top-mode indicator animation on
+        // TabPill's hand-off visual: Offset.X / Scale.X / CenterPoint.X).
+        private double _pillX, _pillY, _pillW;
+        private DispatcherQueueTimer? _pillTimer;
+
         private bool _refreshing;
-        // Height the running animation last wrote (AppWindow.Size lags the
-        // in-flight Resize calls during an animation).
-        private int _curH;
 
         public TrayFlyoutWindow(MainWindow shell)
         {
@@ -272,18 +290,13 @@ namespace ClevoKbGui
             InitializeComponent();
             _dispatcher = DispatcherQueue.GetForCurrentThread();
 
-            // Always input-active acrylic: the framework DesktopAcrylicBackdrop
-            // follows window activation, and a tray-click open is not foreground
-            // when the backdrop connects, so the first open fell back to the
-            // solid inactive fill until the user clicked the flyout.
-            _backdrop = new AlwaysActiveAcrylicBackdrop("flyout");
-            SystemBackdrop = _backdrop;
+            // The acrylic is painted INSIDE PanelBorder by the in-app
+            // FlyoutPanelAcrylicBrush (see Themes/Chips.xaml) instead of a
+            // window SystemBackdrop: the panel + material then slide together
+            // and clip at the window's bottom edge (taskbar top) like Win+A,
+            // and in-app acrylic does not depend on window activation, so the
+            // first open paints the material without a click.
             ExtendsContentIntoTitleBar = true;
-
-            // Content slide transform for the open/close animation (the window
-            // itself stays at full size; the panel slides + fades inside it).
-            _panelSlide = new TranslateTransform();
-            PanelLayout.RenderTransform = _panelSlide;
 
             if (AppWindow.Presenter is OverlappedPresenter presenter)
             {
@@ -303,6 +316,19 @@ namespace ClevoKbGui
             StripWindowChrome(_hwnd);
             SetToolWindow(_hwnd);
             EnableShadow(_hwnd);
+            EnableTransparentSurface();
+            try
+            {
+                // No border line: the DWM glass frame that makes the surface
+                // transparent otherwise paints a 1 px dark edge along the
+                // window top, visible on the desktop while the panel slides.
+                var none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+                var hrb = DwmSetWindowAttribute(_hwnd, 34 /* DWMWA_BORDER_COLOR */, ref none, sizeof(int));
+                App.Log($"flyout: border color none hr=0x{hrb:X8}");
+            }
+            catch
+            {
+            }
             // Deliberately NO owner (GWLP_HWNDPARENT): an owned window drags its
             // owner along in the Z-order, which surfaced the hidden main window
             // whenever the flyout opened. Two independent surfaces.
@@ -313,6 +339,15 @@ namespace ClevoKbGui
             {
                 if (e.WindowActivationState == WindowActivationState.Deactivated)
                 {
+                    // A click on our own tray icon deactivates the flyout before
+                    // the tray callback runs on mouse-up. That click is a toggle
+                    // owned by TrayIcon, so the deactivation must not start a
+                    // close slide (it would race the toggle and reopen).
+                    if (_trayClickPending && (DateTime.UtcNow - _trayClickAt).TotalMilliseconds < 600)
+                    {
+                        App.Log("flyout: deactivated by tray click; tray toggle owns it");
+                        return;
+                    }
                     Hide();
                 }
             };
@@ -325,13 +360,14 @@ namespace ClevoKbGui
             };
             RootGrid.SizeChanged += (_, _) =>
             {
-                // While a height animation drives AppWindow directly, layout
+                // While a height animation drives the window bounds directly,
+                // or while ShowAtTray is still setting the window up, layout
                 // changes must not snap the window to its measured size.
-                if (_animatingSize)
+                if (_animatingSize || _showing || _closing)
                 {
                     return;
                 }
-                if (AppWindow.IsVisible)
+                if (AppWindow.IsVisible && _shown)
                 {
                     FitToContent();
                     PositionAtTray();
@@ -370,6 +406,10 @@ namespace ClevoKbGui
             // last-known value immediately (brightness 0 == the off state, the
             // Nov 15 no-firmware-toggle finding).
             _extBacklightOn = State.ExternalBrightness > 0;
+            if (State.ExternalBrightness > 0)
+            {
+                _extLastBrightness = State.ExternalBrightness;
+            }
         }
 
         // ---------------------------------------------------------------- tabs
@@ -401,7 +441,7 @@ namespace ClevoKbGui
             }
 
             UpdateTabButtons(index);
-            NavigateToTabIndex(index);
+            NavigateToTabIndex(index, userInitiated: true);
         }
 
         private void UpdateTabButtons(int index)
@@ -455,11 +495,13 @@ namespace ClevoKbGui
         /// WinUI 3 page transition: Frame.Navigate with
         /// SlideNavigationTransitionInfo (the built-in WinUI 3 slide + fade,
         /// direction from the index delta; IsNavigationStackEnabled="False"
-        /// keeps no journal). The flyout height then animates to the new page's
-        /// height with the bottom edge pinned to the taskbar, so the panel and
-        /// the page move together like a Win11 container transform.
+        /// keeps no journal). A live switch then animates the window width +
+        /// height to the new page's size (bottom-pinned, centred on the tray
+        /// anchor) so the panel and the page move together like a Win11
+        /// container transform; the selection pill runs its own 600 ms
+        /// NavigationView stretch/contract animation in parallel.
         /// </summary>
-        private void NavigateToTabIndex(int index)
+        private void NavigateToTabIndex(int index, bool userInitiated = false)
         {
             var target = index == 0 ? typeof(TrayLaptopTabPage) : typeof(TrayKeyboardTabPage);
             if (TabFrame.Content?.GetType() == target)
@@ -471,7 +513,7 @@ namespace ClevoKbGui
             // The slide is for user tab switches while the flyout is up. The
             // navigation that runs during ShowAtTray happens before the window
             // is visible, where a page transition would never be composited.
-            var liveSwitch = _shown && AppWindow.IsVisible;
+            var liveSwitch = _shown && !_showing && !_closing;
             NavigationTransitionInfo transition = liveSwitch
                 ? new SlideNavigationTransitionInfo
                 {
@@ -485,19 +527,18 @@ namespace ClevoKbGui
 
             // The pages are bottom-anchored Auto-height content, so the window
             // keeps its arranged size until we resize it ourselves once the new
-            // page has laid out. Only a user tab switch animates here; the
-            // initial navigation is animated by ShowAtTray's own open grow.
+            // page has laid out.
             if (!liveSwitch)
             {
                 return;
             }
             _dispatcher.TryEnqueue(() =>
             {
-                if (!_shown || !AppWindow.IsVisible || _closing)
+                if (!_shown || _closing || _showing)
                 {
                     return;
                 }
-                AnimateFlyoutHeight(MeasureContentHeightPx());
+                AnimateFlyoutSize(MeasureContentWidthPx(), MeasureContentHeightPx());
             });
         }
 
@@ -514,6 +555,7 @@ namespace ClevoKbGui
             // The attach already rendered exactly this layout; reset the
             // signature so the next poll tick does not rebuild again.
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+            QueueTabPillUpdate();
         }
 
         /// <summary>Called by TrayLaptopTabPage.OnNavigatedTo on every show.</summary>
@@ -527,17 +569,31 @@ namespace ClevoKbGui
             UpdateMenuStates();
             UpdateFooter();
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+            QueueTabPillUpdate();
         }
 
         /// <summary>
-        /// Applies the active page's mockup metrics to the shared shell (header
-        /// typography/padding, tab style, content gap, footer height/buttons/
-        /// icons) and the page hosts' margins. Laptop mockup = compact (11 px,
-        /// 43 px footer); Keyboards mockup = 12 px, 46 px footer.
+        /// Attach*Tab runs inside Frame.Navigate before the new page/chrome has
+        /// been laid out, so the pill is placed once the layout pass has
+        /// settled (still in the same dispatcher turn as the switch, before the
+        /// next frame). Animated only for a live user tab switch.
+        /// </summary>
+        private void QueueTabPillUpdate()
+        {
+            var animate = _shown && !_showing && !_closing;
+            _dispatcher.TryEnqueue(() => UpdateTabPill(animate));
+        }
+
+        /// <summary>
+        /// Applies the active page's metrics to the shared shell (panel width,
+        /// header typography/padding, tab style, selection pill size, content
+        /// gap, footer height/buttons/icons) and the page hosts' margins.
+        /// Laptop page = 395 DIP wide (mockup at 2x); Keyboards = 361 DIP.
         /// </summary>
         private void ApplyChrome()
         {
             var m = M;
+            PanelBorder.Width = m.Width;
             HeaderGrid.Margin = new Thickness(m.HeaderLeft, 0, m.HeaderRight, 0);
             MugImage.Width = m.MugSize;
             MugImage.Height = m.MugSize;
@@ -550,14 +606,11 @@ namespace ClevoKbGui
             var tabStyle = (Style)Application.Current.Resources[m.TabStyle];
             LaptopTabButton.Style = tabStyle;
             KeyboardTabButton.Style = tabStyle;
-            foreach (var tab in new[] { LaptopTabButton, KeyboardTabButton })
-            {
-                tab.ApplyTemplate();
-                if (FindTemplateChild<Border>(tab, "Underline") is { } underline)
-                {
-                    underline.Margin = new Thickness(0, m.TabUnderlineGap, 0, 0);
-                }
-            }
+            LaptopTabButton.ApplyTemplate();
+            KeyboardTabButton.ApplyTemplate();
+            TabPill.Width = m.UnderlineWidth;
+            TabPill.Height = m.UnderlineHeight;
+            PillFill.CornerRadius = new CornerRadius(m.UnderlineHeight / 2);
             ContentHost.Margin = new Thickness(0, m.ContentTop, 0, 0);
             FooterBar.Height = m.FooterH;
             FooterBar.Padding = new Thickness(m.FooterRightPad, 0, m.FooterRightPad, 0);
@@ -572,11 +625,188 @@ namespace ClevoKbGui
             if (_laptopTab is not null)
             {
                 _laptopTab.LaptopHost.Margin = new Thickness(Lap.PagePad, 0, Lap.PagePad, Lap.PageBottomPad);
+                _laptopTab.LaptopHost.Spacing = Lap.SectionGap;
             }
             if (_keyboardTab is not null)
             {
                 _keyboardTab.DeviceHost.Margin = new Thickness(Kb.PagePad, 0, Kb.PagePad, Kb.PageBottomPad);
+                _keyboardTab.DeviceHost.Spacing = Kb.SectionGap;
             }
+        }
+
+        // ------------------------------------------------------- selection pill
+
+        /// <summary>
+        /// Positions the selection pill under the active tab. When
+        /// <paramref name="animate"/> is true and the pill already has a
+        /// position, runs the WinUI NavigationView top-mode selection-indicator
+        /// animation on the pill's hand-off visual: 600 ms total, the leading
+        /// edge stretches to bridge the two tabs over 200 ms (cubic-bezier
+        /// (0.9,0.1,1,0.2), pivot jumps at 200 ms), then the trailing edge
+        /// contracts onto the new tab over 400 ms (cubic-bezier(0.1,0.9,0.2,1)).
+        /// </summary>
+        private void UpdateTabPill(bool animate)
+        {
+            var m = M;
+            var tab = _onLaptopTab ? LaptopTabButton : KeyboardTabButton;
+            if (tab.Visibility != Visibility.Visible || (tab.Content is not string label) || string.IsNullOrEmpty(label))
+            {
+                TabPill.Visibility = Visibility.Collapsed;
+                return;
+            }
+            TabPill.Visibility = Visibility.Visible;
+
+            try
+            {
+                TabPillCanvas.UpdateLayout();
+            }
+            catch
+            {
+                // Cosmetic-only.
+            }
+            if (!TryGetTabUnderlineRect(tab, m, out var x, out var y, out var w))
+            {
+                return;
+            }
+
+            var oldX = _pillX;
+            var oldW = _pillW;
+            var hadPosition = _pillW > 0;
+            _pillX = x;
+            _pillY = y;
+            _pillW = w;
+
+            TabPill.Width = w;
+            TabPill.Height = m.UnderlineHeight;
+            PillFill.CornerRadius = new CornerRadius(m.UnderlineHeight / 2);
+            Canvas.SetLeft(TabPill, x);
+            Canvas.SetTop(TabPill, y);
+
+            // The animation runs on PillFill's visual (its layout offset inside
+            // the container is always 0,0), in container-relative coordinates
+            // exactly like NavigationView's selection indicator: Offset.X from
+            // (oldX - x) to 0 while Scale.X stretches the leading edge to bridge
+            // the two tabs over 200 ms, then the trailing edge contracts.
+            var visual = ElementCompositionPreview.GetElementVisual(PillFill);
+            ResetPillVisual(visual);
+
+            if (!animate || !hadPosition || (Math.Abs(oldX - x) < 0.5 && Math.Abs(oldW - w) < 0.5))
+            {
+                return;
+            }
+
+            try
+            {
+                TabPillCanvas.UpdateLayout();
+                var comp = visual.Compositor;
+                var from = (float)(oldX - x);
+                var to = 0f;
+                var dimension = (float)w;
+                var beginScale = (float)(oldW / w);
+                var endScale = 1f;
+
+                var singleStep = comp.CreateStepEasingFunction();
+                singleStep.IsFinalStepSingleFrame = true;
+
+                var posAnim = comp.CreateScalarKeyFrameAnimation();
+                posAnim.InsertKeyFrame(0f, from < to ? from : from + dimension * (beginScale - 1));
+                posAnim.InsertKeyFrame(0.333f, from < to ? to + dimension * (endScale - 1) : to, singleStep);
+                posAnim.Duration = TimeSpan.FromMilliseconds(600);
+
+                var bezStretch = comp.CreateCubicBezierEasingFunction(new Vector2(0.9f, 0.1f), new Vector2(1.0f, 0.2f));
+                var bezSettle = comp.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
+                var scaleAnim = comp.CreateScalarKeyFrameAnimation();
+                scaleAnim.InsertKeyFrame(0f, beginScale);
+                scaleAnim.InsertKeyFrame(0.333f, Math.Abs(to - from) / dimension + (from < to ? endScale : beginScale), bezStretch);
+                scaleAnim.InsertKeyFrame(1.0f, endScale, bezSettle);
+                scaleAnim.Duration = TimeSpan.FromMilliseconds(600);
+
+                var centerAnim = comp.CreateScalarKeyFrameAnimation();
+                centerAnim.InsertKeyFrame(0f, from < to ? 0f : dimension);
+                centerAnim.InsertKeyFrame(1.0f, from < to ? dimension : 0f, singleStep);
+                centerAnim.Duration = TimeSpan.FromMilliseconds(200);
+
+                visual.StartAnimation("Offset.X", posAnim);
+                visual.StartAnimation("Scale.X", scaleAnim);
+                visual.StartAnimation("CenterPoint.X", centerAnim);
+
+                if (_pillTimer is null)
+                {
+                    _pillTimer = _dispatcher.CreateTimer();
+                    _pillTimer.IsRepeating = false;
+                    _pillTimer.Tick += (_, _) =>
+                    {
+                        ResetPillVisual(ElementCompositionPreview.GetElementVisual(PillFill));
+                    };
+                }
+                _pillTimer.Stop();
+                _pillTimer.Interval = TimeSpan.FromMilliseconds(660);
+                _pillTimer.Start();
+                App.Log($"flyout: pill {oldX:0.#}->{x:0.#} w={w:0.#} from={from:0.#}");
+            }
+            catch (Exception ex)
+            {
+                App.Log("flyout: pill animation failed: " + ex.Message);
+            }
+        }
+
+        private static void ResetPillVisual(Visual visual)
+        {
+            try
+            {
+                visual.StopAnimation("Offset.X");
+                visual.StopAnimation("Scale.X");
+                visual.StopAnimation("CenterPoint.X");
+                visual.Scale = Vector3.One;
+                visual.CenterPoint = Vector3.Zero;
+            }
+            catch
+            {
+                // Cosmetic-only.
+            }
+        }
+
+        private bool TryGetTabUnderlineRect(ToggleButton tab, FlyoutMetrics m, out double x, out double y, out double w)
+        {
+            x = y = 0;
+            w = m.UnderlineWidth;
+            try
+            {
+                var text = FindTemplateChild<ContentPresenter>(tab, "TabText");
+                if (text is null || text.ActualWidth <= 0 || tab.ActualWidth <= 0)
+                {
+                    return false;
+                }
+                var p = text.TransformToVisual(TabPillCanvas).TransformPoint(new Point(0, 0));
+                var centerX = p.X + text.ActualWidth / 2.0;
+                x = centerX - w / 2.0;
+                y = p.Y + text.ActualHeight + m.TabUnderlineGap;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void PlaceTabPillStatic()
+        {
+            var m = M;
+            var tab = _onLaptopTab ? LaptopTabButton : KeyboardTabButton;
+            if (tab.Visibility != Visibility.Visible || !TryGetTabUnderlineRect(tab, m, out var x, out var y, out var w))
+            {
+                return;
+            }
+            _pillX = x;
+            _pillY = y;
+            _pillW = w;
+            TabPill.Width = w;
+            TabPill.Height = m.UnderlineHeight;
+            PillFill.CornerRadius = new CornerRadius(m.UnderlineHeight / 2);
+            Canvas.SetLeft(TabPill, x);
+            Canvas.SetTop(TabPill, y);
+            var visual = ElementCompositionPreview.GetElementVisual(PillFill);
+            ResetPillVisual(visual);
         }
 
         /// <summary>First visual descendant with the given name (template parts).</summary>
@@ -638,7 +868,90 @@ namespace ClevoKbGui
         // ---------------------------------------------------------------- show / hide
 
         /// <summary>Tracked explicitly; the AppWindow API is not reliable after Hide.</summary>
-        public bool IsOpen => _shown && AppWindow.IsVisible;
+        public bool IsOpen => _shown;
+
+        /// <summary>Clears the pending tray-click marker (called by the tray toggle).</summary>
+        internal void ClearTrayClickPending() => _trayClickPending = false;
+
+        private bool _warmed;
+
+        /// <summary>
+        /// Realizes the flyout's XAML tree once at startup: the very first show
+        /// of a fresh window defers its layout/render pass to the next ticks
+        /// (measured ~300-400 ms of UI-thread work), which left the first tray
+        /// click staring at an empty desktop before the slide finally started.
+        /// Shown transparent and off-screen without activation for a few frames,
+        /// then hidden again; the first real open then lays out immediately.
+        /// </summary>
+        internal void WarmUp()
+        {
+            if (_warmed || _shown || _showing)
+            {
+                return;
+            }
+            _warmed = true;
+            try
+            {
+                ComputeTrayAnchor();
+                ApplyPageEnablement();
+                RenderActiveTab();
+                UpdateHeader();
+                UpdateMenuStates();
+                UpdateFooter();
+                UpdateStatusTexts();
+                _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+                var scale = Scale;
+                if (scale <= 0)
+                {
+                    return;
+                }
+                var widthDp = M.Width;
+                var width = (int)Math.Round(widthDp * scale);
+                PanelBorder.Width = widthDp;
+                var fullH = MeasureContentHeightPx();
+                if (fullH <= 0)
+                {
+                    return;
+                }
+                _contentHPx = fullH;
+                var winH = fullH + ExtraBottomPx;
+                ResetPanelOffset();
+                RootGrid.Opacity = 0;
+                AppWindow.Resize(new SizeInt32(width, winH));
+                AppWindow.Move(new PointInt32(-32000, -32000));
+                AppWindow.Show(false);
+                RootGrid.UpdateLayout();
+                var t = _dispatcher.CreateTimer();
+                t.Interval = TimeSpan.FromMilliseconds(400);
+                t.IsRepeating = false;
+                t.Tick += (_, _) =>
+                {
+                    if (!_shown && !_showing)
+                    {
+                        // The first measure of a fresh tree over-reports (753
+                        // vs the settled 667); once laid out it matches the
+                        // real content height. Size the hidden window to that
+                        // settled height so the island settles at the final
+                        // client size before the first open.
+                        var settled = MeasureContentHeightPx();
+                        if (settled > 0 && Math.Abs(settled - _contentHPx) > 1)
+                        {
+                            _contentHPx = settled;
+                            AppWindow.Resize(new SizeInt32(width, settled + ExtraBottomPx));
+                        }
+                        HideNow();
+                        App.Log($"flyout: warmup done h={settled} (first measure {fullH})");
+                    }
+                    RootGrid.Opacity = 1;
+                };
+                t.Start();
+            }
+            catch (Exception ex)
+            {
+                RootGrid.Opacity = 1;
+                App.Log("flyout: warmup failed: " + ex);
+            }
+        }
 
         /// <summary>True while the Win+A close animation is running (the window
         /// is already logically hidden and hides for real when it finishes).</summary>
@@ -650,12 +963,10 @@ namespace ClevoKbGui
             _dismissDelay.Stop();
             UninstallDismissHook();
 
-            if (_closing)
+            if (_closing || _showing)
             {
-                // Close animation already in flight: it hides the window when
-                // it lands. A second Hide must not cut it short (a tray-icon
-                // click while open deactivates the flyout first, which starts
-                // this animation, and then calls Hide again from the toggle).
+                // Close animation already in flight (it hides the window when it
+                // lands), or the flyout is mid-show: ignore.
                 return;
             }
             if (!_shown && !AppWindow.IsVisible)
@@ -664,11 +975,11 @@ namespace ClevoKbGui
             }
             _shown = false;
 
-            if (AppWindow.IsVisible && PanelLayout.Opacity > 0.05)
+            if (AppWindow.IsVisible)
             {
-                // Win+A close: slide the panel down toward the taskbar edge
-                // while fading out, then hide for real.
-                StartSlideAnimation(opening: false);
+                // Win+A close: slide the panel down behind the taskbar edge
+                // (clipped at the work-area bottom), then hide for real.
+                StartCloseSlide();
             }
             else
             {
@@ -678,323 +989,412 @@ namespace ClevoKbGui
 
         private void HideNow()
         {
-            _sizeAnim?.Stop();
-            _animMode = AnimMode.None;
-            _animatingSize = false;
-            _hideAfterAnim = false;
+            StopSizeAnimation();
+            StopSlideAnimation();
+            _slideTimer?.Stop();
             _closing = false;
-            _fadeMs = 0;
-            PanelLayout.Opacity = 1;
-            if (_panelSlide is not null)
-            {
-                _panelSlide.Y = 0;
-            }
-            _backdrop?.SetOpacity(1);
+            _slideOpen = false;
+            _slideOffsetPx = 0;
+            ResetPanelOffset();
             AppWindow.Hide();
         }
 
-        /// <summary>Re-renders, then anchors the flyout to the tray icon.</summary>
-        public void ShowAtTray()
+        private Visual PanelVisual => ElementCompositionPreview.GetElementVisual(PanelBorder);
+
+        private void ResetPanelOffset()
         {
-            _sizeAnim?.Stop();
-            _animMode = AnimMode.None;
-            _animatingSize = false;
-            _hideAfterAnim = false;
-            _closing = false;
-
-            // Batch item 3: the anchor is derived ONCE per open — from the tray
-            // icon's actual screen rect (taskbar position + orientation aware),
-            // never from the cursor. Later content resizes reuse this anchor.
-            ComputeTrayAnchor();
-            ApplyPageEnablement();
-            RenderActiveTab();
-            UpdateHeader();
-            UpdateMenuStates();
-            UpdateFooter();
-            UpdateStatusTexts();
-            // The show path already rendered exactly this layout; without this
-            // the first poll tick would rebuild again and fire a bottom-pinned
-            // resize animation off the stale pre-content position (observed:
-            // the flyout grew upward off the top of the screen).
-            _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
-
-            var width = (int)Math.Round(FlyoutWidth * Scale);
-            if (width <= 0)
-            {
-                return;
-            }
-            _lastWidthPx = width;
-
-            // Measure the full content height BEFORE showing so the panel is
-            // already at its final size on the first frame (Win+A: no
-            // grow-from-sliver). A page navigated in this call may not have
-            // applied its template until the window is shown, so the height is
-            // re-measured right after Show() — still inside this dispatcher
-            // turn, before any frame is presented.
-            var fullH = MeasureContentHeightPx();
-            if (fullH <= 0)
-            {
-                fullH = 500;
-            }
-            var slidePx = (int)Math.Round(OpenSlideDp * Scale);
-            var (fx, fy) = AnchoredPosition(width, fullH);
-            PanelLayout.Opacity = 0;
-            if (_panelSlide is not null)
-            {
-                _panelSlide.Y = slidePx;
-            }
-            _backdrop?.SetOpacity(0);
-            AppWindow.Resize(new SizeInt32(width, fullH));
-            AppWindow.Move(new PointInt32(fx, fy));
-            AppWindow.Show();
-            Activate();
-            ForceForeground();
-
             try
             {
-                RootGrid.UpdateLayout();
+                var visual = PanelVisual;
+                visual.StopAnimation("Offset.Y");
+                visual.Offset = new Vector3(0, 0, 0);
             }
             catch
             {
                 // Cosmetic-only.
             }
-            var remeasured = MeasureContentHeightPx();
-            if (remeasured > 0 && Math.Abs(remeasured - fullH) > 1)
-            {
-                fullH = remeasured;
-                (fx, fy) = AnchoredPosition(width, fullH);
-                AppWindow.Resize(new SizeInt32(width, fullH));
-                AppWindow.Move(new PointInt32(fx, fy));
-            }
-
-            // NOTE: nothing touches the main window here — the flyout must
-            // open without dragging the main window (hidden, minimized or
-            // visible) anywhere.
-            _shown = true;
-            InstallDismissHook();
-            _pollTimer.Start();
-
-            StartSlideAnimation(opening: true);
-            App.Log($"flyout: shown, foreground={GetForegroundWindow() == _hwnd} h={fullH} w={width} slide={slidePx} tid={GetCurrentThreadId()}");
-
-            _ = RefreshDataAsync();
         }
 
-        /// <summary>
-        /// Open/close slide + fade: the window stays at its final size, the
-        /// panel content starts OpenSlideDp below its resting place (clipped at
-        /// the window's bottom edge) and eases to 0 while the content and the
-        /// acrylic tint fade in (open) or out (close). Close hides the window
-        /// when the animation lands.
-        /// </summary>
-        private void StartSlideAnimation(bool opening)
-        {
-            _animMode = AnimMode.Slide;
-            _animStart = DateTime.UtcNow;
-            _sizeMs = opening ? OpenSlideMs : CloseSlideMs;
-            (_sizeX1, _sizeY1, _sizeX2, _sizeY2) = opening ? EaseEnter : EaseExit;
-            var slidePx = (int)Math.Round(OpenSlideDp * Scale);
-            _slideFromPx = opening ? slidePx : _slideCurPx;
-            _slideToPx = opening ? 0 : slidePx;
-            _slideCurPx = (int)_slideFromPx;
-            _fadeFrom = opening ? 0 : PanelLayout.Opacity;
-            _fadeTo = opening ? 1 : 0;
-            _fadeMs = opening ? OpenFadeMs : CloseFadeMs;
-            _fadeStart = _animStart;
-            _closing = !opening;
-            _hideAfterAnim = !opening;
-            _animatingSize = true;
-            EnsureAnimTimer();
-            _sizeAnim!.Start();
-        }
-
-        private void EnsureAnimTimer()
-        {
-            if (_sizeAnim is null)
-            {
-                _sizeAnim = _dispatcher.CreateTimer();
-                _sizeAnim.Interval = TimeSpan.FromMilliseconds(15);
-                _sizeAnim.IsRepeating = true;
-                _sizeAnim.Tick += (_, _) => AnimTick();
-            }
-        }
-
-        /// <summary>
-        /// Animates the window height to <paramref name="targetPx"/> with the
-        /// bottom edge pinned to the taskbar (grow: 200 ms decelerate; shrink:
-        /// 150 ms accelerate — Fluent expand/contract). Retarget-safe: a call
-        /// while an animation is running continues from the last animated
-        /// height (AppWindow.Size can lag the in-flight Resize calls).
-        /// No-op while hidden - ShowAtTray animates the entrance itself.
-        /// </summary>
-        private void AnimateFlyoutHeight(int targetPx)
-        {
-            if (!_shown || !AppWindow.IsVisible || _closing)
-            {
-                App.Log($"flyout: animate skipped to {targetPx} (shown={_shown} vis={AppWindow.IsVisible} closing={_closing})");
-                return;
-            }
-
-            if (_animMode == AnimMode.Slide)
-            {
-                return; // entrance/exit owns the panel right now
-            }
-
-            var current = _animatingSize ? _curH : AppWindow.Size.Height;
-            if (_animatingSize && Math.Abs(targetPx - _sizeTo) < 2)
-            {
-                return; // already growing/shrinking to this exact height
-            }
-            if (Math.Abs(targetPx - current) < 2)
-            {
-                return;
-            }
-
-            if (_lastWidthPx <= 0)
-            {
-                _lastWidthPx = (int)Math.Round(FlyoutWidth * Scale);
-            }
-
-            var grow = targetPx > current;
-            App.Log($"flyout: animate {current}->{targetPx} ({(grow ? "grow" : "shrink")}) op={PanelLayout.Opacity:0.00}");
-            if (_fadeMs == 0)
-            {
-                PanelLayout.Opacity = 1;
-            }
-            StartHeightAnimation(
-                current, targetPx,
-                grow ? ResizeGrowMs : ResizeShrinkMs,
-                grow ? EaseResizeIn : EaseResizeOut,
-                0, 0, 0, hideAfter: false);
-        }
-
-        /// <summary>
-        /// Starts the height animation: window height eases from
-        /// <paramref name="fromH"/> to <paramref name="toH"/> with the bottom
-        /// edge anchored.
-        /// </summary>
-        private void StartHeightAnimation(
-            int fromH, int toH, int durationMs,
-            (double X1, double Y1, double X2, double Y2) curve,
-            double fadeFrom, double fadeTo, int fadeMs, bool hideAfter)
-        {
-            _animMode = AnimMode.Height;
-            _sizeFrom = fromH;
-            _sizeTo = toH;
-            _sizeMs = Math.Max(1, durationMs);
-            (_sizeX1, _sizeY1, _sizeX2, _sizeY2) = curve;
-            _hideAfterAnim = hideAfter;
-            _animStart = DateTime.UtcNow;
-            if (fadeMs > 0)
-            {
-                // A fade is only replaced by another explicit fade; a plain
-                // height retarget keeps the in-flight fade on its own clock.
-                _fadeFrom = fadeFrom;
-                _fadeTo = fadeTo;
-                _fadeMs = fadeMs;
-                _fadeStart = _animStart;
-            }
-            _animatingSize = true;
-            _curH = fromH;
-            EnsureAnimTimer();
-            _sizeAnim!.Start();
-        }
-
-        private void AnimTick()
-        {
-            var now = DateTime.UtcNow;
-            var ms = (now - _animStart).TotalMilliseconds;
-            var p = Math.Min(1.0, ms / _sizeMs);
-            var eased = CubicBezier(_sizeX1, _sizeY1, _sizeX2, _sizeY2, p);
-
-            if (_animMode == AnimMode.Slide)
-            {
-                var offset = (int)Math.Round(_slideFromPx + (_slideToPx - _slideFromPx) * eased);
-                _slideCurPx = offset;
-                if (_panelSlide is not null)
-                {
-                    _panelSlide.Y = offset;
-                }
-                UpdateFade(now);
-                if (p >= 1)
-                {
-                    _sizeAnim?.Stop();
-                    _animatingSize = false;
-                    _animMode = AnimMode.None;
-                    if (_panelSlide is not null)
-                    {
-                        _panelSlide.Y = _slideToPx;
-                    }
-                    if (_fadeMs > 0)
-                    {
-                        PanelLayout.Opacity = _fadeTo;
-                        _backdrop?.SetOpacity(_fadeTo);
-                        _fadeMs = 0;
-                    }
-                    App.Log($"flyout: slide done offset={(int)_slideToPx} ms={(int)ms} op={PanelLayout.Opacity:0.00}");
-                    if (_hideAfterAnim)
-                    {
-                        _hideAfterAnim = false;
-                        HideNow();
-                    }
-                }
-                return;
-            }
-
-            var h = Math.Max(1, (int)Math.Round(_sizeFrom + (_sizeTo - _sizeFrom) * eased));
-            _curH = h;
-            ApplyAnimatedHeight(_lastWidthPx, h);
-            UpdateFade(now);
-
-            if (p >= 1)
-            {
-                _sizeAnim?.Stop();
-                _animatingSize = false;
-                _animMode = AnimMode.None;
-                _curH = _sizeTo;
-                if (_fadeMs > 0)
-                {
-                    // Height finished before the fade: land it on the target
-                    // so the panel is never left partially transparent.
-                    PanelLayout.Opacity = _fadeTo;
-                    _backdrop?.SetOpacity(_fadeTo);
-                    _fadeMs = 0;
-                }
-                ApplyAnimatedHeight(_lastWidthPx, _sizeTo);
-                App.Log($"flyout: anim done h={_sizeTo} ms={(int)ms} op={PanelLayout.Opacity:0.00}");
-                if (_hideAfterAnim)
-                {
-                    _hideAfterAnim = false;
-                    HideNow();
-                }
-            }
-        }
-
-        private void UpdateFade(DateTime now)
-        {
-            if (_fadeMs <= 0)
-            {
-                return;
-            }
-            var fp = Math.Min(1.0, (now - _fadeStart).TotalMilliseconds / _fadeMs);
-            var op = _fadeFrom + (_fadeTo - _fadeFrom) * fp;
-            PanelLayout.Opacity = op;
-            _backdrop?.SetOpacity(op);
-            if (fp >= 1)
-            {
-                _fadeMs = 0;
-            }
-        }
-
-        private void ApplyAnimatedHeight(int width, int height)
+        private void SetPanelOffsetY(double y)
         {
             try
             {
-                AppWindow.Resize(new SizeInt32(width, height));
+                var visual = PanelVisual;
+                visual.StopAnimation("Offset.Y");
+                visual.Offset = new Vector3(0, (float)y, 0);
+            }
+            catch
+            {
+                // Cosmetic-only.
+            }
+        }
+
+        private void EnsureSlideTimer()
+        {
+            if (_slideTimer is null)
+            {
+                _slideTimer = _dispatcher.CreateTimer();
+                _slideTimer.IsRepeating = false;
+                _slideTimer.Tick += (_, _) => OnSlideTimer();
+            }
+        }
+
+        private void OnSlideTimer()
+        {
+            if (_closing)
+            {
+                App.Log("flyout: close slide done");
+                HideNow();
+                return;
+            }
+            if (_slideOpen)
+            {
+                _slideOpen = false;
+                _slideOffsetPx = 0;
+                StopSlideAnimation();
+                SetPanelOffsetY(0);
+                App.Log("flyout: open slide done");
+                // Self-heal: if the content height measured before/during Show
+                // was wrong (e.g. a re-entrant layout pass), correct it now.
+                if (_shown && !_closing && !_showing)
+                {
+                    var measured = MeasureContentHeightPx();
+                    if (measured > 0 && Math.Abs(measured - _contentHPx) > 1)
+                    {
+                        App.Log($"flyout: self-heal height {_contentHPx}->{measured}");
+                        AnimateFlyoutSize(MeasureContentWidthPx(), measured);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Open slide (Win+A frames): panel starts fully below the window's
+        /// bottom clip edge (distance = panel height + transparent tray gap) and
+        /// slides to 0 over 215 ms with the fitted decelerate curve.
+        /// Driven per frame on the UI thread together with the window region:
+        /// the transparent window carries a DWM glass frame (shadow + 1 px
+        /// highlight) around its rectangle, so the region is clipped to the
+        /// panel's moving top edge — otherwise the frame's top line floats at
+        /// the final window top while the panel is still below it.
+        /// </summary>
+        private void StartOpenSlide(double distancePx)
+        {
+            _closing = false;
+            _slideOpen = true;
+            _slideDistancePx = distancePx;
+            _slideOffsetPx = distancePx;
+            SetPanelOffsetY(distancePx);
+            StartSlideAnimation(distancePx, 0, EaseOpen, OpenSlideMs);
+        }
+
+        /// <summary>
+        /// Close slide (Win+A frames): from the current offset to fully below
+        /// the bottom edge over 155 ms with the fitted accelerate curve.
+        /// </summary>
+        private void StartCloseSlide()
+        {
+            _closing = true;
+            _slideOpen = false;
+            double cur = _slideOffsetPx;
+            if (double.IsNaN(cur) || cur < 0)
+            {
+                cur = 0;
+            }
+            var distance = Math.Max(_slideDistancePx, _contentHPx + TrayGapPx);
+            _slideDistancePx = distance;
+            _slideOffsetPx = cur;
+            StartSlideAnimation(cur, distance, EaseClose, CloseSlideMs);
+        }
+
+        private System.Diagnostics.Stopwatch? _slideClock;
+        private double _slideFromPx, _slideToPx;
+        private int _slideDurMs;
+        private (double X1, double Y1, double X2, double Y2) _slideCurve;
+        private bool _slideHooked;
+
+        private void StartSlideAnimation(double from, double to, (double X1, double Y1, double X2, double Y2) curve, int durationMs)
+        {
+            _slideFromPx = from;
+            _slideToPx = to;
+            _slideCurve = curve;
+            _slideDurMs = durationMs;
+            _slideClock = null; // started on the first presented frame
+            if (!_slideHooked)
+            {
+                CompositionTarget.Rendering += OnSlideFrame;
+                _slideHooked = true;
+            }
+        }
+
+        private void StopSlideAnimation()
+        {
+            if (_slideHooked)
+            {
+                CompositionTarget.Rendering -= OnSlideFrame;
+                _slideHooked = false;
+            }
+            _slideClock = null;
+        }
+
+        private void OnSlideFrame(object? sender, object e)
+        {
+            if (!_slideHooked)
+            {
+                return;
+            }
+            if (_slideClock is null)
+            {
+                // Start the clock on the first presented frame: on the first
+                // open the window's show/layout commit can eat 40-60 ms before
+                // the first frame, and counting that would make the panel pop
+                // in part-way up instead of sliding from the taskbar edge.
+                _slideClock = System.Diagnostics.Stopwatch.StartNew();
+                EnsureSlideTimer();
+                _slideTimer!.Stop();
+                _slideTimer.Interval = TimeSpan.FromMilliseconds(_slideDurMs + 25);
+                _slideTimer.Start();
+            }
+            var ms = _slideClock.Elapsed.TotalMilliseconds;
+            var p = Math.Min(1.0, ms / Math.Max(1, _slideDurMs));
+            var eased = CubicBezier(_slideCurve.X1, _slideCurve.Y1, _slideCurve.X2, _slideCurve.Y2, p);
+            var off = _slideFromPx + (_slideToPx - _slideFromPx) * eased;
+            if (p >= 1.0)
+            {
+                off = _slideToPx;
+            }
+            _slideOffsetPx = off;
+            SetPanelOffsetY(off);
+            if (p >= 1.0)
+            {
+                StopSlideAnimation();
+            }
+        }
+
+        /// <summary>Re-renders, then anchors the flyout to the tray icon.</summary>
+        public void ShowAtTray()
+        {
+            if (_showing)
+            {
+                return;
+            }
+            _showing = true;
+            try
+            {
+                StopSizeAnimation();
+                StopSlideAnimation();
+                _slideTimer?.Stop();
+                _closing = false;
+                _slideOpen = false;
+
+                // Batch item 3: the anchor is derived ONCE per open — from the tray
+                // icon's actual screen rect (taskbar position + orientation aware),
+                // never from the cursor. Later content resizes reuse this anchor.
+                ComputeTrayAnchor();
+                ApplyPageEnablement();
+                RenderActiveTab();
+                UpdateHeader();
+                UpdateMenuStates();
+                UpdateFooter();
+                UpdateStatusTexts();
+                // The show path already rendered exactly this layout; without this
+                // the first poll tick would rebuild again and fire a bottom-pinned
+                // resize animation off the stale pre-content position.
+                _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+
+                var scale = Scale;
+                if (scale <= 0)
+                {
+                    return;
+                }
+                var widthDp = M.Width;
+                var width = (int)Math.Round(widthDp * scale);
+                PanelBorder.Width = widthDp;
+
+                // Measure the full content height BEFORE showing so the panel is
+                // already at its final size on the first frame. A page navigated
+                // in this call may not have applied its template until the window
+                // is shown, so the height is re-measured right after Show() —
+                // still inside this dispatcher turn, before any frame is presented.
+                var fullH = MeasureContentHeightPx();
+                if (fullH <= 0)
+                {
+                    fullH = 500;
+                }
+                var gapPx = TrayGapPx;
+                var extraBottom = ExtraBottomPx;
+                var winH = fullH + extraBottom;
+                var (fx, fy) = WindowPosition(width, fullH);
+                var distance = fullH + gapPx;
+                _contentHPx = fullH;
+                _slideDistancePx = distance;
+                _slideOffsetPx = distance;
+                ResetPanelOffset();
+                SetPanelOffsetY(distance);
+                AppWindow.Resize(new SizeInt32(width, winH));
+                AppWindow.Move(new PointInt32(fx, fy));
+                RootGrid.Opacity = 1;
+                AppWindow.Show();
+                Activate();
+                ForceForeground();
+
+                try
+                {
+                    RootGrid.UpdateLayout();
+                }
+                catch
+                {
+                    // Cosmetic-only.
+                }
+                var remeasured = MeasureContentHeightPx();
+                if (remeasured > 0 && Math.Abs(remeasured - fullH) > 1)
+                {
+                    fullH = remeasured;
+                    winH = fullH + extraBottom;
+                    (fx, fy) = WindowPosition(width, fullH);
+                    AppWindow.Resize(new SizeInt32(width, winH));
+                    AppWindow.Move(new PointInt32(fx, fy));
+                    distance = fullH + gapPx;
+                    _contentHPx = fullH;
+                    _slideDistancePx = distance;
+                    _slideOffsetPx = distance;
+                    SetPanelOffsetY(distance);
+                }
+
+                // NOTE: nothing touches the main window here — the flyout must
+                // open without dragging the main window (hidden, minimized or
+                // visible) anywhere.
+                PlaceTabPillStatic();
+                _shown = true;
+                InstallDismissHook();
+                _pollTimer.Start();
+                StartOpenSlide(distance);
+                App.Log($"flyout: shown, foreground={GetForegroundWindow() == _hwnd} h={fullH} w={width} winH={winH} slide={distance:0} tid={GetCurrentThreadId()}");
+
+                _ = RefreshDataAsync();
+            }
+            finally
+            {
+                _showing = false;
+            }
+        }
+
+        // --------------------------------------------------- height/size animation
+
+        private void StopSizeAnimation()
+        {
+            _animatingSize = false;
+            if (_renderingHooked)
+            {
+                CompositionTarget.Rendering -= OnSizeAnimFrame;
+                _renderingHooked = false;
+            }
+        }
+
+        /// <summary>
+        /// Animates the window to the measured content height (and current
+        /// page width) with the bottom edge pinned to the tray anchor. Used for
+        /// tab switches, content rebuilds and the refresh state. No-op while
+        /// hidden or during the open/close slide's own bookkeeping.
+        /// </summary>
+        private void AnimateFlyoutHeight(int targetPx)
+        {
+            if (!_shown || _closing || _showing)
+            {
+                App.Log($"flyout: animate skipped to {targetPx} (shown={_shown} closing={_closing})");
+                return;
+            }
+            AnimateFlyoutSize(MeasureContentWidthPx(), targetPx);
+        }
+
+        private void AnimateFlyoutSize(int targetW, int targetH)
+        {
+            if (!_shown || _closing || _showing || targetW <= 0 || targetH <= 0)
+            {
+                return;
+            }
+
+            var curW = _animatingSize ? _curW : AppWindow.Size.Width;
+            var curH = _animatingSize ? _curH : Math.Max(1, AppWindow.Size.Height - ExtraBottomPx);
+            if (_animatingSize && Math.Abs(targetH - _sizeToH) < 2 && Math.Abs(targetW - _sizeToW) < 2)
+            {
+                return; // already animating to this exact size
+            }
+            if (Math.Abs(targetH - curH) < 2 && Math.Abs(targetW - curW) < 2)
+            {
+                return;
+            }
+
+            var grow = targetH >= curH;
+            App.Log($"flyout: animate {curW}x{curH}->{targetW}x{targetH} ({(grow ? "grow" : "shrink")})");
+            _sizeFromW = curW;
+            _sizeToW = targetW;
+            _sizeFromH = curH;
+            _sizeToH = targetH;
+            _curW = curW;
+            _curH = curH;
+            _sizeMs = grow ? ResizeGrowMs : ResizeShrinkMs;
+            (_sizeX1, _sizeY1, _sizeX2, _sizeY2) = grow ? EaseResizeIn : EaseResizeOut;
+            _animStart = DateTime.UtcNow;
+            _animatingSize = true;
+            _animFrames = 0;
+            _lastAppliedW = -1;
+            _lastAppliedH = -1;
+            if (!_renderingHooked)
+            {
+                CompositionTarget.Rendering += OnSizeAnimFrame;
+                _renderingHooked = true;
+            }
+        }
+
+        private void OnSizeAnimFrame(object? sender, object e)
+        {
+            if (!_animatingSize)
+            {
+                StopSizeAnimation();
+                return;
+            }
+            var ms = (DateTime.UtcNow - _animStart).TotalMilliseconds;
+            var p = Math.Min(1.0, ms / Math.Max(1, _sizeMs));
+            var eased = CubicBezier(_sizeX1, _sizeY1, _sizeX2, _sizeY2, p);
+            var w = Math.Max(1, (int)Math.Round(_sizeFromW + (_sizeToW - _sizeFromW) * eased));
+            var h = Math.Max(1, (int)Math.Round(_sizeFromH + (_sizeToH - _sizeFromH) * eased));
+            if (p >= 1.0)
+            {
+                w = _sizeToW;
+                h = _sizeToH;
+            }
+            _curW = w;
+            _curH = h;
+            ApplyAnimatedSize(w, h);
+            _animFrames++;
+            if (p >= 1.0)
+            {
+                StopSizeAnimation();
+                _contentHPx = _sizeToH;
+                App.Log($"flyout: anim done {w}x{h} ms={(int)ms} frames={_animFrames}");
+            }
+        }
+
+        private void ApplyAnimatedSize(int contentW, int contentH)
+        {
+            var winH = contentH + ExtraBottomPx;
+            if (_lastAppliedW == contentW && _lastAppliedH == winH)
+            {
+                return;
+            }
+            _lastAppliedW = contentW;
+            _lastAppliedH = winH;
+            try
+            {
                 if (_anchorValid)
                 {
-                    var (x, y) = AnchoredPosition(width, height);
-                    AppWindow.Move(new PointInt32(x, y));
+                    var (x, y) = WindowPosition(contentW, contentH);
+                    SetWindowPos(_hwnd, IntPtr.Zero, x, y, contentW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                else
+                {
+                    AppWindow.Resize(new SizeInt32(contentW, winH));
                 }
             }
             catch
@@ -1048,6 +1448,8 @@ namespace ClevoKbGui
             return SampleY(u);
         }
 
+        private int MeasureContentWidthPx() => Math.Max(1, (int)Math.Round(M.Width * Scale));
+
         /// <summary>Height in physical pixels for the current content, clamped to the monitor.</summary>
         private int MeasureContentHeightPx()
         {
@@ -1056,9 +1458,10 @@ namespace ClevoKbGui
                 if (RootGrid.XamlRoot is null)
                 {
                     // Not connected to the visual tree yet (first open, before Show).
-                    return AppWindow.Size.Height;
+                    return _contentHPx > 0 ? (int)Math.Round(_contentHPx) : AppWindow.Size.Height;
                 }
                 var scale = Scale;
+                var widthDp = M.Width;
                 DisplayArea area;
                 try
                 {
@@ -1081,7 +1484,7 @@ namespace ClevoKbGui
                 // Measure UNCONSTRAINED: DesiredSize after a window arrange is
                 // capped by the current client rect, which would compound the
                 // window smaller on every open (observed as a shrink loop).
-                RootGrid.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
+                RootGrid.Measure(new Size(widthDp, double.PositiveInfinity));
                 var natural = RootGrid.DesiredSize.Height;
 
                 if (pageScroll is not null && natural * scale > maxH)
@@ -1091,15 +1494,20 @@ namespace ClevoKbGui
                     // header off-screen.
                     var overflowDp = natural - maxH / scale;
                     pageScroll.MaxHeight = Math.Max(120, pageScroll.DesiredSize.Height - overflowDp);
-                    RootGrid.Measure(new Size(FlyoutWidth, double.PositiveInfinity));
+                    RootGrid.Measure(new Size(widthDp, double.PositiveInfinity));
                 }
 
-                return (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, maxH));
+                var measured = (int)Math.Round(Math.Min(RootGrid.DesiredSize.Height * scale, maxH));
+                if (measured >= maxH && _contentHPx > 0 && _contentHPx < maxH - 120)
+                {
+                    App.Log($"flyout: measure clamped natural={natural:0.#}dp maxH={maxH}px prev={_contentHPx:0}px");
+                }
+                return measured;
             }
             catch (Exception ex)
             {
                 App.Log("flyout: measure height failed: " + ex.GetType().Name + ": " + ex.Message);
-                return AppWindow.Size.Height;
+                return _contentHPx > 0 ? (int)Math.Round(_contentHPx) : AppWindow.Size.Height;
             }
         }
 
@@ -1116,15 +1524,14 @@ namespace ClevoKbGui
             try
             {
                 var height = MeasureContentHeightPx();
-                var scale = Scale;
-                var width = (int)Math.Round(FlyoutWidth * scale);
+                var width = MeasureContentWidthPx();
                 if (width <= 0 || height <= 0)
                 {
                     return;
                 }
 
-                _lastWidthPx = width;
-                AppWindow.Resize(new SizeInt32(width, height));
+                _contentHPx = height;
+                AppWindow.Resize(new SizeInt32(width, height + ExtraBottomPx));
             }
             catch
             {
@@ -1202,42 +1609,44 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Window position for a given size, anchored to the stored tray-icon
-        /// rect: the bottom edge stays pinned above the icon on the standard
-        /// bottom taskbar, which is what lets the flyout grow up from and
-        /// shrink back into the taskbar while the content stays put.
+        /// Window position for a given panel size, anchored to the stored tray-icon
+        /// rect: on the standard bottom taskbar the window's bottom edge sits on
+        /// the taskbar top (icon top) and carries a transparent TrayGapPx strip
+        /// below the panel, so the panel floats TrayGapPx above the taskbar like
+        /// the mockup and the open/close slide is clipped at the taskbar top.
         /// </summary>
-        private (int X, int Y) AnchoredPosition(int width, int height)
+        private (int X, int Y) WindowPosition(int panelW, int panelH)
         {
             var centerX = (_iconLeft + _iconRight) / 2;
             var centerY = (_iconTop + _iconBottom) / 2;
             var gap = TrayGapPx;
+            var winH = panelH + ExtraBottomPx;
             int x, y;
             switch (_anchorEdge)
             {
                 case TrayEdge.Top:
-                    x = centerX - width / 2;
+                    x = centerX - panelW / 2;
                     y = _iconBottom + gap;
                     break;
                 case TrayEdge.Left:
                     x = _iconRight + gap;
-                    y = centerY - height / 2;
+                    y = centerY - panelH / 2;
                     break;
                 case TrayEdge.Right:
-                    x = _iconLeft - gap - width;
-                    y = centerY - height / 2;
+                    x = _iconLeft - gap - panelW;
+                    y = centerY - panelH / 2;
                     break;
                 default: // Bottom (the standard taskbar)
-                    x = centerX - width / 2;
-                    y = _iconTop - gap - height;
+                    x = centerX - panelW / 2;
+                    y = _iconTop - winH;
                     break;
             }
 
             // Clamp into the monitor's work area so nothing lands off-screen.
-            var center = new PointInt32(x + width / 2, y + height / 2);
+            var center = new PointInt32(x + panelW / 2, y + winH / 2);
             var work = DisplayArea.GetFromPoint(center, DisplayAreaFallback.Nearest).WorkArea;
-            x = Math.Clamp(x, work.X, work.X + work.Width - width);
-            y = Math.Clamp(y, work.Y, work.Y + work.Height - height);
+            x = Math.Clamp(x, work.X, work.X + work.Width - panelW);
+            y = Math.Clamp(y, work.Y, work.Y + work.Height - winH);
             return (x, y);
         }
 
@@ -1254,7 +1663,8 @@ namespace ClevoKbGui
                 }
 
                 var size = AppWindow.Size;
-                var (x, y) = AnchoredPosition(size.Width, size.Height);
+                var panelH = Math.Max(1, size.Height - ExtraBottomPx);
+                var (x, y) = WindowPosition(size.Width, panelH);
                 AppWindow.Move(new PointInt32(x, y));
             }
             catch
@@ -1752,9 +2162,9 @@ namespace ClevoKbGui
                 Style = (Style)Application.Current.Resources[m.SliderStyle],
                 Margin = new Thickness(0, 0, m.SliderRightMargin, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                ThumbToolTipValueConverter = new TraySliderValueConverter { Format = "{0:0}%" },
             };
             AutomationProperties.SetName(slider, "Fan increment");
-            ToolTipService.SetToolTip(slider, "Fan increment");
             slider.ValueChanged += LaptopFanOffset_ValueChanged;
 
             Grid.SetColumn(icon, 0);
@@ -1818,7 +2228,7 @@ namespace ClevoKbGui
         private FrameworkElement BuildOsdSection()
         {
             var m = M;
-            var grid = new Grid { ColumnSpacing = m.HeaderIconGap, Height = m.ToggleRowH };
+            var grid = ToggleRowGrid(m);
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1850,7 +2260,34 @@ namespace ClevoKbGui
             return grid;
         }
 
-        /// <summary>Mockup toggle switch: styled per page (40x20 / 36.5x18).</summary>
+        /// <summary>
+        /// Row grid for a header with a stock ToggleSwitch. The stock control
+        /// is 40 tall (10 px transparent margins above/below its 20 px track);
+        /// the row is laid out at ToggleRowH with the extra height folded into
+        /// negative top/bottom margins, so the control gets its full 40 px
+        /// (never clipped to the row height) while the row still occupies
+        /// exactly ToggleRowH in the section rhythm and the track stays
+        /// centred on the mockup's row.
+        /// </summary>
+        private static Grid ToggleRowGrid(FlyoutMetrics m)
+        {
+            var extra = Math.Max(0, 40 - m.ToggleRowH);
+            return new Grid
+            {
+                ColumnSpacing = m.HeaderIconGap,
+                Height = m.ToggleRowH + extra,
+                Margin = new Thickness(0, -extra / 2, 0, -extra / 2),
+            };
+        }
+
+        /// <summary>
+        /// Stock WinUI 3 ToggleSwitch (40x20 track, 12 px knob, built-in
+        /// press/toggle/drag animations). The stock template reserves a 12 px
+        /// gap before its On/Off content column; with empty content that gap is
+        /// folded into a negative right margin so the track's right edge lands
+        /// exactly on the row's right edge (the control's layout box is 52 px
+        /// wide, 12 px of which sit in the panel padding).
+        /// </summary>
         private ToggleSwitch CreateToggle(bool isOn, bool controlsEnabled)
         {
             return new ToggleSwitch
@@ -1858,6 +2295,7 @@ namespace ClevoKbGui
                 Style = (Style)Application.Current.Resources[M.ToggleStyle],
                 OnContent = string.Empty,
                 OffContent = string.Empty,
+                Margin = new Thickness(0, 0, -12, 0),
                 IsEnabled = controlsEnabled,
                 IsOn = isOn,
             };
@@ -2073,7 +2511,7 @@ namespace ClevoKbGui
         private FrameworkElement BuildBlockHeader(BlockRefs b, BlockKind kind, string title, bool controlsEnabled, bool unified)
         {
             var m = M;
-            var header = new Grid { ColumnSpacing = m.HeaderIconGap, Height = m.ToggleRowH };
+            var header = ToggleRowGrid(m);
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -2162,6 +2600,7 @@ namespace ClevoKbGui
                     Style = (Style)Application.Current.Resources[m.SliderStyle],
                     Margin = new Thickness(0, 0, m.SliderRightMargin, 0),
                     IsEnabled = controlsEnabled,
+                    ThumbToolTipValueConverter = new TraySliderValueConverter { Format = "{0:0}%" },
                 };
                 brightness.ValueChanged += (_, _) =>
                 {
@@ -2175,6 +2614,11 @@ namespace ClevoKbGui
                         if (raw != State.ExternalBrightness)
                         {
                             State.ExternalBrightness = raw;
+                            if (raw > 0)
+                            {
+                                _extLastBrightness = raw;
+                                _extBacklightOn = true;
+                            }
                             QueueExternalApply();
                         }
                     }
@@ -2202,6 +2646,7 @@ namespace ClevoKbGui
                         Style = (Style)Application.Current.Resources[m.SliderStyle],
                         Margin = new Thickness(0, 0, m.SliderRightMargin, 0),
                         IsEnabled = controlsEnabled,
+                        ThumbToolTipValueConverter = new TraySliderValueConverter { Format = "{0:0}%" },
                     }
                     : new Slider
                     {
@@ -2212,6 +2657,7 @@ namespace ClevoKbGui
                         Style = (Style)Application.Current.Resources[m.SliderStyle],
                         Margin = new Thickness(0, 0, m.SliderRightMargin, 0),
                         IsEnabled = controlsEnabled,
+                        ThumbToolTipValueConverter = new TraySliderValueConverter { Format = "{0:0.##}×" },
                     };
                 speed.ValueChanged += (_, _) =>
                 {
@@ -2601,9 +3047,21 @@ namespace ClevoKbGui
 
                 _extBacklightOn = on;
                 // No firmware toggle id exists (Nov 15 finding): brightness 0 is
-                // the off state; the slider value is preserved for restore.
-                var brightness = on ? Math.Clamp(State.ExternalBrightness, 0, 255) : 0;
-                _ = ApplyExternalBrightnessNow(brightness);
+                // the off state. The device reads back 0 while off, so the last
+                // lit brightness is remembered and restored when switched on.
+                if (on)
+                {
+                    var restore = State.ExternalBrightness > 0 ? State.ExternalBrightness : _extLastBrightness;
+                    _ = ApplyExternalBrightnessNow(Math.Clamp(restore, 1, 255));
+                }
+                else
+                {
+                    if (State.ExternalBrightness > 0)
+                    {
+                        _extLastBrightness = State.ExternalBrightness;
+                    }
+                    _ = ApplyExternalBrightnessNow(0);
+                }
                 return;
             }
 
@@ -2716,6 +3174,10 @@ namespace ClevoKbGui
                     if (bright.HasValue)
                     {
                         _extBacklightOn = bright.Value > 0;
+                        if (bright.Value > 0)
+                        {
+                            _extLastBrightness = bright.Value;
+                        }
                     }
 
                     // While sync is on the tick owns the device values; read-back
@@ -2748,11 +3210,11 @@ namespace ClevoKbGui
 
             if (rebuildAfter)
             {
-                _dispatcher.TryEnqueue(() =>
-                {
-                    _blockSignature = ""; // force a rebuild with the fresh data
-                    PollTick();
-                });
+                // Do not force a rebuild here: on the show path this ran ~80 ms
+                // into the open slide and re-rendered the whole page mid-motion.
+                // PollTick syncs the fresh values in place when the layout
+                // signature is unchanged and only rebuilds when it changed.
+                _dispatcher.TryEnqueue(() => PollTick());
             }
         }
 
@@ -2990,12 +3452,6 @@ namespace ClevoKbGui
     [DllImport("dwmapi.dll")]
     private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
 
-    /// <summary>
-    /// A frameless window loses the standard drop shadow; a sliver of extended
-    /// frame brings it back so the flyout visibly floats over the taskbar
-    /// instead of looking pasted on. The 1px margins sit behind the acrylic
-    /// and should not paint any line (verified on-screen).
-    /// </summary>
     private static void EnableShadow(IntPtr hwnd)
     {
         try
@@ -3006,6 +3462,88 @@ namespace ClevoKbGui
         catch
         {
             // Cosmetic-only.
+        }
+    }
+
+    /// <summary>
+    /// WinUI 3 islands paint an opaque (black) background, which would show as
+    /// a black rectangle behind the panel while it slides inside the window.
+    /// Two pieces remove it (the community WinUI3 transparent-window recipe):
+    /// DWM blur-behind with a 1 px region makes the Win32 window surface
+    /// transparent, and a transparent color brush as the window's composition
+    /// backdrop removes the XAML island's opaque background. The panel keeps
+    /// its own in-app AcrylicBrush.
+    /// </summary>
+    private void EnableTransparentSurface()
+    {
+        try
+        {
+            var region = CreateRectRgn(-2, -2, -1, -1);
+            var bb = new DWM_BLURBEHIND
+            {
+                dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                fEnable = true,
+                hRgnBlur = region,
+            };
+            var hr = DwmEnableBlurBehindWindow(_hwnd, ref bb);
+            if (region != IntPtr.Zero)
+            {
+                DeleteObject(region);
+            }
+            App.Log($"flyout: blur-behind hr=0x{hr:X8}");
+        }
+        catch (Exception ex)
+        {
+            App.Log("flyout: blur-behind failed: " + ex.Message);
+        }
+        try
+        {
+            SystemBackdrop = new TransparentWindowBackdrop(RootGrid);
+        }
+        catch (Exception ex)
+        {
+            App.Log("flyout: transparent backdrop failed: " + ex.Message);
+        }
+    }
+
+    private sealed class TransparentWindowBackdrop : SystemBackdrop
+    {
+        private readonly UIElement _root;
+        private Windows.UI.Composition.Compositor? _compositor;
+        private Windows.UI.Composition.CompositionBrush? _clearBrush;
+
+        public TransparentWindowBackdrop(UIElement root)
+        {
+            _root = root;
+        }
+
+        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop connectedTarget, XamlRoot xamlRoot)
+        {
+            try
+            {
+                // The window's backdrop target takes a Windows.UI.Composition
+                // brush (the legacy interop type WinUI uses for SystemBackdrop).
+                _compositor ??= new Windows.UI.Composition.Compositor();
+                _clearBrush = _compositor.CreateColorBrush(Windows.UI.Color.FromArgb(0, 255, 255, 255));
+                connectedTarget.SystemBackdrop = _clearBrush;
+                App.Log("flyout: transparent backdrop connected");
+            }
+            catch (Exception ex)
+            {
+                App.Log("flyout: transparent backdrop connect failed: " + ex.Message);
+            }
+        }
+
+        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
+        {
+            try
+            {
+                disconnectedTarget.SystemBackdrop = null;
+            }
+            catch
+            {
+                // Cosmetic-only.
+            }
         }
     }
 
@@ -3180,6 +3718,33 @@ namespace ClevoKbGui
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private const uint DWM_BB_ENABLE = 0x00000001;
+        private const uint DWM_BB_BLURREGION = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DWM_BLURBEHIND
+        {
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.Bool)] public bool fEnable;
+            public IntPtr hRgnBlur;
+            [MarshalAs(UnmanagedType.Bool)] public bool fTransitionOnMaximized;
+        }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref DWM_BLURBEHIND blurBehind);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+
         private void InstallDismissHook()
         {
             if (_mouseHook != IntPtr.Zero)
@@ -3234,9 +3799,24 @@ namespace ClevoKbGui
                     var click = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                     var pos = AppWindow.Position;
                     var size = AppWindow.Size;
+                    // The bottom-anchored window carries a transparent TrayGapPx
+                    // strip below the panel (window bottom = taskbar top); clicks
+                    // there are outside the visible panel.
+                    var panelBottom = pos.Y + size.Height - ExtraBottomPx;
                     var inside = click.X >= pos.X && click.X < pos.X + size.Width
-                              && click.Y >= pos.Y && click.Y < pos.Y + size.Height;
-                    if (!inside && !IsOurPopupAt(click.X, click.Y))
+                              && click.Y >= pos.Y && click.Y < panelBottom;
+                    var onTrayIcon = _anchorValid
+                                  && click.X >= _iconLeft - 2 && click.X <= _iconRight + 2
+                                  && click.Y >= _iconTop - 2 && click.Y <= _iconBottom + 2;
+                    if (onTrayIcon)
+                    {
+                        // Our own tray icon: TrayIcon raises LeftClickRequested on
+                        // mouse-up and toggles the flyout; neither the dismiss
+                        // timer nor the deactivation may close it first.
+                        _trayClickPending = true;
+                        _trayClickAt = DateTime.UtcNow;
+                    }
+                    else if (!inside && !IsOurPopupAt(click.X, click.Y))
                     {
                         App.Log("flyout: dismissed (outside click)");
                         _dismissDelay.Stop();

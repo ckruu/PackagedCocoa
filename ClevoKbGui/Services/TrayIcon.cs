@@ -4,12 +4,12 @@ using System.Runtime.InteropServices;
 namespace ClevoKbGui.Services;
 
 /// <summary>
-/// System tray icon (Win32 Shell_NotifyIcon). Left clicks (single or double —
-/// the shell reports the second click of a double-click as WM_LBUTTONDBLCLK
-/// instead of WM_LBUTTONUP) raise LeftClickRequested to toggle the flyout;
-/// right click raises RightClickRequested with the screen cursor position for
-/// the context menu (standard Windows tray-icon convention, distinct from the
-/// left-click flyout).
+/// System tray icon (Win32 Shell_NotifyIcon). Left clicks raise
+/// LeftClickRequested to toggle the flyout. A double-click arrives as
+/// WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP: the first UP toggles and the
+/// DBLCLK/UP pair of the second click is swallowed so one gesture is one
+/// toggle. Right click raises RightClickRequested with the screen cursor
+/// position for the context menu.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
@@ -35,6 +35,7 @@ public sealed class TrayIcon : IDisposable
     private IntPtr _hIcon;
     private uint _taskbarCreatedMsg;
     private bool _created;
+    private bool _swallowNextUp;
 
     /// <summary>Raised on any left click (toggle the flyout).</summary>
     public event Action? LeftClickRequested;
@@ -187,9 +188,21 @@ public sealed class TrayIcon : IDisposable
         if (msg == (uint)WM_TRAYICON)
         {
             var mouseMsg = (int)lParam & 0xFFFF;
-            if (mouseMsg is WM_LBUTTONUP or WM_LBUTTONDBLCLK)
+            if (mouseMsg == WM_LBUTTONDBLCLK)
             {
-                LeftClickRequested?.Invoke();
+                // Second click of a double-click: the first UP already toggled.
+                _swallowNextUp = true;
+            }
+            else if (mouseMsg == WM_LBUTTONUP)
+            {
+                if (_swallowNextUp)
+                {
+                    _swallowNextUp = false;
+                }
+                else
+                {
+                    LeftClickRequested?.Invoke();
+                }
             }
             else if (mouseMsg == WM_RBUTTONUP)
             {

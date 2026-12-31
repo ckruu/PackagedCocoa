@@ -8,15 +8,22 @@
     mc:Ignorable="d">
 
     <!-- Windows 11 Action Center / Quick Settings shell (tray mockups):
-         360 DIP wide, acrylic panel with a 1 px ControlStrokeColorSecondary
-         ring, header row (mug icon + app name + Laptop/Keyboards text tabs
-         with the accent underline), tab content, and a footer bar (48 px on
-         the Keyboards mockup, 43 px on the Laptop mockup). Header/footer
-         sizes are applied per page from TrayFlyoutWindow.ApplyChrome so each
-         page matches its mockup 1:1. -->
+         Laptop page 395 DIP wide (mockup 790 px at 2x), Keyboards page 361 DIP
+         (mockup 361 px at 1x); acrylic panel painted INSIDE PanelBorder (in-app
+         AcrylicBrush) so the panel + its material slide together and clip at the
+         window's bottom edge (taskbar top) exactly like Win+A Control Center.
+         1 px ControlStrokeColorSecondary ring, header row (mug icon + app name +
+         Laptop/Keyboards text tabs with the animated accent pill), tab content,
+         footer bar. Header/footer sizes come per page from
+         TrayFlyoutWindow.ApplyChrome. PanelBorder's layout offset is (0,0) in
+         RootGrid (the 12 DIP gap above the taskbar is transparent window area
+         below it on the bottom anchor) so its hand-off Visual.Offset.Y carries
+         the Win+A open/close slide. -->
     <Grid x:Name="RootGrid" Background="Transparent">
         <Border x:Name="PanelBorder"
-                Background="Transparent"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Background="{ThemeResource FlyoutPanelAcrylicBrush}"
                 BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}"
                 BorderThickness="1"
                 CornerRadius="8">
@@ -78,6 +85,33 @@
                                   VerticalAlignment="Top"
                                   Content="Keyboards"
                                   Click="TabButton_Click" />
+                    <!-- Single selection pill under the active tab, animated
+                         between Laptop and Keyboards with the WinUI
+                         NavigationView top-mode indicator recipe (stretch to
+                         bridge, then contract). Positioned by TrayFlyoutWindow
+                         (Canvas.Left/Top + Width); composition transforms are
+                         applied to its hand-off visual. -->
+                    <Canvas Grid.ColumnSpan="5"
+                            x:Name="TabPillCanvas"
+                            IsHitTestVisible="False"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch">
+                        <!-- Container sits at the active tab's position; PillFill is
+                             the visible accent pill. The composition animation runs
+                             on PillFill's own visual (layout offset 0,0 inside the
+                             container), so the layout passes of the tab-switch size
+                             animation cannot reset the animated Offset.X/Scale.X
+                             (the NavigationView recipe animates a stationary child
+                             indicator for the same reason). -->
+                        <Border x:Name="TabPill"
+                                Height="3"
+                                Width="24"
+                                Background="Transparent">
+                            <Border x:Name="PillFill"
+                                    CornerRadius="1.5"
+                                    Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                        </Border>
+                    </Canvas>
                 </Grid>
 
                 <!-- Tab content. The Laptop page owns the profile / fan /

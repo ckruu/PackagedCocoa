@@ -64,6 +64,7 @@ namespace ClevoKbGui
         private DispatcherQueueTimer? _previewTimer;
         private TrayIcon? _tray;
         private TrayFlyoutWindow? _flyout;
+        private DateTime _lastTrayLeftClickUtc;
         private OsdWindow? _osd;
         private Services.HotkeyOsdService? _osdService;
         private Services.LockKeyMonitor? _lockKeys;
@@ -526,6 +527,8 @@ namespace ClevoKbGui
 
         private void OnRevealCompleted(object? sender, object e) => FinishReveal();
 
+        private bool _flyoutWarmupScheduled;
+
         private void FinishReveal()
         {
             SplashRing.IsActive = false;
@@ -536,6 +539,44 @@ namespace ClevoKbGui
             Nav.Opacity = 1;
             Nav.RenderTransform = null;
             App.Log($"splash: reveal complete +{App.StartupClock.ElapsedMilliseconds}ms");
+            ScheduleFlyoutWarmup();
+        }
+
+        /// <summary>
+        /// Realizes the tray flyout once, shortly after the shell is up, so the
+        /// first tray click opens instantly instead of paying the fresh window's
+        /// first layout/render pass (previously ~300-400 ms before the slide).
+        /// </summary>
+        private void ScheduleFlyoutWarmup()
+        {
+            if (_flyoutWarmupScheduled)
+            {
+                return;
+            }
+            _flyoutWarmupScheduled = true;
+            try
+            {
+                var t = DispatcherQueue.CreateTimer();
+                t.Interval = TimeSpan.FromMilliseconds(700);
+                t.IsRepeating = false;
+                t.Tick += (_, _) =>
+                {
+                    try
+                    {
+                        _flyout ??= new TrayFlyoutWindow(this);
+                        _flyout.WarmUp();
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log("tray flyout warmup FAILED: " + ex);
+                    }
+                };
+                t.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Log("tray flyout warmup schedule failed: " + ex.Message);
+            }
         }
 
         /// <summary>One CompositionTarget.Rendering tick (bounded so a missing frame never stalls startup).</summary>
@@ -920,16 +961,31 @@ namespace ClevoKbGui
 
         /// <summary>Shows or hides the tray flyout (tray icon left click).</summary>
         private void ToggleTrayFlyout()
-        {            try
+        {
+            try
             {
+                // TrayIcon already collapses a double-click into one toggle
+                // (it swallows the DBLCLK/UP pair of the second click); this is
+                // only a safety net against a duplicate UP.
+                var now = DateTime.UtcNow;
+                if ((now - _lastTrayLeftClickUtc).TotalMilliseconds < 150)
+                {
+                    return;
+                }
+                _lastTrayLeftClickUtc = now;
+
                 _flyout ??= new TrayFlyoutWindow(this);
+                _flyout.ClearTrayClickPending();
                 _trayMenu?.Hide();
-                if (_flyout.IsOpen || _flyout.IsClosing)
+                if (_flyout.IsOpen)
                 {
                     _flyout.Hide();
                 }
-                else
+                else if (!_flyout.IsClosing)
                 {
+                    // While the close slide is still running (e.g. the
+                    // deactivation close started on mouse-down of this very
+                    // click) let it finish instead of flickering back open.
                     _flyout.ShowAtTray();
                 }
             }
