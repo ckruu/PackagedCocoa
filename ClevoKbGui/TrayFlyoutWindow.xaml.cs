@@ -849,12 +849,10 @@ namespace ClevoKbGui
             return null;
         }
 
-        /// <summary>Footer power button shows on the Laptop page only (mockups).</summary>
+        /// <summary>Footer power button is available on both pages (it exits the app).</summary>
         private void UpdateFooter()
         {
-            PowerButton.Visibility = _onLaptopTab && State.TrayShowLaptopPage
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            PowerButton.Visibility = Visibility.Visible;
         }
 
         /// <summary>Re-applies the tray layout after Settings changed pages/order/visibility.</summary>

@@ -148,8 +148,8 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Footer bar on the flyout base: menu + refresh (+ power on the
-                     Laptop page). Translucent tint over the acrylic (the mockup
+                <!-- Footer bar on the flyout base: menu + refresh + power on
+                     both pages. Translucent tint over the acrylic (the mockup
                      footer is slightly darker than the panel, not a solid band),
                      rounded bottom corners, ghost icon buttons. Height, button
                      size and icon size come from ApplyChrome (mockups: 48 px
