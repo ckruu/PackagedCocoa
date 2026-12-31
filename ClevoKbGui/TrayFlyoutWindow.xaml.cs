@@ -870,6 +870,8 @@ namespace ClevoKbGui
         /// icon at all when off) — the stock ToggleMenuFlyoutItem template
         /// reserved a separate check column leaving stray whitespace.
         /// </summary>
+        private void RootMenu_Opening(object sender, object e) => UpdateMenuStates();
+
         private void UpdateMenuStates()
         {
             var helperRunning = HelperProcess.IsRunning(out _);
@@ -880,7 +882,7 @@ namespace ClevoKbGui
             {
                 _lastStartupCheck = checkedNow;
                 RunAtStartupItem.Icon = checkedNow
-                    ? new FontIcon { Glyph = "\uE73E" } // CheckMark
+                    ? new FontIcon { Glyph = "\uE73E", FontSize = 16 } // CheckMark in the icon slot
                     : null;
             }
         }
@@ -1263,34 +1265,13 @@ namespace ClevoKbGui
                 return;
             }
 
-            int? dgpuAction = null;
-            if (profile == 1 && State.DgpuEnabled)
+            var (applied, dgpuAction) = await HardwareActions.ApplyProfileAsync(State, profile, ConfirmLaptopPowerSavingAsync);
+            if (!applied)
             {
-                if (State.DgpuAskBeforeSwitch)
-                {
-                    var confirmed = await ConfirmLaptopPowerSavingAsync();
-                    if (confirmed is null)
-                    {
-                        SyncLaptopProfile();
-                        return;
-                    }
-
-                    if (confirmed.Value.DontAsk)
-                    {
-                        State.DgpuAskBeforeSwitch = false;
-                    }
-                }
-
-                State.DgpuEnabled = false;
-                dgpuAction = 0;
-            }
-            else if (profile != 1 && !State.DgpuEnabled)
-            {
-                State.DgpuEnabled = true;
-                dgpuAction = 1;
+                SyncLaptopProfile();
+                return;
             }
 
-            State.PowerProfile = profile;
             _shell.SaveState(applyLighting: false);
             HardwareBridge.SendProfile(profile, dgpuAction);
             _shell.SyncPageState();

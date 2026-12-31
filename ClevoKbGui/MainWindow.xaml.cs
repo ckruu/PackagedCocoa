@@ -922,10 +922,12 @@ namespace ClevoKbGui
 
         /// <summary>
         /// Tray icon RIGHT click opens a real WinUI <see cref="MenuFlyout"/> at
-        /// the cursor with the same actions as the "..." menu. A MenuFlyout
-        /// needs a *visible* XamlRoot owner (a hidden main window renders
-        /// nothing), so a tiny transparent <see cref="TrayMenuHost"/> is shown at
-        /// the cursor purely as the anchor, then hidden when the menu closes.
+        /// the cursor: the user's mockup (power profiles, OSD, Helper actions,
+        /// Run at startup, Open, Close) at the Windows 11 "new" context menu
+        /// metrics. A MenuFlyout needs a *visible* XamlRoot owner (a hidden
+        /// main window renders nothing), so a tiny transparent
+        /// <see cref="TrayMenuHost"/> is shown at the cursor purely as the
+        /// anchor, then hidden when the menu closes.
         /// </summary>
         private async void ShowTrayContextMenu(int x, int y)
         {
@@ -950,71 +952,20 @@ namespace ClevoKbGui
         }
 
         private MenuFlyout? _trayMenu;
-        private ToggleMenuFlyoutItem? _trayStartupItem;
         private TrayMenuHost? _menuHost;
+        private ToggleMenuFlyoutItem? _trayOsdItem;
+        private ToggleMenuFlyoutItem? _trayStartupItem;
+        private MenuFlyoutItem? _trayStartHelperItem;
+        private MenuFlyoutItem? _trayTerminateHelperItem;
+        private readonly List<(int Profile, ToggleMenuFlyoutItem Item)> _trayProfileItems = new();
 
-        /// <summary>Builds the tray right-click menu (built once, reused).</summary>
-        private MenuFlyout BuildTrayMenu()
-        {
-            var menu = new MenuFlyout();
+        // Item MinWidth + 2px presenter border = the mockup's menu width at 2x:
+        // 231 + 2 = 233 for the right-click root, 212 + 2 = 214 for the flyout
+        // "..." root and the Helper actions submenus.
+        private const double TrayRootItemMinWidth = 231;
+        private const double TraySubItemMinWidth = 212;
 
-            var openItem = new MenuFlyoutItem
-            {
-                Text = "Open PackagedCocoa",
-                Icon = TrayMenuIcon("\uE8A7"),
-            };
-            openItem.Click += (_, _) => ShowFromTray();
-            menu.Items.Add(openItem);
-            menu.Items.Add(new MenuFlyoutSeparator());
-
-            var helperMenu = new MenuFlyoutSubItem
-            {
-                Text = "Helper actions",
-                Icon = TrayMenuIcon("\uE8B7"),
-            };
-            var startItem = new MenuFlyoutItem { Text = "Start", Icon = TrayMenuIcon("\uE768") };
-            startItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.EnsureRunning);
-            var restartItem = new MenuFlyoutItem { Text = "Restart", Icon = TrayMenuIcon("\uE72C") };
-            restartItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.Restart);
-            var terminateItem = new MenuFlyoutItem { Text = "Terminate", Icon = TrayMenuIcon("\uE711") };
-            terminateItem.Click += (_, _) => _ = System.Threading.Tasks.Task.Run(Services.HelperProcess.Stop);
-            helperMenu.Items.Add(startItem);
-            helperMenu.Items.Add(restartItem);
-            helperMenu.Items.Add(terminateItem);
-            menu.Items.Add(helperMenu);
-            menu.Items.Add(new MenuFlyoutSeparator());
-
-            _trayStartupItem = new ToggleMenuFlyoutItem
-            {
-                Text = "Run at startup",
-                IsChecked = State.RestoreOnBoot,
-            };
-            // ToggleMenuFlyoutItem flips IsChecked before Click fires.
-            _trayStartupItem.Click += (_, _) => SetRunAtStartup(_trayStartupItem.IsChecked);
-            menu.Items.Add(_trayStartupItem);
-            menu.Items.Add(new MenuFlyoutSeparator());
-
-            var closeItem = new MenuFlyoutItem { Text = "Close", Icon = TrayMenuIcon("\uE711") };
-            closeItem.Click += (_, _) => ExitApplication(stopHelper: true);
-            menu.Items.Add(closeItem);
-
-            // Keep the check + helper-dependent enablement in step per open.
-            menu.Opening += (_, _) =>
-            {
-                var running = Services.HelperProcess.IsRunning(out _);
-                startItem.IsEnabled = !running;
-                terminateItem.IsEnabled = running;
-                if (_trayStartupItem is not null)
-                {
-                    _trayStartupItem.IsChecked = State.RestoreOnBoot;
-                }
-            };
-
-            // The host window exists only to own the popup; hide it with the menu.
-            menu.Closed += (_, _) => _menuHost?.HideHost();
-
-            return menu;
-        }
+        private static Style TrayStyle(string key) => (Style)Application.Current.Resources[key];
 
         private static FontIcon TrayMenuIcon(string glyph) => new()
         {
@@ -1022,6 +973,240 @@ namespace ClevoKbGui
             FontFamily = new FontFamily("Segoe Fluent Icons"),
             FontSize = 16,
         };
+
+        private static MenuFlyoutSeparator TrayMenuSeparator() => new()
+        {
+            Style = TrayStyle("TrayMenuSeparatorStyle"),
+        };
+
+        private static MenuFlyoutItem TrayMenuAction(
+            string text,
+            string glyph,
+            Action onClick,
+            bool checkColumn = false,
+            double minWidth = TraySubItemMinWidth)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = text,
+                Icon = TrayMenuIcon(glyph),
+                Style = TrayStyle(checkColumn ? "TrayCheckMenuItemStyle" : "TrayMenuItemStyle"),
+                MinWidth = minWidth,
+            };
+            item.Click += (_, _) => onClick();
+            return item;
+        }
+
+        /// <summary>
+        /// Tray right-click menu (built once, re-synced from live state on
+        /// every open). Order/icons/checks follow the user's mockup; metrics
+        /// come from the Windows 11 "new" context menu reference (32px rows,
+        /// 16px icons at 46px, labels at 74px, 9px separators, 8px radius).
+        /// </summary>
+        private MenuFlyout BuildTrayMenu()
+        {
+            var menu = new MenuFlyout
+            {
+                MenuFlyoutPresenterStyle = TrayStyle("TrayMenuPresenterStyle"),
+            };
+
+            // Power profiles: Balanced = 3, Turbo = 2, Battery = 1, Quiet = 0.
+            _trayProfileItems.Clear();
+            foreach (var (profile, label, glyph) in new[]
+                     {
+                         (3, "Balanced", "\uEC49"),
+                         (2, "Turbo", "\uEC4A"),
+                         (1, "Battery", "\uF432"),
+                         (0, "Quiet", "\uE708"),
+                     })
+            {
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = label,
+                    Icon = TrayMenuIcon(glyph),
+                    Style = TrayStyle("TrayCheckToggleItemStyle"),
+                    MinWidth = TrayRootItemMinWidth,
+                    Tag = profile,
+                };
+                item.Click += TrayProfile_Click;
+                _trayProfileItems.Add((profile, item));
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(TrayMenuSeparator());
+
+            _trayOsdItem = new ToggleMenuFlyoutItem
+            {
+                Text = "OSD",
+                Icon = TrayMenuIcon("\uE706"),
+                Style = TrayStyle("TrayCheckToggleItemStyle"),
+                MinWidth = TrayRootItemMinWidth,
+            };
+            _trayOsdItem.Click += TrayOsd_Click;
+            menu.Items.Add(_trayOsdItem);
+
+            menu.Items.Add(TrayMenuSeparator());
+
+            var helperMenu = new MenuFlyoutSubItem
+            {
+                Text = "Helper actions",
+                Icon = TrayMenuIcon("\uE713"),
+                Style = TrayStyle("TrayCheckSubItemStyle"),
+                MinWidth = TrayRootItemMinWidth,
+            };
+            _trayStartHelperItem = TrayMenuAction(
+                "Start", "\uE768", () => _ = System.Threading.Tasks.Task.Run(HelperProcess.EnsureRunning));
+            var restartItem = TrayMenuAction(
+                "Restart", "\uE72C", () => _ = System.Threading.Tasks.Task.Run(HelperProcess.Restart));
+            _trayTerminateHelperItem = TrayMenuAction(
+                "Terminate", "\uE711", () => _ = System.Threading.Tasks.Task.Run(HelperProcess.Stop));
+            helperMenu.Items.Add(_trayStartHelperItem);
+            helperMenu.Items.Add(restartItem);
+            helperMenu.Items.Add(_trayTerminateHelperItem);
+            menu.Items.Add(helperMenu);
+
+            menu.Items.Add(TrayMenuSeparator());
+
+            _trayStartupItem = new ToggleMenuFlyoutItem
+            {
+                Text = "Run at startup",
+                Style = TrayStyle("TrayCheckToggleItemStyle"),
+                MinWidth = TrayRootItemMinWidth,
+            };
+            // ToggleMenuFlyoutItem flips IsChecked before Click fires.
+            _trayStartupItem.Click += (_, _) => SetRunAtStartup(_trayStartupItem.IsChecked);
+            menu.Items.Add(_trayStartupItem);
+
+            menu.Items.Add(TrayMenuAction(
+                "Open PackagedCocoa", "\uE8A7", ShowFromTray, checkColumn: true, minWidth: TrayRootItemMinWidth));
+            menu.Items.Add(TrayMenuAction(
+                "Close", "\uE711", () => ExitApplication(stopHelper: true), checkColumn: true, minWidth: TrayRootItemMinWidth));
+
+            // Checks + helper-dependent enablement are re-read on every open.
+            menu.Opening += (_, _) => SyncTrayMenuState();
+
+            // The host window exists only to own the popup; hide it with the menu.
+            menu.Closed += (_, _) => _menuHost?.HideHost();
+
+            return menu;
+        }
+
+        /// <summary>Re-reads live state into the tray right-click menu.</summary>
+        private void SyncTrayMenuState()
+        {
+            foreach (var (profile, item) in _trayProfileItems)
+            {
+                item.IsChecked = profile == State.PowerProfile;
+            }
+
+            if (_trayOsdItem is not null)
+            {
+                _trayOsdItem.IsChecked = State.OsdEnabled;
+            }
+
+            if (_trayStartupItem is not null)
+            {
+                _trayStartupItem.IsChecked = State.RestoreOnBoot;
+            }
+
+            var helperRunning = HelperProcess.IsRunning(out _);
+            if (_trayStartHelperItem is not null)
+            {
+                _trayStartHelperItem.IsEnabled = !helperRunning;
+            }
+
+            if (_trayTerminateHelperItem is not null)
+            {
+                _trayTerminateHelperItem.IsEnabled = helperRunning;
+            }
+        }
+
+        /// <summary>
+        /// Power profile row in the tray right-click menu. ToggleMenuFlyoutItem
+        /// flips its own IsChecked before Click fires, so SyncTrayMenuState
+        /// re-asserts the single selected profile afterwards (and when the
+        /// Battery confirmation is cancelled).
+        /// </summary>
+        private async void TrayProfile_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ToggleMenuFlyoutItem item || item.Tag is not int profile)
+            {
+                return;
+            }
+
+            var (applied, dgpuAction) = await HardwareActions.ApplyProfileAsync(State, profile, ConfirmTrayPowerSavingAsync);
+            if (!applied)
+            {
+                SyncTrayMenuState();
+                return;
+            }
+
+            SaveState(applyLighting: false);
+            HardwareBridge.SendProfile(profile, dgpuAction);
+            SyncPageState();
+            SyncTrayMenuState();
+        }
+
+        /// <summary>OSD row in the tray right-click menu (same contract as the Settings switch).</summary>
+        private void TrayOsd_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ToggleMenuFlyoutItem item)
+            {
+                return;
+            }
+
+            State.OsdEnabled = item.IsChecked;
+            SaveState(applyLighting: false);
+            SyncPageState();
+            // The OSD answers with its own "OSD On" / "OSD Off" pill.
+            OsdMasterToggled(State.OsdEnabled);
+        }
+
+        /// <summary>
+        /// Battery-mode confirmation for the tray right-click menu (Home's
+        /// "Switch to Power Saving mode?" dialog). A ContentDialog needs a
+        /// visible XamlRoot, so the main window is shown first when the app is
+        /// sitting in the tray.
+        /// </summary>
+        private async Task<(bool Confirmed, bool DontAsk)?> ConfirmTrayPowerSavingAsync()
+        {
+            if (!AppWindow.IsVisible)
+            {
+                ShowFromTray();
+            }
+
+            if (Content?.XamlRoot is not { } root)
+            {
+                return null;
+            }
+
+            var checkBox = new CheckBox
+            {
+                Content = "Don't remind me again",
+                Margin = new Thickness(0, 12, 0, 0),
+            };
+            var body = new StackPanel { Spacing = 0 };
+            body.Children.Add(new TextBlock
+            {
+                Text = "Switching to Power Saving mode disables your NVIDIA GPU. Apps currently using it will lose access immediately. Save your work before continuing.",
+                TextWrapping = TextWrapping.Wrap,
+            });
+            body.Children.Add(checkBox);
+
+            var dialog = new ContentDialog
+            {
+                Title = "Switch to Power Saving mode?",
+                Content = body,
+                PrimaryButtonText = "Switch",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = root,
+            };
+            var result = await dialog.ShowAsync();
+            return result == ContentDialogResult.Primary
+                ? (true, checkBox.IsChecked == true)
+                : null;
+        }
 
         /// <summary>
         /// Shared "Run at startup" toggle (flyout "..." menu + tray

@@ -651,7 +651,10 @@ public static class StateStore
                 var lines = File.ReadAllLines(FilePath).ToList();
                 for (var i = 0; i < lines.Count; i++)
                 {
-                    if (lines[i].Trim().Equals("Command=apply", StringComparison.OrdinalIgnoreCase))
+                    // Command is "apply" after a lighting save but "none" after any
+                    // other setting (profile, OSD, startup, prefs): both must turn
+                    // into exit or the helper keeps running after a full shutdown.
+                    if (lines[i].Trim().StartsWith("Command=", StringComparison.OrdinalIgnoreCase))
                     {
                         lines[i] = "Command=exit";
                     }

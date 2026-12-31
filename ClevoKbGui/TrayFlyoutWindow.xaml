@@ -90,42 +90,61 @@
                 <Button x:Name="MoreButton" Style="{StaticResource FlyoutGhostButton}" ToolTipService.ToolTip="More options">
                     <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE712;" FontSize="16" />
                     <Button.Flyout>
-                        <MenuFlyout x:Name="RootMenu" Placement="Top">
-                            <MenuFlyoutItem Text="Open PackagedCocoa" Click="OpenMain_Click">
+                        <!-- Mockup (Win11 "new" context menu metrics): Open
+                             PackagedCocoa / Helper actions (submenu opens LEFT,
+                             toward the screen centre, because "..." sits at the
+                             flyout's bottom-right) / separator / Run at startup
+                             (checkmark in the icon slot) / Close. Item MinWidth
+                             212 + 2px border = 214 DIP menu (mockup 428px @2x).
+                             Helper actions' FlowDirection=RightToLeft makes the
+                             cascading menu helper open its submenu on the left;
+                             the item templates force LeftToRight internally. -->
+                        <MenuFlyout x:Name="RootMenu"
+                                    Placement="TopEdgeAlignedRight"
+                                    Opening="RootMenu_Opening"
+                                    MenuFlyoutPresenterStyle="{StaticResource TrayMenuPresenterStyle}">
+                            <MenuFlyoutItem Text="Open PackagedCocoa" Click="OpenMain_Click"
+                                            Style="{StaticResource TrayMenuItemStyle}" MinWidth="212">
                                 <MenuFlyoutItem.Icon>
-                                    <FontIcon Glyph="&#xE8A7;" />
+                                    <FontIcon Glyph="&#xE8A7;" FontSize="16" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
-                            <MenuFlyoutSubItem Text="Helper actions">
+                            <MenuFlyoutSubItem Text="Helper actions"
+                                               FlowDirection="RightToLeft"
+                                               Style="{StaticResource TraySubItemStyle}" MinWidth="212">
                                 <MenuFlyoutSubItem.Icon>
-                                    <FontIcon Glyph="&#xE713;" />
+                                    <FontIcon Glyph="&#xE713;" FontSize="16" />
                                 </MenuFlyoutSubItem.Icon>
-                                <MenuFlyoutItem x:Name="StartHelperItem" Text="Start" Click="StartHelper_Click">
+                                <MenuFlyoutItem x:Name="StartHelperItem" Text="Start" Click="StartHelper_Click"
+                                                Style="{StaticResource TrayMenuItemStyle}" MinWidth="212">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE768;" />
+                                        <FontIcon Glyph="&#xE768;" FontSize="16" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem x:Name="RestartHelperItem" Text="Restart" Click="RestartHelper_Click">
+                                <MenuFlyoutItem x:Name="RestartHelperItem" Text="Restart" Click="RestartHelper_Click"
+                                                Style="{StaticResource TrayMenuItemStyle}" MinWidth="212">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE72C;" />
+                                        <FontIcon Glyph="&#xE72C;" FontSize="16" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem x:Name="TerminateHelperItem" Text="Terminate" Click="TerminateHelper_Click">
+                                <MenuFlyoutItem x:Name="TerminateHelperItem" Text="Terminate" Click="TerminateHelper_Click"
+                                                Style="{StaticResource TrayMenuItemStyle}" MinWidth="212">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE711;" />
+                                        <FontIcon Glyph="&#xE711;" FontSize="16" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyoutSubItem>
-                            <MenuFlyoutSeparator />
+                            <MenuFlyoutSeparator Style="{StaticResource TrayMenuSeparatorStyle}" />
                             <!-- "Run at startup": NO icon by default; the checkmark
                                  renders in the icon slot itself when checked (batch
                                  item 9 — the ToggleMenuFlyoutItem template reserved a
                                  separate check column leaving stray whitespace). -->
-                            <MenuFlyoutItem x:Name="RunAtStartupItem" Text="Run at startup" Click="RunAtStartup_Click" />
-                            <MenuFlyoutSeparator />
-                            <MenuFlyoutItem Text="Close" Click="CloseApp_Click">
+                            <MenuFlyoutItem x:Name="RunAtStartupItem" Text="Run at startup" Click="RunAtStartup_Click"
+                                            Style="{StaticResource TrayMenuItemStyle}" MinWidth="212" />
+                            <MenuFlyoutItem Text="Close" Click="CloseApp_Click"
+                                            Style="{StaticResource TrayMenuItemStyle}" MinWidth="212">
                                 <MenuFlyoutItem.Icon>
-                                    <FontIcon Glyph="&#xE711;" />
+                                    <FontIcon Glyph="&#xE711;" FontSize="16" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>

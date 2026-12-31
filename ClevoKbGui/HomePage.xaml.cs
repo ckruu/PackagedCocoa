@@ -461,34 +461,13 @@ public sealed partial class HomePage : Page
         // Mirror CCC: entering Power Saving powers the dGPU down (with the
         // mockup's confirmation); leaving it brings the dGPU back. Profile and
         // dGPU travel as ONE command - separate sends overwrite each other.
-        int? dgpuAction = null;
-        if (profile == 1 && State.DgpuEnabled)
+        var (applied, dgpuAction) = await HardwareActions.ApplyProfileAsync(State, profile, ConfirmPowerSavingAsync);
+        if (!applied)
         {
-            if (State.DgpuAskBeforeSwitch)
-            {
-                var confirmed = await ConfirmPowerSavingAsync();
-                if (confirmed is null)
-                {
-                    EchoState();
-                    return; // cancelled
-                }
-
-                if (confirmed.Value.DontAsk)
-                {
-                    State.DgpuAskBeforeSwitch = false;
-                }
-            }
-
-            State.DgpuEnabled = false;
-            dgpuAction = 0;
-        }
-        else if (profile != 1 && !State.DgpuEnabled)
-        {
-            State.DgpuEnabled = true;
-            dgpuAction = 1;
+            EchoState();
+            return; // cancelled
         }
 
-        State.PowerProfile = profile;
         Shell.SaveState(applyLighting: false);
         HardwareBridge.SendProfile(profile, dgpuAction);
         EchoState();
