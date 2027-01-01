@@ -1414,6 +1414,7 @@ namespace ClevoKbGui
 
         private void OnWindowClosed()
         {
+            HelperProcess.StatusChanged -= OnHelperStatusChanged;
             _statusTimer?.Stop();
             _previewTimer?.Stop();
             _tray?.Dispose();
@@ -1973,6 +1974,7 @@ namespace ClevoKbGui
 
         private void StartStatusTimer()
         {
+            HelperProcess.StatusChanged += OnHelperStatusChanged;
             _statusTimer = _dispatcherQueue.CreateTimer();
             _statusTimer.Interval = TimeSpan.FromSeconds(2);
             _statusTimer.Tick += (_, _) =>
@@ -1982,6 +1984,11 @@ namespace ClevoKbGui
             };
             _statusTimer.Start();
             UpdateStatusText();
+        }
+
+        private void OnHelperStatusChanged()
+        {
+            _dispatcherQueue.TryEnqueue(UpdateStatusText);
         }
 
         /// <summary>
@@ -2006,66 +2013,93 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Batch 4 item 10: the bottom status bar is gone — this now only
-        /// feeds the TRAY tooltip/state (the tray keeps the running/pid,
-        /// mode and sync facts; Settings shows a running+pid row only).
+        /// Tray hover tooltip (three lines, szTip max 127 chars):
+        ///   PackagedCocoa is running (PID 11640)
+        ///   Balanced, IQST, Recommended
+        ///   CPU fan 100% 93°C / GPU fan 100% 68°C
+        /// Helper state comes from HelperProcess (including the in-flight
+        /// starting/restarting/stopping states), the mode line from the shared
+        /// KbState and the fan line from the helper's hardware.ini telemetry —
+        /// the same sources as the flyout's status lines. Runs on the 2 s status
+        /// timer and on helper status changes; TrayIcon skips identical strings
+        /// so Shell_NotifyIcon is only called when the text changes.
         /// </summary>
         public void UpdateStatusText()
         {
-            var helperRunning = HelperProcess.IsRunning(out var pid);
-            var device = ReadRuntimeDevice();
-
-            var state = _state;
-            var modeName = state.Mode switch
-            {
-                "static" when state.SyncSource == "accent" => "static colour (Windows accent)",
-                "static" when state.SyncSource == "wallpaper" => "static colour (wallpaper)",
-                "static" => "static colour",
-                "dynamic" => "dynamic (schedule)",
-                "off" => "lights off",
-                "music" => "music pulse",
-                "breathe" or "colorbreathe" or "transform" or "blink" => $"{state.Mode} at {state.Speed:0.##}\u00d7",
-                _ => state.Mode,
-            };
-
-            var deviceWarning = device switch
-            {
-                "none" => " - InsydeDCHU.dll not found, keyboard writes disabled",
-                "fake" => " - TEST MODE (fake device)",
-                _ => "",
-            };
-
-            _tray?.SetHelperState(helperRunning, pid);
-            _tray?.SetTooltip(helperRunning
-                ? $"PackagedCocoa\nHelper running (pid {pid}){deviceWarning} - {modeName}"
-                : "PackagedCocoa\nHelper not running");
+            var status = HelperProcess.GetStatus(out var pid);
+            var hw = HardwareBridge.Read();
+            var tooltip = BuildTrayTooltip(status, pid, _state, hw, IsTelemetryFresh(hw));
+            _tray?.SetHelperState(status == HelperStatus.Running, pid);
+            _tray?.SetTooltip(tooltip);
         }
 
-        /// <summary>
-        /// The helper stamps every runtime-feed write with which write path is
-        /// live; <c>none</c> means InsydeDCHU.dll was not loadable and every
-        /// EC write no-ops, <c>fake</c> means test mode with no hardware writes.
-        /// </summary>
-        private string? ReadRuntimeDevice()
+        private static string BuildTrayTooltip(HelperStatus status, int pid, KbState state,
+            HardwareBridge.HardwareSnapshot hw, bool telemetryFresh)
         {
-            try
+            var helperLine = status switch
             {
-                var text = File.ReadAllText(Path.Combine(StateStore.Directory, "runtime.ini"));
-                foreach (var rawLine in text.Split('\n'))
-                {
-                    var line = rawLine.Trim();
-                    if (line.StartsWith("Device=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return line[7..].Trim().ToLowerInvariant();
-                    }
-                }
-            }
-            catch
+                HelperStatus.Running => $"PackagedCocoa is running (PID {pid})",
+                HelperStatus.Starting => "PackagedCocoa is starting...",
+                HelperStatus.Restarting => "PackagedCocoa is restarting...",
+                HelperStatus.Stopping => pid > 0
+                    ? $"PackagedCocoa is stopping (PID {pid})"
+                    : "PackagedCocoa is stopping...",
+                _ => "PackagedCocoa is stopped",
+            };
+
+            var modeLine = $"{DescribePowerProfile(state.PowerProfile)}, {DescribeFanMode(state.FanMode)}, {DescribeChargeMode(state.ChargeMode)}";
+
+            var fanLive = (status == HelperStatus.Running || status == HelperStatus.Stopping) && telemetryFresh;
+            var fanLine = fanLive
+                ? $"CPU fan {FormatFanDuty(hw.Fan1Duty)} {FormatFanTemp(hw.Fan1Temp)} / GPU fan {FormatFanDuty(hw.Fan2Duty)} {FormatFanTemp(hw.Fan2Temp)}"
+                : "CPU fan \u2014 / GPU fan \u2014";
+
+            return $"{helperLine}\n{modeLine}\n{fanLine}";
+        }
+
+        private static string DescribePowerProfile(int profile) => profile switch
+        {
+            3 => "Balanced",
+            2 => "Turbo",
+            1 => "Battery",
+            0 => "Quiet",
+            _ => $"Profile {profile}",
+        };
+
+        private static string DescribeFanMode(string mode) => mode switch
+        {
+            "max" => "Maximum",
+            "custom" => "Custom",
+            "iqst" => "IQST",
+            _ => "Automatic",
+        };
+
+        private static string DescribeChargeMode(string mode) => mode switch
+        {
+            "recommended" => "Recommended",
+            "custom" => "Custom",
+            _ => "Maximum",
+        };
+
+        private static string FormatFanDuty(int duty) =>
+            duty >= 0 ? $"{Math.Round(duty * 100.0 / 255.0):0}%" : "\u2014";
+
+        private static string FormatFanTemp(int temp) => temp > 0 ? $"{temp}\u00b0C" : "\u2014";
+
+        /// <summary>
+        /// hardware.ini is rewritten every ~1 s by the running helper; the
+        /// snapshot's Tick is the helper's poll time on the shared GetTickCount
+        /// clock. Anything older than 5 s is stale (helper stopped/restarting).
+        /// </summary>
+        private static bool IsTelemetryFresh(HardwareBridge.HardwareSnapshot hw)
+        {
+            if (!hw.FileExists || !hw.Valid || hw.Tick <= 0)
             {
-                // No runtime file (helper stopped or never applied).
+                return false;
             }
 
-            return null;
+            var ageMs = Environment.TickCount64 - hw.Tick;
+            return ageMs >= 0 && ageMs < 5000;
         }
     }
 }

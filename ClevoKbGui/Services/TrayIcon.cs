@@ -36,6 +36,7 @@ public sealed class TrayIcon : IDisposable
     private uint _taskbarCreatedMsg;
     private bool _created;
     private bool _swallowNextUp;
+    private string _tooltip = "PackagedCocoa";
 
     /// <summary>Raised on any left click (toggle the flyout).</summary>
     public event Action? LeftClickRequested;
@@ -82,7 +83,7 @@ public sealed class TrayIcon : IDisposable
                 uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
                 uCallbackMessage = WM_TRAYICON,
                 hIcon = _hIcon,
-                szTip = "PackagedCocoa",
+                szTip = _tooltip,
             };
 
             _created = Shell_NotifyIconW(NIM_ADD, ref data);
@@ -105,6 +106,21 @@ public sealed class TrayIcon : IDisposable
 
     public void SetTooltip(string tooltip)
     {
+        // szTip is a 128-char buffer (127 chars + NUL); newlines separate lines.
+        var text = string.IsNullOrWhiteSpace(tooltip) ? "PackagedCocoa" : tooltip.TrimEnd('\n', '\r');
+        if (text.Length > 127)
+        {
+            text = text[..127];
+        }
+
+        // Callers poll (2 s status tick + state/helper events); only notify the
+        // shell when the text actually changed so NIM_MODIFY is not spammed.
+        if (text == _tooltip)
+        {
+            return;
+        }
+
+        _tooltip = text;
         if (!_created)
         {
             return;
@@ -116,7 +132,7 @@ public sealed class TrayIcon : IDisposable
             hWnd = _hwnd,
             uID = 1,
             uFlags = NIF_TIP,
-            szTip = tooltip.Length > 127 ? tooltip[..127] : tooltip,
+            szTip = text,
         };
         Shell_NotifyIconW(NIM_MODIFY, ref data);
     }
@@ -223,7 +239,7 @@ public sealed class TrayIcon : IDisposable
                 uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
                 uCallbackMessage = WM_TRAYICON,
                 hIcon = _hIcon,
-                szTip = "PackagedCocoa",
+                szTip = _tooltip,
             };
             Shell_NotifyIconW(NIM_ADD, ref data);
             return IntPtr.Zero;
