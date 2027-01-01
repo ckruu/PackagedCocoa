@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
@@ -2238,6 +2239,7 @@ namespace ClevoKbGui
             };
             AutomationProperties.SetName(slider, "Fan increment");
             slider.ValueChanged += LaptopFanOffset_ValueChanged;
+            FlyoutSliderThumbStates.Attach(slider);
 
             Grid.SetColumn(icon, 0);
             Grid.SetColumn(slider, 1);
@@ -2758,6 +2760,7 @@ namespace ClevoKbGui
                         SaveState();
                     }
                 };
+                FlyoutSliderThumbStates.Attach(brightness);
                 // Batch item 5: the slider icon is clickable — left click sends
                 // the slider to its MINIMUM, right click to its MAXIMUM.
                 sliderStack.Children.Add(ClickableIconRow("\uE706", brightness, "Brightness"));
@@ -2814,6 +2817,7 @@ namespace ClevoKbGui
                         }
                     }
                 };
+                FlyoutSliderThumbStates.Attach(speed);
                 sliderStack.Children.Add(ClickableIconRow("\uEC4A", speed, "Effect speed")); // SpeedHigh gauge
             }
 
@@ -4031,6 +4035,168 @@ namespace ClevoKbGui
             catch
             {
                 return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Drives the flyout slider's ThumbStates visual state group (dot scale:
+    /// 10 px rest, 14 px while the pointer is over the 22 px thumb ring,
+    /// 8.5 px while the thumb is pressed/dragged, 14 px disabled), matching the
+    /// stock WinUI Slider measured live in Windows 11 Action Center. The Slider
+    /// control itself drives CommonStates (fill colors); this helper only
+    /// tracks pointer-over-thumb and thumb-press because the compact 10 px
+    /// thumb hit box is smaller than the ring.
+    /// </summary>
+    internal sealed class FlyoutSliderThumbStates
+    {
+        private const double ThumbWidth = 10.0;
+        private const double ThumbRingRadius = 11.0;
+        private const string ThumbNormal = "ThumbNormal";
+        private const string ThumbOver = "ThumbOver";
+        private const string ThumbPressed = "ThumbPressed";
+        private const string ThumbDisabled = "ThumbDisabled";
+
+        private readonly Slider _slider;
+        private bool _pointerOver;
+        private bool _pressed;
+        private bool _pressedOnThumb;
+        private bool _overThumb;
+        private Point _pointer;
+        private string _state = "";
+
+        private FlyoutSliderThumbStates(Slider slider)
+        {
+            _slider = slider;
+            slider.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler(OnPointerEntered), true);
+            slider.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler(OnPointerExited), true);
+            slider.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnPointerMoved), true);
+            slider.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), true);
+            slider.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnPointerReleased), true);
+            slider.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler(OnPointerCaptureLost), true);
+            slider.IsEnabledChanged += (_, _) => Update();
+            slider.ValueChanged += (_, _) =>
+            {
+                if (_pointerOver && !_pressed)
+                {
+                    _overThumb = IsOverThumb(_pointer);
+                    Update();
+                }
+            };
+        }
+
+        public static void Attach(Slider slider) => new FlyoutSliderThumbStates(slider);
+
+        private void OnPointerEntered(object sender, PointerRoutedEventArgs e)
+        {
+            _pointer = e.GetCurrentPoint(_slider).Position;
+            _pointerOver = true;
+            _overThumb = IsOverThumb(_pointer);
+            Update();
+        }
+
+        private void OnPointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            // Fires when the pointer leaves the slider or any child; PointerMoved /
+            // PointerEntered re-assert the hover state as the pointer moves on.
+            _pointerOver = false;
+            _overThumb = false;
+            Update();
+        }
+
+        private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            _pointer = e.GetCurrentPoint(_slider).Position;
+            _pointerOver = _pointer.X >= 0 && _pointer.Y >= 0 && _pointer.X < _slider.ActualWidth && _pointer.Y < _slider.ActualHeight;
+            if (!_pressed)
+            {
+                _overThumb = _pointerOver && IsOverThumb(_pointer);
+                Update();
+            }
+        }
+
+        private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            _pointer = e.GetCurrentPoint(_slider).Position;
+            _pointerOver = true;
+            _pressed = true;
+            _pressedOnThumb = IsThumbSource(e.OriginalSource);
+            _overThumb = _pressedOnThumb;
+            Update();
+        }
+
+        private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            _pointer = e.GetCurrentPoint(_slider).Position;
+            var wasThumb = _pressedOnThumb;
+            _pressed = false;
+            _pressedOnThumb = false;
+            _overThumb = wasThumb || IsOverThumb(_pointer);
+            Update();
+        }
+
+        private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
+        {
+            _pressed = false;
+            _pressedOnThumb = false;
+            Update();
+        }
+
+        private bool IsThumbSource(object? originalSource)
+        {
+            var node = originalSource as DependencyObject;
+            while (node is not null && !ReferenceEquals(node, _slider))
+            {
+                if (node is Thumb thumb && thumb.Name == "HorizontalThumb")
+                {
+                    return true;
+                }
+                node = VisualTreeHelper.GetParent(node);
+            }
+            return false;
+        }
+
+        private bool IsOverThumb(Point p)
+        {
+            var width = _slider.ActualWidth;
+            var height = _slider.ActualHeight;
+            if (width <= 0 || height <= 0)
+            {
+                return false;
+            }
+            var range = _slider.Maximum - _slider.Minimum;
+            var fraction = range > 0 ? (_slider.Value - _slider.Minimum) / range : 0;
+            fraction = Math.Clamp(fraction, 0, 1);
+            var cx = ThumbWidth / 2 + fraction * Math.Max(0, width - ThumbWidth);
+            var cy = height / 2;
+            var dx = p.X - cx;
+            var dy = p.Y - cy;
+            return dx * dx + dy * dy <= ThumbRingRadius * ThumbRingRadius;
+        }
+
+        private void Update()
+        {
+            string state;
+            if (!_slider.IsEnabled)
+            {
+                state = ThumbDisabled;
+            }
+            else if (_pressed)
+            {
+                state = _pressedOnThumb ? ThumbPressed : ThumbNormal;
+            }
+            else if (_pointerOver && _overThumb)
+            {
+                state = ThumbOver;
+            }
+            else
+            {
+                state = ThumbNormal;
+            }
+            if (state != _state)
+            {
+                _state = state;
+                VisualStateManager.GoToState(_slider, state, true);
             }
         }
     }
