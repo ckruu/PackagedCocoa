@@ -136,6 +136,7 @@ group was hardcoded 12.
 | Metric-card title (GPU/CPU/Fan/Memory & Storage) | `SectionHeaderTextBlockStyle` | **16 SemiBold** | mockup Home.png pixel-measured Nov 18: title cap-height 11–12px ≈ 16px font, ink maxLum 255 (white) vs row text ≈170 (gray) — titles share the section-header slot |
 | Metric row text (labels AND values) | `BodyTextBlockStyle` + `TextFillColorSecondaryBrush` | **14 Regular, gray** | mockup Home.png: label and value ink measure identical (avg 153.7 vs 156.7, max 172 vs 169) — rows are uniformly gray, only the title pops white |
 | Secondary / caption / subtext | `CaptionTextBlockStyle` + `TextFillColorSecondaryBrush` | **12 Regular** | [S2] `SettingsCardDescriptionFontSize = 12` |
+| Tray flyout text (app name, tabs, titles, status, labels, chips) | `FlyoutMetrics` (`TrayFlyoutWindow.Lap`/`.Kb`) | **12 Regular** (SemiBold: app name, active tab, section titles) | Action Center 1:1 reference measured live (f5dca25); both pages |
 | Hero numeral (battery %) | explicit | **52 SemiBold** | [S5] Settings power page numeral measured ≈46–52px; committed 52 |
 | Minimum text size | — | **12px** — nothing smaller, ever | [S3] (keycaps were 11 — corrected Nov 18) |
 
@@ -202,8 +203,9 @@ controls (flagged deviation from dropdown mockup).
 | Source | **Segoe Fluent Icons via `FontIcon` only** — one FontFamily, no mixed image icons |
 | Chip / section icon | **20** ([S2] `SettingsCardHeaderIconMaxSize`), `Foreground=TextFillColorSecondaryBrush`, style `CardIcon` |
 | Inline / action icon (reset, add, remove) | **14** ([S2] action-icon class), style `InlineIcon` — never an inline `FontSize="14"` |
+| Tray flyout icon glyphs | **16** on both pages (section, slider, tile, sun, footer; `FlyoutSectionIcon*` / `FlyoutSliderIcon`) — Action Center 1:1 reference measured live (f5dca25) |
 | Chevron | 12 (or the control's built-in AnimatedIcon) |
-| Glyph palette (approved set) | navigation E80F/E790/E945/E765/E713/E946; state E895 sync, E862 charging, E945 bolt, EB51 heart, E88E plug/USB, E8BE leaf, E708 moon, E7E8 power-off, EC4A speed, E9E9 equalizer, EA8F bell, EA80 lightbulb; actions E777 reset, E710 add, E738 remove, E73E check, E74D filter, E706 brightness, E72C refresh, E711 stop, E768 boot, E8C5 export, E8B5 import, E8A7 open, E712 more, E7F8 backdrop, E7E7 close-behavior |
+| Glyph palette (approved set) | navigation E80F/E790/E945/E765/E713/E946; state E895 sync, E862 charging, E945 bolt, EB51 heart, E88E plug/USB, E8BE leaf, E708 moon, E7E8 power-off, EC4A speed, E9E9 equalizer, EA8F bell, EA80 lightbulb; actions E777 reset, E710 add, E738 remove, E73E check, E74D filter, E706 brightness (OSD pills / tray OSD item), EC8A brightness sun (tray flyout), E72C refresh, E711 stop, E768 boot, E8C5 export, E8B5 import, E8A7 open, E712 more, E7F8 backdrop, E7E7 close-behavior |
 | New icons | must come from [S6] list — no ad-hoc codepoints |
 
 ## 6. Chips / segmented buttons / tiles
@@ -265,7 +267,15 @@ forbidden. Current shared set:
   `PillToggleStyle`, `SegmentToggleStyle`, `TileToggleStyle` (merged Nov 18 —
   replaces `ProfileTileStyle`/`KeyCapTileStyle`), `UsageMetricRow`,
   `GhostIconButton`, `ChipButtonStyle`, `MetricBar`, `FlyoutCard`, `FlyoutChipStyle`,
-  `FlyoutChipSelectedStyle`, `FlyoutGhostButton`.
+  `FlyoutChipSelectedStyle`, `FlyoutGhostButton` (40x40), `FlyoutSliderStyle`,
+  `FlyoutToggleStyle`, `FlyoutTabButtonStyle` / `FlyoutTabButtonCompactStyle`,
+  `FlyoutTileStyle`, `FlyoutSegmentStyle`, `TrayMenuPresenterStyle` /
+  `TrayMenuItemStyle` / `TraySubItemStyle` / `TrayToggleItemStyle`, plus the
+  `Flyout*Icon` / `Flyout*TextStyle` role styles.
+- **Flyout brushes** (theme dictionaries in Chips.xaml): `FlyoutOnAccentTextBrush`,
+  `FlyoutSliderTrackBrush`, `FlyoutSliderThumbBrush`, `FlyoutFooterTintBrush`
+  (#30000000 dark, transparent light), `FlyoutFooterSeparatorBrush` (#40000000
+  dark, #1A000000 light).
 - **Status brushes:** `StatusSuccessBrush` (#6CCB5F), `StatusWarningBrush` (#E8B430),
   `StatusAttentionBrush` (#E87130) — the only status-dot colors; C# reads them via
   `Application.Current.Resources` (no duplicated FromArgb constants).
@@ -299,9 +309,10 @@ the per-page hand-composed card Borders (→ `SectionCard`), the per-page inline
   add/reset buttons Padding 8,5) — the schedule row recipe.
 - BodyGrid two-column gap 24 and inner panel gap 12 on Effects/External/Home panels —
   panel-internal rhythm, uniform everywhere.
-- Tray flyout compact scale (see §8 status brushes; flyout paddings/cards come from
-  `FlyoutCard`/`FlyoutChipStyle`); its context menu is the default WinUI MenuFlyout —
-  the native Windows 11 look, deliberately unstyled.
+- Tray flyout Action Center scale (sizes from `TrayFlyoutWindow.Lap`/`.Kb`; styles from
+  `FlyoutCard`/`FlyoutChipStyle`/`FlyoutGhostButton`/`FlyoutSliderStyle`/`FlyoutToggleStyle`);
+  its context menu uses the taskbar-metric `TrayMenu*` styles (Dec 3), not the default
+  unstyled MenuFlyout presenter.
 
 ## 11. Adaptive layout (Nov 19 — mockups WINUI\MOCKUP\Sizes, widths measured)
 
@@ -410,9 +421,9 @@ while the helper survived). The `CloseBehavior` setting is removed
 tray Exit / Terminate. Reopen: tray icon → flyout → Open PackagedCocoa.
 
 **Status bar**: the bottom helper-info Border is gone; `UpdateStatusText` now
-feeds only the tray tooltip. Settings "Helper actions" expander hosts
-Start/Restart/Stop + a final Status child showing `Running (pid N)` /
-`Not running` only.
+feeds only the tray tooltip (now the live three-line status — see "Tray hover
+tooltip" below). Settings "Helper actions" expander hosts Start/Restart/Stop +
+a final Status child showing `Running (pid N)` / `Not running` only.
 
 **Usage grid sizing (Nov 20, corrected after user review — CONSISTENT heights
 required, not per-card hug)**: UsageRoot/UsageGrid rows are `Auto`
@@ -622,7 +633,9 @@ Reference measurements: Windows 11 Quick Settings captured live on this machine
 (100% DPI, px = dp): bottom bar divider y969 → panel bottom y1013 = **44 px bar
 height**, 40x40 icon buttons. PackagedCocoa's footer was 60 px (padding 16,10 +
 40 px buttons) — now padding 16,2 = **44 px, measured equal** (divider y975 →
-bottom y1019 in the rebuilt flyout).
+bottom y1019 in the rebuilt flyout). Superseded Dec 31 by the Action Center
+footer: **48 px = 1 px top separator + 47 px band**, 40x40 buttons, 16 px glyphs
+(see "Tray flyout 1:1 pass 2" below).
 
 1. **Laptop/Keyboard tabs**: SelectorBar + Frame (`IsNavigationStackEnabled="False"`)
    with SlideNavigationTransitionInfo (FromRight/FromLeft by index delta) — the
@@ -644,14 +657,17 @@ bottom y1019 in the rebuilt flyout).
    only the overflow-icon fallback. Verified: refresh shrink/grow animation log
    shows anchor=1020 constant, pixel-measured top/right edges identical before/
    during/after.
-4. **Polish**: title FontSize 16→14 (matches device-name rows); the ambient
+4. **Polish**: title FontSize 16→14 (matches device-name rows; both pages are
+   now **12 px** per the Dec 31 Action Center sync); the ambient
    "Active" status label removed (status text appears ONLY for Stopped /
    Starting / Restarting / Stopping); device-name row has no card and the
    controls live in ONE card (already the Nov-21 structure — re-verified);
    backlight toggle seeds from PERSISTED state (`ExternalBrightness > 0`) so
    opening never flashes the wrong state; footer 44 px with a
-   DividerStrokeColorDefaultBrush top line; content layer
-   (LayerFillColorDefaultBrush) visibly lighter than the acrylic base.
+   DividerStrokeColorDefaultBrush top line (superseded Dec 31: **48 px** = 1 px
+   `FlyoutFooterSeparatorBrush` + 47 px band, 40x40 buttons, 16 px glyphs);
+   content layer (LayerFillColorDefaultBrush) visibly lighter than the acrylic
+   base.
 5. **Slider icons clickable** (both sliders, both devices): LEFT click = minimum,
    RIGHT click = maximum, applied through the slider's own ValueChanged path.
    Verified live: left-click → state.ini Brightness=0, right-click → 255.
@@ -673,7 +689,9 @@ bottom y1019 in the rebuilt flyout).
 10. **Chip two-line cap fixed**: MeasureChip measured at FontSize 12 while
     FlyoutChipStyle renders 13 — the cap admitted more chips per line than the
     WrapPanel could hold, wrapping a third line. Measured equal (13) → exactly
-    2 lines (Breathe overflow dropped, never rendered).
+    2 lines (Breathe overflow dropped, never rendered). Since Dec 31 both the
+    style and MeasureChip use the page's **12 px** `ChipFont` (Action Center
+    scale).
 11. **via.log bloat fixed**: ViaHidService now logs WRITE commands and failures
     only (routine 1 Hz reads were silent growth past 186 MB — truncated to 50 KB).
 
@@ -801,13 +819,67 @@ Second fidelity pass on `TrayFlyoutWindow` against the user's 1:1 mockups and th
 | Area | Decision |
 |---|---|
 | Page sizes | Laptop **395 x 667 DIP** (mockup 790x1334 @2x); Keyboards **395 DIP** wide (the Laptop width — the wider mockup — applied to both tabs so switching tabs never changes the window width), 568 base (+ 67 when the pinned Favorite Effects section is shown, live 635). Bottom-anchored 12 DIP above the taskbar. |
-| Type / icons | Action Center scale: text ~11.5-11.8 px, icons 14 DIP, chip height 27 (laptop 26.9), footer 47, card radius 8, card padding 10/10/13-15. |
+| Type / icons | Action Center scale, synced to the live 1:1 reference in f5dca25: **text 12 px** on both pages (header app name, tabs, section titles, status, labels, chips), **icon glyphs 16 px** (section, slider, sun, tile, footer); chip height 27 (laptop 26.9), card radius 8 (laptop 7.68), card padding 10/10/13 (laptop 9.88/9.88/15.07). |
 | Toggles | Stock WinUI 3 `ToggleSwitch` (`FlyoutToggleStyle` BasedOn `DefaultToggleSwitchStyle`, MinWidth 0, right margin -12 to fold the 12 px content column) inside a 40-tall row folded to the mockup row height with negative vertical margins. The old custom toggle template and its `FlyoutToggle*` brushes are gone. |
-| Sliders | Single `FlyoutSliderStyle`: 22 DIP ring, 4 DIP track, 10 DIP dot, ring margin -6, hit-test off; value tooltip via the built-in `ThumbToolTip` + `TraySliderValueConverter` (`{0:0}%` / `{0:0.##}x`) instead of an empty tooltip. |
-| Panel surface | Real window-level desktop acrylic (`AlwaysActiveAcrylicBackdrop` = `DesktopAcrylicController`, same material as the tray menus) as the window `SystemBackdrop`; `PanelBorder` paints no fill (only its 1 px `ControlStrokeColorSecondary` ring). The acrylic is the only material that samples/blurs the desktop — the in-app `AcrylicBrush` rendered as a flat tint. The window region (`SetWindowRgn`, rounded rect following the panel's `Visual.Offset.Y`) clips the material to the panel: at rest the window is the panel rect itself (DWM rounded corners + shadow, 12 DIP gap is plain desktop), during the slide the window extends to the taskbar top and the region follows the panel's moving top edge. Footer bar uses `FlyoutFooterTintBrush` (#30000000 dark, transparent light) over the acrylic. `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` removes the glass-frame hairline. |
+| Sliders | Single `FlyoutSliderStyle`: 22 DIP ring, 4 DIP track, 10 DIP dot, ring margin -6, hit-test off; value tooltip via the built-in `ThumbToolTip` + `TraySliderValueConverter` (`{0:0}%` / `{0:0.##}x`) instead of an empty tooltip. Slider icon slots are **40x40** (`SliderRowH`) with **52 px row pitch** (40 + 12 gap); brightness and effect-speed are clickable buttons (`ClickableIconRow`, left click = minimum / right click = maximum, 16 px glyphs) — brightness **EC8A** (Action Center sun, 14x14 ink), effect speed EC4A; the Laptop fan-increment slider's EB9D icon uses the same 40x40 slot. |
+| Footer | **48 px** total = **1 px top separator** (`FlyoutFooterSeparatorBrush`) + **47 px band** (`FlyoutFooterTintBrush`); `FlyoutGhostButton` **40x40** buttons with **16 px** glyphs (E712 more, E72C refresh, E7E8 power), right pad **9.5 px** so the last glyph centre sits **29.5 px** from the panel edge (Action Center gear). |
+| Panel surface | Real window-level desktop acrylic (`AlwaysActiveAcrylicBackdrop` = `DesktopAcrylicController`, same material as the tray menus) as the window `SystemBackdrop`; `PanelBorder` paints no fill (only its 1 px `ControlStrokeColorSecondary` ring). The acrylic is the only material that samples/blurs the desktop — the in-app `AcrylicBrush` rendered as a flat tint. The window region (`SetWindowRgn`, rounded rect following the panel's `Visual.Offset.Y`) clips the material to the panel: at rest the window is the panel rect itself (DWM rounded corners + shadow, 12 DIP gap is plain desktop), during the slide the window extends to the taskbar top and the region follows the panel's moving top edge. Footer bar uses `FlyoutFooterTintBrush` (#30000000 dark, transparent light) over the acrylic with the 1 px `FlyoutFooterSeparatorBrush` (#40000000 dark, #1A000000 light) top separator. `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` removes the glass-frame hairline. |
 | Win+A open/close | Panel starts fully below the clip edge (distance = panel height + 12 DIP gap = 679 px) and slides on `PanelBorder`'s hand-off `Visual.Offset.Y` driven per frame from `CompositionTarget.Rendering`; open 215 ms `cubic-bezier(0.13, 0.76, 0.19, 0.88)`, close 155 ms `cubic-bezier(0.6, 0, 0.9, 0.5)`; the clock starts on the first presented frame; opacity stays 1. Verified live: open rmse 5.8 px, close rmse 6.8 px over 679 px. |
 | Tab pill | Single `Border` (`TabPill` container + `PillFill` accent child) in a `Canvas` overlay; NavigationView top-mode incoming-indicator recipe on `PillFill`'s visual (Offset.X from old-new to 0, Scale.X stretch `(0.9,0.1,1,0.2)` 0-200 ms, CenterPoint.X pivot jump at 200 ms, contract `(0.1,0.9,0.2,1)` to 600 ms, reset at 660 ms). The animation runs on the stationary child because the tab-switch size animation re-lays out the header every frame. |
 | Tab-switch resize | Per-frame `SetWindowPos` bottom-pinned to the tray anchor: grow 200 ms `(0,0,0,1)`, shrink 150 ms `(1,0,1,1)`, both width and height. |
 | First open | `TrayFlyoutWindow.WarmUp()` runs ~700 ms after the shell reveal: renders the active page once in a transparent off-screen window (`Show(false)`) and hides it, so the first tray click skips the fresh window's ~300-400 ms first layout/render pass (measured: first open now starts its slide immediately). |
 | Tray click vs deactivation | `TrayIcon` collapses a double-click (swallows the DBLCLK/UP pair) into one toggle; the flyout's low-level mouse hook marks clicks on its own tray icon and the `Deactivated` handler defers to the tray toggle instead of starting a close slide. |
 | External backlight | Toggle off remembers the last lit brightness (`_extLastBrightness`); toggle on restores it instead of the 0 read-back. |
+
+### Sync keyboards combined title (Jan 1, f5dca25)
+
+While **Sync keyboards** is on (`State.ExternalSync`) the two boards act as one
+keyboard and every keyboard heading switches to **`Built-in & <board>`**:
+
+- **Flyout Keyboards page**: the unified block (built-in + external merged) is
+  titled by `CombinedBlockName()` = `Built-in & <ProductName()>`; the separate
+  external block is hidden while synced. `ProductName()` is
+  `ViaHid.DeviceSummary` up to `" ("`; when blank the title falls back to
+  `Built-in & External Keyboard`.
+- **Flyout Laptop page**: the built-in keyboard block uses the same
+  `Built-in & <board>` title (`IsSynced()` = `State.ExternalSync` + external
+  board connected); otherwise `Built-in Keyboard`.
+- **Main app nav item + External page title**:
+  `MainWindow.ExternalKeyboardTitle` returns `Built-in & <board>` while
+  `State.ExternalSync` is on, else `<board>` (device name up to `" ("`,
+  trimmed), with `VIA Keyboard` when the name is blank or just `Keyboard`.
+  `ApplyExternalNavTitle` renders the nav item as a no-wrap `TextBlock` with
+  `CharacterEllipsis` (the expanded pane is 196 px wide) and sets the full
+  title as the item's tooltip; `SetExternalNavTitle` also updates the open
+  External page's `PageShell.Title`. `RefreshExternalNavTitle()` re-applies
+  the title when the Sync switch is toggled in the flyout or on the External
+  page; the launch path applies the combined title from persisted state.
+
+### Tray hover tooltip (Jan 1, edd7c3d)
+
+The tray icon's hover tooltip is a live three-line status built by
+`MainWindow.BuildTrayTooltip` and pushed through `TrayIcon.SetTooltip`:
+
+| Line | Content |
+|---|---|
+| 1 | `PackagedCocoa is <helper status>` from `HelperProcess.GetStatus`: `running (PID N)`, `starting...`, `restarting...`, `stopping (PID N)` (or `stopping...` when the PID is unknown), `stopped`. |
+| 2 | `<power profile>, <fan mode>, <FlexiCharge mode>` — display names: `Balanced` / `Turbo` / `Battery` / `Quiet` (else `Profile N`), `Automatic` / `Maximum` / `Custom` / `IQST`, `Maximum` / `Recommended` / `Custom`. |
+| 3 | `CPU fan <duty%> <temp>°C / GPU fan <duty%> <temp>°C` (e.g. `CPU fan 100% 93°C / GPU fan 100% 68°C`), or `CPU fan — / GPU fan —` when the helper is not running or the telemetry is stale. |
+
+- **Helper status**: `HelperProcess.GetStatus` reports an in-flight action
+  (`Starting` / `Restarting` / `Stopping`) until it settles or the 10 s
+  `PendingTimeout` expires, else `Running` / `Stopped` from `IsRunning`;
+  `StatusChanged` fires when an action starts or settles so transient states
+  surface immediately. `Stopping` keeps the PID line while the old process is
+  still alive.
+- **Mode line**: read from `KbState` (`PowerProfile`, `FanMode`, `ChargeMode`).
+- **Fan line**: read from the helper's `hardware.ini` snapshot; duty is
+  `round(Fan1Duty * 100 / 255)` %, temperature is `Fan1Temp` / `Fan2Temp` °C.
+  Each value is `—` when its reading is missing (`duty < 0`, `temp <= 0`). The
+  whole line is the em-dash placeholder unless the helper is `Running` or
+  `Stopping` AND the snapshot is fresh (valid, tick > 0, age < 5 s).
+- **Refresh + limits**: recomputed on the 2 s status timer and on helper status
+  changes. `TrayIcon.SetTooltip` clamps the text to the **127-char** `szTip`
+  limit (128-char buffer incl. NUL), skips identical strings so
+  `Shell_NotifyIcon(NIM_MODIFY)` only runs when the text changes, and re-adds
+  the current tooltip after Explorer's `TaskbarCreated`.
