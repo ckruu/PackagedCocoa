@@ -198,11 +198,10 @@ namespace ClevoKbGui
                 _ => typeof(ExternalLightningPage),
             };
 
-            var effect = index - _previousTabIndex > 0
-                ? SlideNavigationTransitionEffect.FromRight
-                : SlideNavigationTransitionEffect.FromLeft;
-
-            TabFrame.Navigate(pageType, this, new SlideNavigationTransitionInfo { Effect = effect });
+            // WinUI's built-in page-refresh entrance (the Windows 11 Settings
+            // page transition), same as the top-level pages: the old tab fades
+            // out over 150 ms, the new tab enters from +140 DIP over 300 ms.
+            TabFrame.Navigate(pageType, this, new EntranceNavigationTransitionInfo());
             _previousTabIndex = index;
         }
 
@@ -217,6 +216,13 @@ namespace ClevoKbGui
         public ExternalPage()
         {
             InitializeComponent();
+            // Sub-tab transitions: NavigationThemeTransition runs the built-in
+            // page-refresh entrance for the EntranceNavigationTransitionInfo
+            // passed in NavigateToTabIndex (same as the main PageHost).
+            TabFrame.ContentTransitions = new TransitionCollection
+            {
+                new NavigationThemeTransition(),
+            };
             // Leading-edge throttle: the first colour change applies immediately,
             // then at most every 60 ms while the picker is still being dragged
             // (same recipe as MainWindow's save throttle). A trailing debounce

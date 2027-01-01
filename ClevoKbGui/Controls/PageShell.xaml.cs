@@ -89,6 +89,14 @@ public sealed partial class PageShell : UserControl
     public PageShell()
     {
         InitializeComponent();
+
+        // WinUI's built-in page-refresh entrance (EntranceNavigationTransitionInfo,
+        // the Windows 11 Settings page transition) animates the element marked
+        // IsTargetElement instead of the whole page. Target the body: the title
+        // stays static and switches on the click frame (see SetTitleVisible),
+        // while the body fades out / slides in from +140 DIP.
+        Microsoft.UI.Xaml.Media.Animation.EntranceNavigationTransitionInfo.SetIsTargetElement(ContentHost, true);
+
         // Alignment telemetry (DESIGN_SYSTEM.md §1): publishes this page's exact
         // content-root geometry to %LocalAppData%\ClevoKb\layout-feed.log so
         // Test\Build\Tools\Verify-PageAlignment.ps1 can assert identical edges
@@ -97,6 +105,17 @@ public sealed partial class PageShell : UserControl
         // authoritative numbers come from the layout engine itself.
         Root.LayoutUpdated += OnRootLayoutUpdated;
         Root.Unloaded += (_, _) => _lastFeed = null;
+    }
+
+    /// <summary>
+    /// Shows or hides the page title without animating it. The shell hides the
+    /// outgoing page's title the instant navigation starts (only ContentHost is
+    /// the entrance transition target, so the title would otherwise linger for
+    /// the 150 ms exit fade) and reveals the incoming page's title immediately.
+    /// </summary>
+    public void SetTitleVisible(bool visible)
+    {
+        TitleText.Opacity = visible ? 1 : 0;
     }
 
     /// <summary>

@@ -400,8 +400,14 @@ namespace ClevoKbGui
                 App.Log("raw-hid monitor init FAILED: " + ex);
             }
 
-            // Page transitions: the standard entrance effect for top-level pages;
-            // backward moves get a custom reverse entrance (see NavigateToPage).
+            // Page transitions: every top-level navigation (forward and back)
+            // plays WinUI's built-in page-refresh entrance
+            // (EntranceNavigationTransitionInfo, the Windows 11 Settings page
+            // transition): the outgoing body fades out over 150 ms, the
+            // incoming body waits 150 ms at +140 DIP then slides to 0 over
+            // 300 ms. PageShell marks its ContentHost with
+            // EntranceNavigationTransitionInfo.IsTargetElement so the title
+            // switches immediately instead of sliding with the body.
             PageHost.ContentTransitions = new TransitionCollection
             {
                 new NavigationThemeTransition(),
@@ -1552,10 +1558,14 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Top-level page change with direction-aware transitions: forward moves
-        /// play the standard entrance (slight upward slide + fade); backward moves
-        /// (back button or a shallower nav item) play a custom reverse entrance,
-        /// because WinUI ships no reverse-entrance NavigationTransitionInfo.
+        /// Top-level page change. Forward and backward moves play the same
+        /// built-in WinUI page-refresh entrance (EntranceNavigationTransitionInfo,
+        /// the Windows 11 Settings page transition): the outgoing body fades out
+        /// over 150 ms while the title switches immediately, then the incoming
+        /// body slides from +140 DIP to 0 over 300 ms. PageShell marks its
+        /// ContentHost as the entrance target element, so the outgoing page's
+        /// title is hidden the instant navigation starts (otherwise it would
+        /// linger for the 150 ms exit fade behind the new title).
         /// </summary>
         private void NavigateToPage(string tag, bool backward)
         {
@@ -1592,19 +1602,29 @@ namespace ClevoKbGui
             // page - visible memory growth); history lives in _navHistory instead.
             try
             {
+                if (PageHost.Content is Page leaving && leaving.Content is Controls.PageShell leavingShell)
+                {
+                    leavingShell.SetTitleVisible(false);
+                }
+
+                PageHost.Navigate(PageType(tag), this, new EntranceNavigationTransitionInfo());
+
                 if (backward)
                 {
-                    PageHost.Navigate(PageType(tag), this, new SuppressNavigationTransitionInfo());
                     PageHost.BackStack.Clear();
-                    PlayReverseEntrance(PageHost.Content);
                 }
-                else
+
+                if (PageHost.Content is Page arrived && arrived.Content is Controls.PageShell arrivedShell)
                 {
-                    PageHost.Navigate(PageType(tag), this, new EntranceNavigationTransitionInfo());
+                    arrivedShell.SetTitleVisible(true);
                 }
             }
             catch (Exception ex)
             {
+                if (PageHost.Content is Page stillThere && stillThere.Content is Controls.PageShell stillShell)
+                {
+                    stillShell.SetTitleVisible(true);
+                }
                 var scan = ex;
                 var depth = 0;
                 while (scan is not null && depth < 8)
@@ -1723,60 +1743,6 @@ namespace ClevoKbGui
 
             NavigateToPage(_navHistory[^1], backward: true);
             return true;
-        }
-
-        /// <summary>
-        /// Mirror image of the built-in entrance: the incoming page fades in while
-        /// sliding down from slightly above. Runs after the suppressed transition.
-        /// </summary>
-        private void PlayReverseEntrance(object? content)
-        {
-            if (content is not FrameworkElement root)
-            {
-                return;
-            }
-
-            try
-            {
-                var translate = new TranslateTransform { Y = -28 };
-                root.Opacity = 0;
-                root.RenderTransform = translate;
-
-                var storyboard = new Storyboard();
-                var slide = new DoubleAnimation
-                {
-                    From = -28,
-                    To = 0,
-                    Duration = new Duration(TimeSpan.FromMilliseconds(250)),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                };
-                Storyboard.SetTarget(slide, translate);
-                Storyboard.SetTargetProperty(slide, "Y");
-
-                var fade = new DoubleAnimation
-                {
-                    From = 0,
-                    To = 1,
-                    Duration = new Duration(TimeSpan.FromMilliseconds(250)),
-                };
-                Storyboard.SetTarget(fade, root);
-                Storyboard.SetTargetProperty(fade, "Opacity");
-
-                storyboard.Children.Add(slide);
-                storyboard.Children.Add(fade);
-                storyboard.Completed += (_, _) =>
-                {
-                    root.Opacity = 1;
-                    root.RenderTransform = null;
-                };
-                storyboard.Begin();
-            }
-            catch
-            {
-                // The transition is cosmetic; never let it break navigation.
-                root.Opacity = 1;
-                root.RenderTransform = null;
-            }
         }
 
         private void SpinGear()

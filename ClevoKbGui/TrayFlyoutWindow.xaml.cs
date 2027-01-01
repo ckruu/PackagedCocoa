@@ -318,6 +318,14 @@ namespace ClevoKbGui
             InitializeComponent();
             _dispatcher = DispatcherQueue.GetForCurrentThread();
 
+            // Tab transitions: NavigationThemeTransition runs the built-in
+            // page-refresh entrance for the EntranceNavigationTransitionInfo
+            // passed in NavigateToTabIndex (same as the main PageHost).
+            TabFrame.ContentTransitions = new TransitionCollection
+            {
+                new NavigationThemeTransition(),
+            };
+
             // Window-level desktop acrylic (DWM transient-window material,
             // same always-input-active controller as the tray menus): it is
             // the only backdrop that samples and blurs the desktop behind the
@@ -549,13 +557,15 @@ namespace ClevoKbGui
 
         /// <summary>
         /// WinUI 3 page transition: Frame.Navigate with
-        /// SlideNavigationTransitionInfo (the built-in WinUI 3 slide + fade,
-        /// direction from the index delta; IsNavigationStackEnabled="False"
-        /// keeps no journal). A live switch then animates the window width +
-        /// height to the new page's size (bottom-pinned, centred on the tray
-        /// anchor) so the panel and the page move together like a Win11
-        /// container transform; the selection pill runs its own 600 ms
-        /// NavigationView stretch/contract animation in parallel.
+        /// EntranceNavigationTransitionInfo (the built-in WinUI 3 page-refresh
+        /// entrance, the Windows 11 Settings page transition: old tab fades out
+        /// over 150 ms, new tab enters from +140 DIP over 300 ms;
+        /// IsNavigationStackEnabled="False" keeps no journal). A live switch
+        /// then animates the window width + height to the new page's size
+        /// (bottom-pinned, centred on the tray anchor) so the panel and the
+        /// page move together like a Win11 container transform; the selection
+        /// pill runs its own 600 ms NavigationView stretch/contract animation
+        /// in parallel.
         /// </summary>
         private void NavigateToTabIndex(int index, bool userInitiated = false)
         {
@@ -566,17 +576,12 @@ namespace ClevoKbGui
                 return;
             }
 
-            // The slide is for user tab switches while the flyout is up. The
+            // The entrance is for user tab switches while the flyout is up. The
             // navigation that runs during ShowAtTray happens before the window
             // is visible, where a page transition would never be composited.
             var liveSwitch = _shown && !_showing && !_closing;
             NavigationTransitionInfo transition = liveSwitch
-                ? new SlideNavigationTransitionInfo
-                {
-                    Effect = index >= _previousTabIndex
-                        ? SlideNavigationTransitionEffect.FromRight
-                        : SlideNavigationTransitionEffect.FromLeft,
-                }
+                ? new EntranceNavigationTransitionInfo()
                 : new SuppressNavigationTransitionInfo();
             TabFrame.Navigate(target, this, transition);
             _previousTabIndex = index;

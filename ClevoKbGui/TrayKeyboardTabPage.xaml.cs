@@ -14,6 +14,12 @@ namespace ClevoKbGui
         public TrayKeyboardTabPage()
         {
             InitializeComponent();
+            // WinUI resolves the entrance transition target from a static list
+            // of every element ever marked IsTargetElement and returns the last
+            // one even when it is not inside this page (PageShell's ContentHost
+            // would otherwise capture this page's transition). Register this
+            // page's own body so the flyout tab switch animates the tab content.
+            Microsoft.UI.Xaml.Media.Animation.EntranceNavigationTransitionInfo.SetIsTargetElement(PageScroll, true);
         }
 
         /// <summary>The flyout host, handed over in OnNavigatedTo.</summary>

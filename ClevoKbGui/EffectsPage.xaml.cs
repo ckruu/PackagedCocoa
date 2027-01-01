@@ -587,8 +587,7 @@ namespace ClevoKbGui
             _selectedChip = 0;
             _selectedScheduleRow = -1;
             ModeCaption.Text = BuildModeCaption(pill.Key);
-            RenderState();
-            PlayModeSwitchSlide(fromIndex, toIndex);
+            PlayModeSwitchSlide(fromIndex, toIndex, RenderState);
             Shell.SaveState();
             Shell.UpdateStatusText();
         }
@@ -628,60 +627,149 @@ namespace ClevoKbGui
             Shell.SaveState();
         }
 
+        private Storyboard? _modeSwitchStoryboard;
+        private Action? _pendingModeRender;
+
         /// <summary>
-        /// Effect-to-effect switching is sub-page content change, not Frame
-        /// navigation: the body slides horizontally based on the relative pill
-        /// position (moving right → content enters from the right, and back).
+        /// Effect-to-effect switching is sub-page content change (the panels are
+        /// visibility-switched inside one Page, not Frame-navigated), so the
+        /// built-in EntranceNavigationTransitionInfo storyboard cannot run here.
+        /// This reproduces its exact keyframes from the WinUI source
+        /// (ThemeTransitions.cpp, EntranceNavigationTransitionInfo): the outgoing
+        /// body fades out over 150 ms on KeySpline (0.7,0)-(1,0.5); the incoming
+        /// body appears at +140 DIP and slides to 0 over 300 ms on KeySpline
+        /// (0.1,0.9)-(0.2,1.0) - the Windows 11 Settings page transition the
+        /// Frame navigations play. The new content is rendered at the 150 ms
+        /// hand-off, while the body is hidden at +140 DIP.
         /// </summary>
-        private void PlayModeSwitchSlide(int fromIndex, int toIndex)
+        private void PlayModeSwitchSlide(int fromIndex, int toIndex, Action applyNewContent)
         {
+            FinishModeSwitch();
+
             if (fromIndex == toIndex || fromIndex < 0 || toIndex < 0)
             {
+                applyNewContent();
                 return;
             }
 
             try
             {
-                // Content picked from the direction it comes from.
-                var fromX = toIndex > fromIndex ? 48.0 : -48.0;
-                BodyShift.X = fromX;
-                BodyGrid.Opacity = 0;
+                BodyShift.Y = 0;
+                BodyGrid.Opacity = 1;
+                _pendingModeRender = applyNewContent;
+
+                var fadeOut = new DoubleAnimationUsingKeyFrames();
+                fadeOut.KeyFrames.Add(new DiscreteDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = 1,
+                });
+                fadeOut.KeyFrames.Add(new SplineDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(150)),
+                    Value = 0,
+                    KeySpline = new KeySpline
+                    {
+                        ControlPoint1 = new Windows.Foundation.Point(0.7, 0.0),
+                        ControlPoint2 = new Windows.Foundation.Point(1.0, 0.5),
+                    },
+                });
 
                 var storyboard = new Storyboard();
-                var slide = new DoubleAnimation
-                {
-                    From = fromX,
-                    To = 0,
-                    Duration = new Duration(TimeSpan.FromMilliseconds(200)),
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                };
-                Storyboard.SetTarget(slide, BodyShift);
-                Storyboard.SetTargetProperty(slide, "X");
-
-                var fade = new DoubleAnimation
-                {
-                    From = 0,
-                    To = 1,
-                    Duration = new Duration(TimeSpan.FromMilliseconds(200)),
-                };
-                Storyboard.SetTarget(fade, BodyGrid);
-                Storyboard.SetTargetProperty(fade, "Opacity");
-
-                storyboard.Children.Add(slide);
-                storyboard.Children.Add(fade);
-                storyboard.Completed += (_, _) =>
-                {
-                    BodyShift.X = 0;
-                    BodyGrid.Opacity = 1;
-                };
+                Storyboard.SetTarget(fadeOut, BodyGrid);
+                Storyboard.SetTargetProperty(fadeOut, "Opacity");
+                storyboard.Children.Add(fadeOut);
+                storyboard.Completed += (_, _) => StartModeEnterSlide();
+                _modeSwitchStoryboard = storyboard;
                 storyboard.Begin();
             }
             catch
             {
-                // The slide is cosmetic; never let it break effect switching.
-                BodyShift.X = 0;
+                // The transition is cosmetic; never let it break effect switching.
+                FinishModeSwitch();
+            }
+        }
+
+        private void StartModeEnterSlide()
+        {
+            _modeSwitchStoryboard = null;
+            var render = _pendingModeRender;
+            _pendingModeRender = null;
+            try
+            {
+                BodyGrid.Opacity = 0;
+                BodyShift.Y = 140;
+                render?.Invoke();
                 BodyGrid.Opacity = 1;
             }
+            catch
+            {
+                BodyGrid.Opacity = 1;
+                BodyShift.Y = 0;
+                return;
+            }
+
+            try
+            {
+                var slide = new DoubleAnimationUsingKeyFrames();
+                slide.KeyFrames.Add(new DiscreteDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = 140,
+                });
+                slide.KeyFrames.Add(new SplineDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(300)),
+                    Value = 0,
+                    KeySpline = new KeySpline
+                    {
+                        ControlPoint1 = new Windows.Foundation.Point(0.1, 0.9),
+                        ControlPoint2 = new Windows.Foundation.Point(0.2, 1.0),
+                    },
+                });
+
+                var storyboard = new Storyboard();
+                Storyboard.SetTarget(slide, BodyShift);
+                Storyboard.SetTargetProperty(slide, "Y");
+                storyboard.Children.Add(slide);
+                storyboard.Completed += (_, _) =>
+                {
+                    _modeSwitchStoryboard = null;
+                    BodyShift.Y = 0;
+                    BodyGrid.Opacity = 1;
+                };
+                _modeSwitchStoryboard = storyboard;
+                storyboard.Begin();
+            }
+            catch
+            {
+                FinishModeSwitch();
+            }
+        }
+
+        private void FinishModeSwitch()
+        {
+            try
+            {
+                _modeSwitchStoryboard?.Stop();
+            }
+            catch
+            {
+            }
+
+            _modeSwitchStoryboard = null;
+            var render = _pendingModeRender;
+            _pendingModeRender = null;
+            try
+            {
+                render?.Invoke();
+            }
+            catch
+            {
+            }
+
+            BodyGrid.Opacity = 1;
+            BodyShift.Y = 0;
         }
 
         // ---------------------------------------------------------------- backlight switch
