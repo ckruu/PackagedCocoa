@@ -29,8 +29,10 @@ namespace ClevoKbGui
     /// Keyboards page (per-device cards with brightness / backlight sliders and
     /// two-line Recent Effects chips), plus a footer with the "..." menu,
     /// refresh and power buttons. Both pages share the Laptop mockup's 395 DIP
-    /// width with Win11 Action Center control metrics measured live at 1:1
-    /// (12 px switch-name text, 16 px icon glyphs, 40x40 icon bounds, stock
+    /// width with Win11 Action Center type/icon metrics measured live at 1:1
+    /// (12 px switch-name text, 16 px section/tile/footer icon glyphs, compact
+    /// pre-f5dca25 slider rows: 14.26 px slider icons in 21.94 px rows on
+    /// Laptop, 14 px in 22 px rows on Keyboards, brightness glyph E706, stock
     /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track,
     /// 47 px footer band + 1 px top separator with 16 px footer icons in
     /// 40x40 buttons).
@@ -117,16 +119,18 @@ namespace ClevoKbGui
         /// Per-page layout metrics with typography/icon sizes copied from the
         /// Win11 Action Center reference measured live at 1:1 (100% DPI):
         /// switch-name labels 12 px Regular (cap 8 px, ascender 9 px, "Bluetooth"
-        /// 52 px wide); icon glyphs 16 px (brightness sun EC8A 14x14 ink,
-        /// captions E18F 16x12, gear E713 15x16, bluetooth E702); slider icon
-        /// buttons 40x40 bounds (the hover box around the volume/brightness
-        /// icons) with 52 px row pitch (40 + 12 gap); footer 47 px band + 1 px
-        /// separator = 48 px, footer glyphs 16 px (gear ink 14x16) in 40x40
-        /// buttons, right pad 9.5 px so the last icon centre sits 29.5 px from
-        /// the panel edge like the Action Center gear. Laptop page geometry
-        /// stays on the 395x667 mockup scale (26.9 px chips, 60 px tiles,
-        /// 29 px pills); Keyboards page shares the 395 DIP width and its cards
-        /// stretch to fill it.
+        /// 52 px wide); section/tile/footer icon glyphs 16 px (captions E18F
+        /// 16x12, gear E713 15x16, bluetooth E702); slider rows keep the
+        /// compact pre-f5dca25 mockup metrics instead of the 40x40 Action
+        /// Center hover boxes: Laptop slider icons 14.26 px in 21.94 px rows,
+        /// Keyboards 14 px in 22 px rows, brightness glyph E706, icon button
+        /// width = slider icon size (height = row height); footer 47 px band +
+        /// 1 px separator = 48 px, footer glyphs 16 px (gear ink 14x16) in
+        /// 40x40 buttons, right pad 9.5 px so the last icon centre sits
+        /// 29.5 px from the panel edge like the Action Center gear. Laptop
+        /// page geometry stays on the 395x667 mockup scale (26.9 px chips,
+        /// 60 px tiles, 29 px pills); Keyboards page shares the 395 DIP width
+        /// and its cards stretch to fill it.
         /// </summary>
         private sealed class FlyoutMetrics
         {
@@ -161,10 +165,10 @@ namespace ClevoKbGui
             UnderlineWidth = 24.14, UnderlineHeight = 3,
             PagePad = 18.0, PageBottomPad = 14.85, SectionGap = 15.0, HeaderRowH = 17.56, ToggleRowH = 21.94, HeaderGap = 8.78, PillsToCardGap = 4.39,
             TitleFont = 12, StatusFont = 12, LabelFont = 12, ChipFont = 12,
-            SectionIconFont = 16, SliderIconFont = 16, SunIconFont = 16, TileIconFont = 16, FooterIconFont = 16,
+            SectionIconFont = 16, SliderIconFont = 14.26, SunIconFont = 14.26, TileIconFont = 16, FooterIconFont = 16,
             HeaderIconGap = 9.88, HeaderSunGap = 8.78,
             CardPadX = 9.88, CardPadTop = 9.88, CardPadBottom = 15.07, CardRadius = 7.68,
-            SliderRowH = 40, SliderGap = 12.07, SliderIconGap = 12.07, SliderRightMargin = 4.39, SliderToLabel = 14.26, LabelRowH = 19.75, LabelToChips = 8.23,
+            SliderRowH = 21.94, SliderGap = 12.07, SliderIconGap = 12.07, SliderRightMargin = 4.39, SliderToLabel = 14.26, LabelRowH = 19.75, LabelToChips = 8.23,
             SliderStyle = "FlyoutSliderStyle",
             ChipHeight = 26.88, ChipPadH = 12.07, ChipRadius = 13.44, ChipRowGap = 4.39, FavSectionGap = 12.07,
             ToggleStyle = "FlyoutToggleStyle",
@@ -186,10 +190,10 @@ namespace ClevoKbGui
             UnderlineWidth = 23, UnderlineHeight = 3,
             PagePad = 18, PageBottomPad = 17, SectionGap = 16, HeaderRowH = 20, ToggleRowH = 20, HeaderGap = 10, PillsToCardGap = 4,
             TitleFont = 12, StatusFont = 12, LabelFont = 12, ChipFont = 12,
-            SectionIconFont = 16, SliderIconFont = 16, SunIconFont = 16, TileIconFont = 16, FooterIconFont = 16,
+            SectionIconFont = 16, SliderIconFont = 14, SunIconFont = 14, TileIconFont = 16, FooterIconFont = 16,
             HeaderIconGap = 10, HeaderSunGap = 10,
             CardPadX = 10, CardPadTop = 10, CardPadBottom = 13, CardRadius = 8,
-            SliderRowH = 40, SliderGap = 12, SliderIconGap = 12, SliderRightMargin = 4, SliderToLabel = 14, LabelRowH = 20, LabelToChips = 9,
+            SliderRowH = 22, SliderGap = 12, SliderIconGap = 12, SliderRightMargin = 4, SliderToLabel = 14, LabelRowH = 20, LabelToChips = 9,
             SliderStyle = "FlyoutSliderStyle",
             ChipHeight = 27, ChipPadH = 12, ChipRadius = 13.5, ChipRowGap = 4, FavSectionGap = 12,
             ToggleStyle = "FlyoutToggleStyle",
@@ -2215,19 +2219,11 @@ namespace ClevoKbGui
             sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var icon = new Grid
+            var icon = new FontIcon
             {
-                Width = m.SliderRowH,
-                Height = m.SliderRowH,
-                Children =
-                {
-                    new FontIcon
-                    {
-                        Glyph = "\uEB9D",
-                        FontSize = m.SliderIconFont,
-                        Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
-                    },
-                },
+                Glyph = "\uEB9D",
+                FontSize = m.SliderIconFont,
+                Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
             };
             var slider = new Slider
             {
@@ -2764,8 +2760,7 @@ namespace ClevoKbGui
                 };
                 // Batch item 5: the slider icon is clickable — left click sends
                 // the slider to its MINIMUM, right click to its MAXIMUM.
-                // EC8A: the Action Center's brightness sun (14x14 ink at 16 px).
-                sliderStack.Children.Add(ClickableIconRow("\uEC8A", brightness, "Brightness"));
+                sliderStack.Children.Add(ClickableIconRow("\uE706", brightness, "Brightness"));
             }
 
             Slider? speed = null;
@@ -2914,7 +2909,7 @@ namespace ClevoKbGui
                 Padding = new Thickness(0),
                 MinWidth = 0,
                 MinHeight = 0,
-                Width = m.SliderRowH,
+                Width = m.SliderIconFont,
                 Height = m.SliderRowH,
                 CornerRadius = new CornerRadius(4),
                 HorizontalContentAlignment = HorizontalAlignment.Center,

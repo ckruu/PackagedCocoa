@@ -495,10 +495,11 @@
 
     <!-- Flyout typography + icon roles, matching the Win11 Action Center
          reference measured live at 1:1 (100% DPI): switch-name labels 12 px
-         Regular, icon glyphs 16 px (brightness sun EC8A 14x14 ink), slider
-         icon buttons 40x40 bounds, footer glyphs 16 px in 40x40 buttons.
-         Sizes come from TrayFlyoutWindow.FlyoutMetrics; the styles carry
-         weight/color only. -->
+         Regular, section/tile/footer icon glyphs 16 px, slider rows on the
+         compact pre-f5dca25 mockup metrics (14.26 / 14 px slider icons in
+         21.94 / 22 px rows, brightness glyph E706), footer glyphs 16 px in
+         40x40 buttons. Sizes come from TrayFlyoutWindow.FlyoutMetrics; the
+         styles carry weight/color only. -->
     <Style x:Key="FlyoutSectionIcon" TargetType="FontIcon">
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
