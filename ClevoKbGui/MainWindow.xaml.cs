@@ -407,14 +407,15 @@ namespace ClevoKbGui
                 new NavigationThemeTransition(),
             };
 
-            // The external nav item resumes the last connected keyboard's name
-            // (persisted by ExternalPage on connect); while Sync keyboards is
-            // on it carries the combined "Built-in & <board>" title.
-            ApplyExternalNavTitle(string.IsNullOrWhiteSpace(State.ExternalDeviceName)
-                ? "External Keyboard"
-                : ExternalKeyboardTitle(State.ExternalDeviceName));
+            // The external nav item is titled from the LIVE connection: until a
+            // board is actually enumerated/opened it must not claim the last
+            // persisted device is connected (OnViaHidConnected sets the real
+            // name; OnViaHidDisconnected falls back to the generic title).
+            ApplyExternalNavTitle(ExternalKeyboardTitle(null));
 
             ViaHid = new ViaHidService();
+            ViaHid.Connected += OnViaHidConnected;
+            ViaHid.Disconnected += OnViaHidDisconnected;
             SyncService = new ViaSyncService(
                 ViaHid, _dispatcherQueue, () => _state,
                 // The sync service only saves when it mirrors a LIGHTING change
@@ -1421,6 +1422,8 @@ namespace ClevoKbGui
             _osdService?.Dispose();
             _lockKeys?.Dispose();
             _rawHid?.Dispose();
+            SyncService?.Dispose();
+            ViaHid?.Dispose();
             _flyout?.Close();
             _menuHost?.Close();
             _osd?.CloseAll();
@@ -1499,6 +1502,31 @@ namespace ClevoKbGui
         /// Sync keyboards switch changes (flyout or External page).</summary>
         public void RefreshExternalNavTitle() =>
             SetExternalNavTitle(ViaHid is { IsConnected: true } ? State.ExternalDeviceName : null);
+
+        /// <summary>Live VIA connection came up (startup, replug, manual
+        /// refresh): title the nav item with the board's actual name.</summary>
+        private void OnViaHidConnected()
+        {
+            var name = ViaHid.DeviceSummary.Split(" (")[0];
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = "VIA Keyboard";
+            }
+
+            _dispatcherQueue.TryEnqueue(() =>
+            {
+                State.ExternalDeviceName = name;
+                SaveState(applyLighting: false);
+                SetExternalNavTitle(name);
+            });
+        }
+
+        /// <summary>Live VIA connection dropped (unplug / dead handle): the nav
+        /// item falls back to the generic title instead of the last board.</summary>
+        private void OnViaHidDisconnected()
+        {
+            _dispatcherQueue.TryEnqueue(() => SetExternalNavTitle(null));
+        }
 
         /// <summary>Programmatic navigation from pages (dashboard cross-links).</summary>
         public void NavigateTo(string tag) => NavigateToPage(tag, backward: false);

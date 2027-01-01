@@ -245,14 +245,17 @@ namespace ClevoKbGui
             Sync.DeviceStateMirrored += OnDeviceMirrored;
             PreviewEssential75.KeyClicked += OnPreviewKeyClicked;
 
+            // Always render the live connection state first: a launch with the
+            // board unplugged (or a cached page revisited while disconnected)
+            // must show the empty state, never the stale controls.
+            RenderConnectionState();
             if (Hid.IsConnected)
             {
-                RenderConnectionState();
                 _ = RefreshDeviceStateAsync();
                 _ = LoadKeymapAsync();
                 _ = LoadMacrosAsync();
             }
-            else if (!State.ExternalSync)
+            else
             {
                 _ = TryConnectAsync();
             }
@@ -292,9 +295,14 @@ namespace ClevoKbGui
             {
                 _layerCount = -1;
                 _keymapData = null;
+                _keyMatrix = null;
                 _macroRaw = null;
+                _macroExpressions = null;
+                _macroCount = -1;
+                _macroSize = -1;
                 RenderConnectionState();
                 RenderLayers();
+                RenderGlowIndicator();
             });
         }
 
@@ -302,14 +310,10 @@ namespace ClevoKbGui
 
         private async Task TryConnectAsync()
         {
+            // A successful open raises Connected, whose handler refreshes the
+            // device state / keymap / macros exactly once.
             await Hid.ConnectAsync();
             RenderConnectionState();
-            if (Hid.IsConnected)
-            {
-                await RefreshDeviceStateAsync();
-                await LoadKeymapAsync();
-                await LoadMacrosAsync();
-            }
         }
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
@@ -411,6 +415,9 @@ namespace ClevoKbGui
             }
             else
             {
+                // The device name is persisted only as the last-connected label;
+                // the page title and nav item must not keep claiming a board is
+                // connected while nothing is present.
                 PageShellRoot.Title = Shell.SetExternalNavTitle(null);
             }
         }
@@ -643,6 +650,10 @@ namespace ClevoKbGui
         {
             try
             {
+                if (!Hid.IsConnected)
+                {
+                    return; // disconnected: the page shows the empty state instead
+                }
                 var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
                 var effectKey = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Key ?? "solid_color";
                 var effectId = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Id;
@@ -664,6 +675,10 @@ namespace ClevoKbGui
                 if (speed != Sync?.LastPushed.Speed)
                 {
                     await Hid.SetSpeedAsync((byte)speed);
+                }
+                if (!Hid.IsConnected)
+                {
+                    return; // the handle died mid-write; the page is switching to the empty state
                 }
 
                 if (State.ExternalSync)

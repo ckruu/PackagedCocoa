@@ -54,18 +54,19 @@
 
                 </StackPanel>
 
-                <!-- Empty state when nothing is connected -->
+                <!-- Empty state when nothing is connected: replaces the device
+                     controls entirely (icon + message, no stale/greyed controls) -->
                 <Border x:Name="EmptyState"
                         Style="{StaticResource SectionCard}"
                         Padding="24" Visibility="Collapsed">
-                    <StackPanel Spacing="6" MaxWidth="520">
-                        <FontIcon Glyph="&#xE765;" FontSize="28"
+                    <StackPanel Spacing="6" MaxWidth="520" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE765;" FontSize="32"
                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
-                        <TextBlock Text="Connect your keyboard" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="No external keyboard connected" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
                         <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap" HorizontalTextAlignment="Center"
                                    Style="{ThemeResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Plug the keyboard in over USB and press Refresh. Definition JSONs live in %LocalAppData%\ClevoKb\via." />
+                                   Text="Connect the keyboard over USB — it will be detected automatically." />
                     </StackPanel>
                 </Border>
 

@@ -66,10 +66,25 @@ public sealed class ViaHidService : IDisposable
 
     private static readonly SemaphoreSlim IoLock = new(1, 1);
 
+    // A device that stops answering this many transactions in a row (even with
+    // pure timeouts rather than a hard I/O error) is treated as gone. The
+    // misaligned-first-reply recovery never needs more than a couple of
+    // retries, so a real device stays well below this.
+    private const int MaxConsecutiveTimeouts = 5;
+
     private HidDevice? _device;
     private HidStream? _stream;
     private byte _channel;                     // probed working lighting channel
     private readonly System.Threading.SemaphoreSlim _busy = new(1, 1);
+    private readonly HidDeviceWatcher _watcher;
+    private readonly System.Threading.Timer _reconcileTimer;
+    private string? _deadReason;               // set by a failed transaction (caller holds _busy)
+    private int _consecutiveTimeouts;
+    private int _reconciling;
+    private int _reconcileAgain;
+    private int _reconcileRetries;
+    private int _disposed;
+    private DateTime _lastNoDeviceLog = DateTime.MinValue;
 
     public bool IsConnected => _stream is not null;
     public byte Channel => _channel;
@@ -83,7 +98,35 @@ public sealed class ViaHidService : IDisposable
     public event Action? Connected;
     public event Action? Disconnected;
 
-    private static void Log(string line)
+    public ViaHidService()
+    {
+        _reconcileTimer = new System.Threading.Timer(_ => _ = ReconcileAsync(), null, Timeout.Infinite, Timeout.Infinite);
+        try
+        {
+            // HidSharp's Windows device list invalidates its cached enumeration
+            // and raises Changed on HID interface arrival/removal; subscribing
+            // before the first enumeration means hotplug is live from launch.
+            DeviceList.Local.Changed += OnDeviceListChanged;
+        }
+        catch (Exception ex)
+        {
+            Log("device watcher: HidSharp Changed subscribe failed - " + ex.Message);
+        }
+
+        _watcher = new HidDeviceWatcher();
+        _watcher.Arrived += OnInterfaceArrived;
+        _watcher.Removed += OnInterfaceRemoved;
+        try
+        {
+            _watcher.Start();
+        }
+        catch (Exception ex)
+        {
+            Log("device watcher: start failed - " + ex.Message);
+        }
+    }
+
+    internal static void Log(string line)
     {
         try
         {
@@ -145,11 +188,20 @@ public sealed class ViaHidService : IDisposable
             try
             {
                 DisconnectLocked();
+                _deadReason = null;
+                _consecutiveTimeouts = 0;
 
                 var device = FindRawHidDevice(vid, pid);
                 if (device is null)
                 {
-                    Log("connect: no raw-HID (FF60:61) device found");
+                    // Polling paths (sync retry / arrival reconcile) call this
+                    // repeatedly while the board is away: keep via.log quiet.
+                    var now = DateTime.UtcNow;
+                    if (now - _lastNoDeviceLog > TimeSpan.FromSeconds(30))
+                    {
+                        _lastNoDeviceLog = now;
+                        Log("connect: no raw-HID (FF60:61) device found");
+                    }
                     return false;
                 }
 
@@ -159,6 +211,7 @@ public sealed class ViaHidService : IDisposable
                 _stream.WriteTimeout = ReadTimeoutMs;
                 VendorId = device.VendorID;
                 ProductId = device.ProductID;
+                _lastNoDeviceLog = DateTime.MinValue;
 
                 DeviceSummary = $"{device.GetProductName()} (VID {device.VendorID:X4}, PID {device.ProductID:X4})";
                 Log($"connect: opened {DeviceSummary}, inLen={device.GetMaxInputReportLength()} outLen={device.GetMaxOutputReportLength()}");
@@ -208,12 +261,21 @@ public sealed class ViaHidService : IDisposable
                         : $"brightness law MISMATCH: get={get0Value} raw={raw} get'={get1Value} (scale {RawBrightnessMax} may be wrong)");
                 }
 
+                InvalidateIfDeadLocked();
+                if (_stream is null)
+                {
+                    return false;
+                }
+
+                _reconcileRetries = 0;
                 Connected?.Invoke();
                 return _channel != 0;
             }
             catch (Exception ex)
             {
                 Log($"connect: failed - {ex.Message}");
+                _deadReason = null;
+                _consecutiveTimeouts = 0;
                 DisconnectLocked();
                 return false;
             }
@@ -239,12 +301,47 @@ public sealed class ViaHidService : IDisposable
 
     private void DisconnectLocked()
     {
-        if (_stream is not null)
+        _deadReason = null;
+        _consecutiveTimeouts = 0;
+        if (CloseStreamLocked("disconnect"))
         {
-            try { _stream.Dispose(); } catch { /* already gone */ }
-            _stream = null;
-            Log("disconnect");
             Disconnected?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Flips to disconnected when the last transaction hit a dead handle (I/O
+    /// error or too many consecutive timeouts). Caller holds _busy.
+    /// </summary>
+    private void InvalidateIfDeadLocked()
+    {
+        if (_deadReason is null)
+        {
+            return;
+        }
+
+        var reason = _deadReason;
+        _deadReason = null;
+        _consecutiveTimeouts = 0;
+        if (CloseStreamLocked($"disconnect: handle invalidated ({reason})"))
+        {
+            Disconnected?.Invoke();
+            // The handle died while the board may still be present (firmware
+            // hiccup / transient I/O failure): re-enumerate and reopen shortly.
+            // A true unplug finds nothing; the arrival event reconnects later.
+            ScheduleReconcile(400);
+        }
+    }
+
+    /// <summary>Closes and clears the open handle. Caller holds _busy.</summary>
+    private bool CloseStreamLocked(string logLine)
+    {
+        var hadStream = _stream is not null;
+        if (hadStream)
+        {
+            try { _stream!.Dispose(); } catch { /* already gone */ }
+            _stream = null;
+            Log(logLine);
         }
 
         _device = null;
@@ -253,6 +350,222 @@ public sealed class ViaHidService : IDisposable
         VendorId = 0;
         ProductId = 0;
         _channel = 0;
+        return hadStream;
+    }
+
+    // ------------------------------------------------------------- hotplug
+
+    private static string NormalizeInterfacePath(string path)
+    {
+        var p = path.Trim();
+        if (p.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            p = p[4..];
+        }
+        return p.ToLowerInvariant();
+    }
+
+    /// <summary>Interface identity without the trailing #{guid} (and any \kbd collection suffix).</summary>
+    private static string InterfaceKey(string path)
+    {
+        var p = NormalizeInterfacePath(path);
+        var hash = p.IndexOf("#{", StringComparison.Ordinal);
+        if (hash > 0)
+        {
+            p = p[..hash];
+        }
+        return p;
+    }
+
+    private bool PathMatchesCurrent(string path)
+    {
+        var device = _device;
+        if (device is null || string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            return InterfaceKey(device.DevicePath) == InterfaceKey(path);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void OnInterfaceRemoved(string path)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        Log($"device-change: HID interface removed {path}");
+        if (!PathMatchesCurrent(path))
+        {
+            return;
+        }
+
+        try
+        {
+            // Immediate invalidation on unplug: closes the handle and raises
+            // Disconnected so both UIs switch to the empty state at once.
+            Disconnect();
+        }
+        catch (Exception ex)
+        {
+            Log("device-change: disconnect failed - " + ex.Message);
+        }
+    }
+
+    private void OnInterfaceArrived(string path)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        Log($"device-change: HID interface arrived {path}");
+        ScheduleReconcile(200);
+    }
+
+    private void OnDeviceListChanged(object? sender, DeviceListChangedEventArgs e)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        Log("device-change: HidSharp device list changed");
+        ScheduleReconcile(150);
+    }
+
+    private void ScheduleReconcile(int delayMs)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _reconcileTimer.Change(delayMs, Timeout.Infinite);
+        }
+        catch
+        {
+            // Timer disposed during shutdown.
+        }
+    }
+
+    private async Task ReconcileAsync()
+    {
+        if (Interlocked.Exchange(ref _reconciling, 1) != 0)
+        {
+            Interlocked.Exchange(ref _reconcileAgain, 1);
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _reconcileAgain, 0);
+                await ReconcileOnceAsync();
+            }
+            while (Volatile.Read(ref _reconcileAgain) != 0 && Volatile.Read(ref _disposed) == 0);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _reconciling, 0);
+        }
+
+        if (Volatile.Read(ref _reconcileAgain) != 0 && Volatile.Read(ref _disposed) == 0)
+        {
+            ScheduleReconcile(50);
+        }
+    }
+
+    private async Task ReconcileOnceAsync()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsConnected)
+            {
+                // Re-enumerate fresh: if the open device's interface path is no
+                // longer present, the board was replugged (possibly to another
+                // port with a new instance path) and the handle is stale.
+                if (await Task.Run(IsCurrentDevicePresent))
+                {
+                    return;
+                }
+
+                Log("device-change: current device no longer present - disconnecting");
+                Disconnect();
+            }
+
+            if (IsConnected)
+            {
+                return;
+            }
+
+            // Fresh enumeration, fresh open, full protocol handshake: the same
+            // path as a first connection (no cached device path is reused).
+            var ok = await ConnectAsync();
+            if (!ok && !IsConnected && FindRawHidDevice() is not null && _reconcileRetries < 4)
+            {
+                // Board is present but open/handshake failed (HID stack still
+                // settling right after plug-in): retry shortly.
+                _reconcileRetries++;
+                ScheduleReconcile(800);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("reconcile failed - " + ex.Message);
+        }
+    }
+
+    private bool IsCurrentDevicePresent()
+    {
+        var device = _device;
+        if (device is null)
+        {
+            return false;
+        }
+
+        string key;
+        try
+        {
+            key = InterfaceKey(device.DevicePath);
+        }
+        catch
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var d in DeviceList.Local.GetHidDevices())
+            {
+                if (InterfaceKey(d.DevicePath) == key)
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // Enumeration failure: assume gone; the reconnect path re-enumerates.
+        }
+
+        return false;
     }
 
     /// <summary>Tries rgb_matrix (3), rgblight (2), backlight (1); a channel that answers
@@ -365,12 +678,13 @@ public sealed class ViaHidService : IDisposable
             try
             {
                 var reply = Transaction(CmdCustomGetValue, new byte[] { _channel, ValueColor, 0 });
+                InvalidateIfDeadLocked();
                 if (reply is not null && reply[0] == CmdCustomGetValue && reply[1] == _channel && reply[2] == ValueColor)
                 {
                     return ((byte)reply[3], (byte)reply[4]); // success reads are not logged (via.log bloat fix)
                 }
 
-                Log(reply is null ? "get color -> timeout" : $"get color -> unexpected {Hex(reply)}");
+                Log(reply is null ? (IsConnected ? "get color -> timeout" : "get color -> disconnected") : $"get color -> unexpected {Hex(reply)}");
                 return null;
             }
             finally
@@ -401,12 +715,13 @@ public sealed class ViaHidService : IDisposable
             try
             {
                 var reply = Transaction(CmdCustomGetValue, new byte[] { _channel, valueId, 0 });
+                InvalidateIfDeadLocked();
                 if (reply is not null && reply[0] == CmdCustomGetValue && reply[1] == _channel && reply[2] == valueId)
                 {
                     return (byte)reply[3]; // success reads are not logged (via.log bloat fix)
                 }
 
-                Log(reply is null ? $"get value {valueId} -> timeout" : $"get value {valueId} -> unexpected {Hex(reply)}");
+                Log(reply is null ? (IsConnected ? $"get value {valueId} -> timeout" : $"get value {valueId} -> disconnected") : $"get value {valueId} -> unexpected {Hex(reply)}");
                 return null;
             }
             finally
@@ -433,7 +748,8 @@ public sealed class ViaHidService : IDisposable
             try
             {
                 var reply = Transaction(command, tail);
-                Log($"{command:x2} {Hex(tail ?? Array.Empty<byte>())} -> {(reply is null ? "timeout" : Hex(reply))}");
+                InvalidateIfDeadLocked();
+                Log($"{command:x2} {Hex(tail ?? Array.Empty<byte>())} -> {(reply is null ? (IsConnected ? "timeout" : "disconnected") : Hex(reply))}");
             }
             finally
             {
@@ -456,20 +772,30 @@ public sealed class ViaHidService : IDisposable
         _busy.Wait();
         try
         {
+            if (_stream is null)
+            {
+                return null; // not connected: fail fast without logging a timeout
+            }
+
             byte[]? reply = null;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 reply = Transaction(command, tail);
+                InvalidateIfDeadLocked();
                 // Log WRITE commands and every FAILURE; routine reads (the
                 // 1 Hz lighting polls that grew via.log past 180 MB) stay
                 // silent unless they misbehave.
                 if (IsWriteCommand(command) || reply is null || reply[0] != command)
                 {
-                    Log($"{command:x2} {Hex(tail ?? Array.Empty<byte>())} -> {(reply is null ? "timeout" : Hex(reply))}{(attempt > 0 ? " (retry)" : "")}");
+                    Log($"{command:x2} {Hex(tail ?? Array.Empty<byte>())} -> {(reply is null ? (IsConnected ? "timeout" : "disconnected") : Hex(reply))}{(attempt > 0 ? " (retry)" : "")}");
                 }
                 if (reply is not null && reply[0] == command)
                 {
                     return reply;
+                }
+                if (_stream is null)
+                {
+                    return null; // dead handle invalidated: no point retrying
                 }
                 // Misaligned: the reply belongs to another command (or timed out).
                 // A second identical transaction re-syncs the report stream.
@@ -540,6 +866,10 @@ public sealed class ViaHidService : IDisposable
                         stream.ReadTimeout = ReadTimeoutMs;
                     }
 
+                    if (++_consecutiveTimeouts >= MaxConsecutiveTimeouts)
+                    {
+                        _deadReason ??= $"{_consecutiveTimeouts} consecutive timeouts";
+                    }
                     return null;
                 }
 
@@ -548,6 +878,7 @@ public sealed class ViaHidService : IDisposable
                     return null;
                 }
 
+                _consecutiveTimeouts = 0;
                 // Payload starts after the report id byte.
                 var payload = new byte[PayloadSize];
                 Array.Copy(inBuf, 1, payload, 0, PayloadSize);
@@ -555,7 +886,12 @@ public sealed class ViaHidService : IDisposable
             }
             catch (Exception ex)
             {
+                // Hard I/O failure on the open handle (e.g. "The device is not
+                // connected" after a replug): flag it so the caller invalidates
+                // the stream and flips to disconnected instead of silently
+                // timing out forever on a stale handle.
                 Log($"transaction {command:x2} failed - {ex.Message}");
+                _deadReason ??= ex.Message;
                 return null;
             }
         }
@@ -565,7 +901,15 @@ public sealed class ViaHidService : IDisposable
 
     public void Dispose()
     {
-        Disconnect();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        try { DeviceList.Local.Changed -= OnDeviceListChanged; } catch { }
+        try { _watcher.Dispose(); } catch { }
+        try { _reconcileTimer.Dispose(); } catch { }
+        try { Disconnect(); } catch { }
         _busy.Dispose();
         GC.SuppressFinalize(this);
     }

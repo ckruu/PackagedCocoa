@@ -80,6 +80,21 @@ public sealed class ViaSyncService : IDisposable
         _timer.Interval = TimeSpan.FromMilliseconds(20);
         _timer.Tick += (_, _) => _ = TickAsync();
         _timer.Start();
+
+        // A replugged board boots from its own EEPROM, not from what we last
+        // pushed: forget the fingerprint on disconnect so the first tick after
+        // the fresh reconnect pushes the whole state again like a first connect.
+        _hid.Disconnected += OnHidDisconnected;
+    }
+
+    private void OnHidDisconnected()
+    {
+        _pushed = (-1, -1, -1, -1, -1);
+        _zeroBrightnessVotes = 0;
+        _lastMirror = DateTime.MinValue;
+        _lastMusicHue = -1;
+        _lastMusicSat = -1;
+        _lastMusicBrightness = -1;
     }
 
     /// <summary>
@@ -627,6 +642,7 @@ public sealed class ViaSyncService : IDisposable
 
     public void Dispose()
     {
+        _hid.Disconnected -= OnHidDisconnected;
         _timer.Stop();
     }
 }

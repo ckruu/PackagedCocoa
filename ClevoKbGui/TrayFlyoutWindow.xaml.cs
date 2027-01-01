@@ -441,6 +441,31 @@ namespace ClevoKbGui
             {
                 _extLastBrightness = State.ExternalBrightness;
             }
+
+            // The flyout is its own device-list consumer: swap the external
+            // keyboard card between live controls and the empty state the
+            // moment the transport reports a connect/disconnect (no refresh
+            // or navigation needed).
+            _shell.ViaHid.Connected += OnViaHidStateChanged;
+            _shell.ViaHid.Disconnected += OnViaHidStateChanged;
+        }
+
+        private void OnViaHidStateChanged()
+        {
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (_shown && !_closing)
+                {
+                    // PollTick compares the layout signature (which includes
+                    // the live connection state + product name) and rebuilds
+                    // with the height animation when it changed.
+                    PollTick();
+                }
+                else
+                {
+                    _blockSignature = "";
+                }
+            });
         }
 
         // ---------------------------------------------------------------- tabs
@@ -1923,11 +1948,13 @@ namespace ClevoKbGui
             {
                 var helperRunning = HelperProcess.IsRunning(out _);
                 var hid = _shell.ViaHid;
+                var anyContent = false;
                 // Sync keyboards row: only meaningful while an external VIA
                 // board is connected (otherwise there is nothing to sync).
                 if (hid.IsConnected)
                 {
                     _keyboardTab.DeviceHost.Children.Add(BuildSyncRow());
+                    anyContent = true;
                 }
                 var order = NormalizeOrder(State.TrayKeyboardOrder, KeyboardKeys);
                 var hidden = new HashSet<string>(
@@ -1946,16 +1973,29 @@ namespace ClevoKbGui
                         AddBlock(IsSynced()
                             ? BuildBlock(BlockKind.Internal, CombinedBlockName(), helperRunning, unified: true)
                             : BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning));
+                        anyContent = true;
                     }
-                    else if (key == "external" && !IsSynced() && hid.IsConnected)
+                    else if (key == "external")
                     {
-                        // The external board is written directly over HID and keeps
-                        // working even while the helper is stopped.
-                        AddBlock(BuildBlock(BlockKind.External, ExternalBlockName(), true));
+                        if (!hid.IsConnected)
+                        {
+                            // No board present: explicit empty state instead of
+                            // stale/greyed controls (swaps back automatically
+                            // when the device-change watcher reconnects).
+                            _keyboardTab.DeviceHost.Children.Add(BuildExternalEmptyState());
+                            anyContent = true;
+                        }
+                        else if (!IsSynced())
+                        {
+                            // The external board is written directly over HID and keeps
+                            // working even while the helper is stopped.
+                            AddBlock(BuildBlock(BlockKind.External, ExternalBlockName(), true));
+                            anyContent = true;
+                        }
                     }
                 }
 
-                if (_blocks.Count == 0)
+                if (!anyContent)
                 {
                     _keyboardTab.DeviceHost.Children.Add(new TextBlock
                     {
@@ -2623,6 +2663,79 @@ namespace ClevoKbGui
             App.Log($"flyout: sync keyboards -> {State.ExternalSync}");
         }
 
+        /// <summary>
+        /// Disconnected external keyboard card: the same name row as a live
+        /// device block followed by a card carrying an icon + "No external
+        /// keyboard connected" message. Controls are removed, not greyed out;
+        /// RenderBlocks swaps the live controls back on arrival.
+        /// </summary>
+        private FrameworkElement BuildExternalEmptyState()
+        {
+            var m = M;
+            var host = new StackPanel { Spacing = m.HeaderGap };
+
+            var header = ToggleRowGrid(m);
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var kbIcon = new FontIcon
+            {
+                Glyph = "\uE765", // KeyboardClassic
+                FontSize = m.SectionIconFont,
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
+            var name = new TextBlock
+            {
+                Text = "External Keyboard",
+                FontSize = m.TitleFont,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetColumn(kbIcon, 0);
+            Grid.SetColumn(name, 1);
+            header.Children.Add(kbIcon);
+            header.Children.Add(name);
+            host.Children.Add(header);
+
+            var stack = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 4),
+            };
+            stack.Children.Add(new FontIcon
+            {
+                Glyph = "\uE765", // KeyboardClassic
+                FontSize = 24,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Style = (Style)Application.Current.Resources["FlyoutSectionIconSmall"],
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = "No external keyboard connected",
+                FontSize = m.TitleFont,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = "Connect it over USB to control its lighting.",
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+            });
+
+            var card = new Border
+            {
+                Style = (Style)Application.Current.Resources["FlyoutCard"],
+                Padding = new Thickness(m.CardPadX, 14, m.CardPadX, 14),
+                CornerRadius = new CornerRadius(m.CardRadius),
+                Child = stack,
+            };
+            host.Children.Add(card);
+            return host;
+        }
+
         private BlockRefs BuildBlock(BlockKind kind, string title, bool controlsEnabled, bool unified = false, string recentGlyph = "\uE81C")
         {
             var b = new BlockRefs { Kind = kind };
@@ -3226,6 +3339,10 @@ namespace ClevoKbGui
                 }
 
                 await hid.SetBrightnessAsync((byte)brightness);
+                if (!hid.IsConnected)
+                {
+                    return; // dead handle: transport flipped to disconnected
+                }
                 _shell.SyncService?.MarkExternalApplied(
                     State.ExternalEffect, State.ExternalHue, State.ExternalSat, brightness, State.ExternalSpeed);
                 SaveState();
@@ -3274,6 +3391,10 @@ namespace ClevoKbGui
                 {
                     await hid.SetSpeedAsync((byte)speed);
                 }
+                if (!hid.IsConnected)
+                {
+                    return; // dead handle: transport flipped to disconnected
+                }
 
                 _shell.SyncService?.MarkExternalApplied(
                     effect, State.ExternalHue, State.ExternalSat, brightness, speed);
@@ -3305,6 +3426,18 @@ namespace ClevoKbGui
                 if (hid.IsConnected)
                 {
                     var bright = await hid.TryGetBrightnessAsync();
+                    if (!hid.IsConnected)
+                    {
+                        // The open handle was stale (the board was replugged):
+                        // the write failed fast and flipped the transport to
+                        // disconnected. Re-enumerate fresh and reconnect once.
+                        await hid.ConnectAsync();
+                        if (hid.IsConnected)
+                        {
+                            bright = await hid.TryGetBrightnessAsync();
+                        }
+                    }
+
                     if (bright.HasValue)
                     {
                         _extBacklightOn = bright.Value > 0;
@@ -3317,7 +3450,7 @@ namespace ClevoKbGui
                     // While sync is on the tick owns the device values; read-back
                     // would only race it. Sync-off devices own their own state.
                     var syncOn = State.ExternalSync && (_shell.SyncService?.IsActive ?? false);
-                    if (!syncOn)
+                    if (!syncOn && hid.IsConnected)
                     {
                         var effect = await hid.TryGetEffectAsync();
                         var speed = await hid.TryGetSpeedAsync();
