@@ -29,9 +29,11 @@ namespace ClevoKbGui
     /// Keyboards page (per-device cards with brightness / backlight sliders and
     /// two-line Recent Effects chips), plus a footer with the "..." menu,
     /// refresh and power buttons. Both pages share the Laptop mockup's 395 DIP
-    /// width (Laptop 395x667; Keyboards 395 x 568 + Favorite Effects) with
-    /// Win11 Action Center control metrics (12 px labels, 14 px icons, stock
-    /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track).
+    /// width with Win11 Action Center control metrics measured live at 1:1
+    /// (12 px switch-name text, 16 px icon glyphs, 40x40 icon bounds, stock
+    /// WinUI ToggleSwitch 40x20, 22 px thumb ring / 10 px dot / 4 px track,
+    /// 47 px footer band + 1 px top separator with 16 px footer icons in
+    /// 40x40 buttons).
     /// The panel material is the window's real desktop acrylic
     /// (AlwaysActiveAcrylicBackdrop), clipped to the panel's visible rect by
     /// the window region so the 12 DIP gap stays desktop and the whole panel +
@@ -112,16 +114,19 @@ namespace ClevoKbGui
         private static readonly (double X1, double Y1, double X2, double Y2) EaseResizeOut = (1, 0, 1, 1);
 
         /// <summary>
-        /// Per-page metrics at each mockup's TRUE DIP scale, with fonts/icons/
-        /// toggles/sliders copied from the Win11 Action Center reference at 1:1:
-        /// Laptop mockup 790x1334 px = 395x667 DIP at 2x (text 11.5 px -> 12 px
-        /// ink, icons 14.3 px, stock 40x20 toggle, 22 px thumb ring / 10 px dot,
-        /// 4 px track, 26.9 px chips, 60 px tiles, 29 px pills, 47 px footer);
-        /// Keyboards mockup 361x567 px at 1x (12 px text, 14 px icons, 40x20
-        /// toggle, 27 px chips, 47 px footer). Both pages share the Action
-        /// Center component sizes and one panel width: the Laptop mockup is
-        /// the wider one (395 DIP), so the Keyboards page uses 395 DIP too and
-        /// its cards stretch to fill it.
+        /// Per-page layout metrics with typography/icon sizes copied from the
+        /// Win11 Action Center reference measured live at 1:1 (100% DPI):
+        /// switch-name labels 12 px Regular (cap 8 px, ascender 9 px, "Bluetooth"
+        /// 52 px wide); icon glyphs 16 px (brightness sun EC8A 14x14 ink,
+        /// captions E18F 16x12, gear E713 15x16, bluetooth E702); slider icon
+        /// buttons 40x40 bounds (the hover box around the volume/brightness
+        /// icons) with 52 px row pitch (40 + 12 gap); footer 47 px band + 1 px
+        /// separator = 48 px, footer glyphs 16 px (gear ink 14x16) in 40x40
+        /// buttons, right pad 9.5 px so the last icon centre sits 29.5 px from
+        /// the panel edge like the Action Center gear. Laptop page geometry
+        /// stays on the 395x667 mockup scale (26.9 px chips, 60 px tiles,
+        /// 29 px pills); Keyboards page shares the 395 DIP width and its cards
+        /// stretch to fill it.
         /// </summary>
         private sealed class FlyoutMetrics
         {
@@ -151,19 +156,19 @@ namespace ClevoKbGui
             Width = 395,
             HeaderLeft = 15.80, HeaderRight = 15.53, MugTop = 18.98, MugSize = 19.20, NameTop = 20.0, NameGap = 6.91,
             TabTop = 18.35, TabGap = 4.89, TabUnderlineGap = 7.79,
-            AppFont = 11.75, ContentTop = 22.48,
+            AppFont = 12, ContentTop = 22.48,
             TabStyle = "FlyoutTabButtonCompactStyle",
             UnderlineWidth = 24.14, UnderlineHeight = 3,
             PagePad = 18.0, PageBottomPad = 14.85, SectionGap = 15.0, HeaderRowH = 17.56, ToggleRowH = 21.94, HeaderGap = 8.78, PillsToCardGap = 4.39,
-            TitleFont = 11.52, StatusFont = 11.8, LabelFont = 11.52, ChipFont = 11.52,
-            SectionIconFont = 14.26, SliderIconFont = 14.26, SunIconFont = 14.26, TileIconFont = 14.26, FooterIconFont = 14.26,
+            TitleFont = 12, StatusFont = 12, LabelFont = 12, ChipFont = 12,
+            SectionIconFont = 16, SliderIconFont = 16, SunIconFont = 16, TileIconFont = 16, FooterIconFont = 16,
             HeaderIconGap = 9.88, HeaderSunGap = 8.78,
             CardPadX = 9.88, CardPadTop = 9.88, CardPadBottom = 15.07, CardRadius = 7.68,
-            SliderRowH = 21.94, SliderGap = 12.07, SliderIconGap = 12.07, SliderRightMargin = 4.39, SliderToLabel = 14.26, LabelRowH = 19.75, LabelToChips = 8.23,
+            SliderRowH = 40, SliderGap = 12.07, SliderIconGap = 12.07, SliderRightMargin = 4.39, SliderToLabel = 14.26, LabelRowH = 19.75, LabelToChips = 8.23,
             SliderStyle = "FlyoutSliderStyle",
             ChipHeight = 26.88, ChipPadH = 12.07, ChipRadius = 13.44, ChipRowGap = 4.39, FavSectionGap = 12.07,
             ToggleStyle = "FlyoutToggleStyle",
-            FooterH = 47.18, FooterBtn = 33.47, FooterRightPad = 8.78,
+            FooterH = 48, FooterBtn = 40, FooterRightPad = 9.5,
             TileH = 60.02, PillH = 28.97,
         };
 
@@ -176,19 +181,19 @@ namespace ClevoKbGui
             Width = 395,
             HeaderLeft = 16.2, HeaderRight = 15.5, MugTop = 18.0, MugSize = 19, NameTop = 19.5, NameGap = 7.0,
             TabTop = 19, TabGap = 4, TabUnderlineGap = 7,
-            AppFont = 11.75, ContentTop = 24,
+            AppFont = 12, ContentTop = 24,
             TabStyle = "FlyoutTabButtonStyle",
             UnderlineWidth = 23, UnderlineHeight = 3,
             PagePad = 18, PageBottomPad = 17, SectionGap = 16, HeaderRowH = 20, ToggleRowH = 20, HeaderGap = 10, PillsToCardGap = 4,
-            TitleFont = 11.75, StatusFont = 11.75, LabelFont = 12, ChipFont = 12,
-            SectionIconFont = 14, SliderIconFont = 14, SunIconFont = 14, TileIconFont = 14, FooterIconFont = 14,
+            TitleFont = 12, StatusFont = 12, LabelFont = 12, ChipFont = 12,
+            SectionIconFont = 16, SliderIconFont = 16, SunIconFont = 16, TileIconFont = 16, FooterIconFont = 16,
             HeaderIconGap = 10, HeaderSunGap = 10,
             CardPadX = 10, CardPadTop = 10, CardPadBottom = 13, CardRadius = 8,
-            SliderRowH = 22, SliderGap = 12, SliderIconGap = 12, SliderRightMargin = 4, SliderToLabel = 14, LabelRowH = 20, LabelToChips = 9,
+            SliderRowH = 40, SliderGap = 12, SliderIconGap = 12, SliderRightMargin = 4, SliderToLabel = 14, LabelRowH = 20, LabelToChips = 9,
             SliderStyle = "FlyoutSliderStyle",
             ChipHeight = 27, ChipPadH = 12, ChipRadius = 13.5, ChipRowGap = 4, FavSectionGap = 12,
             ToggleStyle = "FlyoutToggleStyle",
-            FooterH = 47, FooterBtn = 34, FooterRightPad = 8,
+            FooterH = 48, FooterBtn = 40, FooterRightPad = 9.5,
             TileH = 54.7, PillH = 26.4,
         };
 
@@ -1842,6 +1847,14 @@ namespace ClevoKbGui
             return name.EndsWith("Keyboard", StringComparison.OrdinalIgnoreCase) ? name : name + " Keyboard";
         }
 
+        /// <summary>Combined title while Sync keyboards is on: both boards act as one
+        /// keyboard, so every keyboard heading reads "Built-in &amp; &lt;board&gt;".</summary>
+        private string CombinedBlockName()
+        {
+            var name = ProductName();
+            return string.IsNullOrWhiteSpace(name) ? "Built-in & External Keyboard" : $"Built-in & {name}";
+        }
+
         /// <summary>
         /// Batch item 6: the ambient "Active" label is gone. The status text
         /// appears only for actionable helper states (Stopped / Starting /
@@ -1926,7 +1939,7 @@ namespace ClevoKbGui
                     if (key == "builtinkb")
                     {
                         AddBlock(IsSynced()
-                            ? BuildBlock(BlockKind.Internal, $"Built-in & {ProductName()}", helperRunning, unified: true)
+                            ? BuildBlock(BlockKind.Internal, CombinedBlockName(), helperRunning, unified: true)
                             : BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning));
                     }
                     else if (key == "external" && !IsSynced() && hid.IsConnected)
@@ -2035,7 +2048,7 @@ namespace ClevoKbGui
                             _laptopTab.LaptopHost.Children.Add(BuildFanSection());
                             break;
                         case "builtinkb":
-                            var block = BuildBlock(BlockKind.Internal, "Built-in Keyboard", helperRunning, recentGlyph: "\uE794");
+                            var block = BuildBlock(BlockKind.Internal, IsSynced() ? CombinedBlockName() : "Built-in Keyboard", helperRunning, recentGlyph: "\uE794");
                             _blocks.Add(block);
                             _laptopTab.LaptopHost.Children.Add(block.Root);
                             break;
@@ -2202,11 +2215,19 @@ namespace ClevoKbGui
             sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             sliderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var icon = new FontIcon
+            var icon = new Grid
             {
-                Glyph = "\uEB9D",
-                FontSize = m.SliderIconFont,
-                Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
+                Width = m.SliderRowH,
+                Height = m.SliderRowH,
+                Children =
+                {
+                    new FontIcon
+                    {
+                        Glyph = "\uEB9D",
+                        FontSize = m.SliderIconFont,
+                        Style = (Style)Application.Current.Resources["FlyoutSliderIcon"],
+                    },
+                },
             };
             var slider = new Slider
             {
@@ -2595,6 +2616,7 @@ namespace ClevoKbGui
             }
             State.ExternalSync = toggle.IsOn;
             _shell.SaveState();
+            _shell.RefreshExternalNavTitle();
             // The layout changes (one shared block <-> per-keyboard blocks):
             // rebuild now and animate the height like any other content change.
             RenderActiveTab();
@@ -2742,7 +2764,8 @@ namespace ClevoKbGui
                 };
                 // Batch item 5: the slider icon is clickable — left click sends
                 // the slider to its MINIMUM, right click to its MAXIMUM.
-                sliderStack.Children.Add(ClickableIconRow("\uE706", brightness, "Brightness"));
+                // EC8A: the Action Center's brightness sun (14x14 ink at 16 px).
+                sliderStack.Children.Add(ClickableIconRow("\uEC8A", brightness, "Brightness"));
             }
 
             Slider? speed = null;
@@ -2891,7 +2914,7 @@ namespace ClevoKbGui
                 Padding = new Thickness(0),
                 MinWidth = 0,
                 MinHeight = 0,
-                Width = m.SliderIconFont,
+                Width = m.SliderRowH,
                 Height = m.SliderRowH,
                 CornerRadius = new CornerRadius(4),
                 HorizontalContentAlignment = HorizontalAlignment.Center,

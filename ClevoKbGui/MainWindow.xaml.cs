@@ -408,10 +408,11 @@ namespace ClevoKbGui
             };
 
             // The external nav item resumes the last connected keyboard's name
-            // (persisted by ExternalPage on connect).
-            ExternalNavItem.Content = string.IsNullOrWhiteSpace(State.ExternalDeviceName)
+            // (persisted by ExternalPage on connect); while Sync keyboards is
+            // on it carries the combined "Built-in & <board>" title.
+            ApplyExternalNavTitle(string.IsNullOrWhiteSpace(State.ExternalDeviceName)
                 ? "External Keyboard"
-                : State.ExternalDeviceName;
+                : ExternalKeyboardTitle(State.ExternalDeviceName));
 
             ViaHid = new ViaHidService();
             SyncService = new ViaSyncService(
@@ -1450,20 +1451,53 @@ namespace ClevoKbGui
             _ => typeof(EffectsPage),
         };
 
-        /// <summary>The external-device nav item follows the connected keyboard's
-        /// name (VIA KB mockups: "Essential75", "Aula F75", ...). Falls back to
+        /// <summary>Title for the external keyboard tab and page: the connected
+        /// board's name (VIA KB mockups: "Essential75", "Aula F75", ...), or
+        /// "Built-in &amp; &lt;board&gt;" while Sync keyboards is on because the
+        /// two boards then act as one combined keyboard. Falls back to
         /// "VIA Keyboard" when nothing sensible is reported.</summary>
-        public void SetExternalNavTitle(string? deviceName)
+        public string ExternalKeyboardTitle(string? deviceName)
         {
             var clean = string.IsNullOrWhiteSpace(deviceName)
                 ? null
                 : deviceName.Split(" (")[0].Trim();
             if (string.IsNullOrWhiteSpace(clean) || clean == "Keyboard")
             {
-                clean = "VIA Keyboard";
+                return "VIA Keyboard";
             }
-            ExternalNavItem.Content = clean;
+            return State.ExternalSync ? $"Built-in & {clean}" : clean;
         }
+
+        /// <summary>The nav pane is 196 px wide, so a long combined title is
+        /// ellipsized in place and the full name stays available on hover.</summary>
+        private void ApplyExternalNavTitle(string title)
+        {
+            ExternalNavItem.Content = new TextBlock
+            {
+                Text = title,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+            };
+            ToolTipService.SetToolTip(ExternalNavItem, title);
+        }
+
+        /// <summary>Sets the external-device nav item (and the External page
+        /// title when it is the open page) and returns the applied title.</summary>
+        public string SetExternalNavTitle(string? deviceName)
+        {
+            var title = ExternalKeyboardTitle(deviceName);
+            ApplyExternalNavTitle(title);
+            if (_currentPage == "external" && PageHost.Content is Page page && page.Content is Controls.PageShell shell)
+            {
+                shell.Title = title;
+            }
+            return title;
+        }
+
+        /// <summary>Re-applies the combined "Built-in &amp; ..." title after the
+        /// Sync keyboards switch changes (flyout or External page).</summary>
+        public void RefreshExternalNavTitle() =>
+            SetExternalNavTitle(ViaHid is { IsConnected: true } ? State.ExternalDeviceName : null);
 
         /// <summary>Programmatic navigation from pages (dashboard cross-links).</summary>
         public void NavigateTo(string tag) => NavigateToPage(tag, backward: false);

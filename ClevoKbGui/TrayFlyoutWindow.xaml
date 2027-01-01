@@ -149,16 +149,18 @@
                 </Grid>
 
                 <!-- Footer bar on the flyout base: menu + refresh + power on
-                     both pages. Translucent tint over the acrylic (the mockup
-                     footer is slightly darker than the panel, not a solid band),
-                     rounded bottom corners, ghost icon buttons. Height, button
-                     size and icon size come from ApplyChrome (mockups: 48 px
-                     footer with 14 px icons on Keyboards; 43 px with 13 px icons
-                     on Laptop). -->
+                     both pages. Action Center footer metrics measured live at
+                     1:1: 47 px band + 1 px darker top separator (48 px total),
+                     16 px icon glyphs in 40x40 buttons, last icon centre
+                     29.5 px from the panel edge. Translucent tint over the
+                     acrylic (the Action Center footer band is slightly darker
+                     than the panel, not a solid fill); sizes come from
+                     ApplyChrome. -->
                 <Border Grid.Row="2"
                         x:Name="FooterBar"
                         Background="{ThemeResource FlyoutFooterTintBrush}"
-                        BorderThickness="0"
+                        BorderBrush="{ThemeResource FlyoutFooterSeparatorBrush}"
+                        BorderThickness="0,1,0,0"
                         CornerRadius="0,0,7,7"
                         Height="48"
                         Padding="8,0">
@@ -168,7 +170,7 @@
                                 VerticalAlignment="Center"
                                 Spacing="0">
                         <Button x:Name="MoreButton" Style="{StaticResource FlyoutGhostButton}" ToolTipService.ToolTip="More options">
-                            <FontIcon x:Name="MoreIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE712;" FontSize="14" />
+                            <FontIcon x:Name="MoreIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE712;" FontSize="16" />
                             <Button.Flyout>
                                 <!-- Windows 11 taskbar context-menu metrics: Open
                                      PackagedCocoa / Helper actions (submenu opens LEFT,
@@ -235,10 +237,10 @@
                             </Button.Flyout>
                         </Button>
                         <Button x:Name="RefreshButton" Style="{StaticResource FlyoutGhostButton}" Click="Refresh_Click" ToolTipService.ToolTip="Refresh devices">
-                            <FontIcon x:Name="RefreshIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" FontSize="14" />
+                            <FontIcon x:Name="RefreshIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE72C;" FontSize="16" />
                         </Button>
                         <Button x:Name="PowerButton" Style="{StaticResource FlyoutGhostButton}" Click="CloseApp_Click" ToolTipService.ToolTip="Close PackagedCocoa">
-                            <FontIcon x:Name="PowerIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7E8;" FontSize="14" />
+                            <FontIcon x:Name="PowerIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE7E8;" FontSize="16" />
                         </Button>
                     </StackPanel>
                 </Border>

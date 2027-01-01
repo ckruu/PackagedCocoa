@@ -407,13 +407,11 @@ namespace ClevoKbGui
                 if (string.IsNullOrWhiteSpace(name)) { name = "VIA Keyboard"; }
                 State.ExternalDeviceName = name;
                 Shell.SaveState();
-                PageShellRoot.Title = name;
-                (_shell ?? App.Window as MainWindow)?.SetExternalNavTitle(name);
+                PageShellRoot.Title = Shell.SetExternalNavTitle(name);
             }
             else
             {
-                PageShellRoot.Title = "VIA Keyboard";
-                (_shell ?? App.Window as MainWindow)?.SetExternalNavTitle(null);
+                PageShellRoot.Title = Shell.SetExternalNavTitle(null);
             }
         }
 
@@ -577,6 +575,7 @@ namespace ClevoKbGui
             if (_updatingUi) { return; }
             State.ExternalSync = LightningTab.SyncToggle.IsOn;
             Shell.SaveState();
+            Shell.RefreshExternalNavTitle();
         }
 
         /// <summary>The Lightning tab's backlight toggle = lights on/off on the board.</summary>
