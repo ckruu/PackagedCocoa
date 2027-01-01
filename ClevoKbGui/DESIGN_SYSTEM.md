@@ -131,15 +131,15 @@ group was hardcoded 12.
 |---|---|---|---|
 | Page title | `TitleTextBlockStyle` semantics | **28 SemiBold** | [S4] Title ramp; [S1] Settings breadcrumb ≈26px SemiBold |
 | Section header (Overview / Profiles / …) | `SectionHeaderTextBlockStyle` | **16 SemiBold** | [S3] gallery sample section headings; between Body and Subtitle — no ramp step exists at 16, this is the app's committed section role |
-| Home section headers ("Overview" / "System Usage") | `HomeSectionHeaderTextBlockStyle` (BasedOn `SectionHeaderTextBlockStyle`) | **14 SemiBold** | Jan 2 mockup re-measure: ink 58px "Overview" / 87px "System Usage", cap 10px; the 16px style rendered 68/101px (see §15) |
+| Home section headers ("Overview" / "System Usage") | `SectionHeaderTextBlockStyle` | **16 SemiBold** | the Jan 2 mockup pass tried a 14 SemiBold `HomeSectionHeaderTextBlockStyle`; the user asked for the pre-redesign typography back, so the shared 16 SemiBold style is used again with header-row margins tuned so cards stay at y157 (see §15 rollback) |
 | Card title / row label | `BodyTextBlockStyle` (or card Header) | **14 Regular** | [S2] `ControlContentThemeFontSize` = 14 |
 | Emphasised card title | `BodyStrongTextBlockStyle` | **14 SemiBold** | [S3] "Semibold for titles", 14 min |
 | Metric-card title (GPU/CPU/Fan/Memory & Storage) | `TileTitleTextBlockStyle` | **16 Regular** | mockup Home.png pixel-measured Nov 18 (cap 11–12px, white vs gray rows); Regular confirmed Jan 2 (SemiBold stems ~2.5px vs mockup 1px) |
-| Metric row text (labels AND values) | `HomeMetricTextStyle` (12 Regular, LineHeight 16, `HomeSecondaryTextBrush`) | **12 Regular, gray** | Jan 2 mockup re-measure (supersedes the Nov 18 14px estimate): "Usage" ink 31px, "Memory Frequency" 101px, card pitch 36px barred / 18px plain — 14px/20px inflated every card by 2px. The 14px row still holds on non-Home pages |
+| Metric row text (labels AND values) | `HomeMetricTextStyle` (14 Regular, LineHeight 20, `HomeSecondaryTextBrush`) | **14 Regular, gray** | the pre-redesign `BodyTextBlockStyle` metrics restored Jan 2 at the user's request; a 12px/16px mockup experiment shrank the rows and was rolled back. Explicit LineHeight 20 keeps the 174px card height deterministic (barred row pitch 34, plain 22) |
 | Home badge titles (NVIDIA RTX 3050 / 12th Intel i5) | explicit | **14 SemiBold** + 12 Regular sub | Jan 2: ink 109px (NVIDIA) / 74px (Intel) exactly matches 14 SemiBold |
 | Home Keyboard Functions tile labels | explicit | **12 Regular** | Jan 2: nine labels need the full card width at 12px (see §15) |
 | Home Fan mode title / description | explicit | **14 Regular** / **12 Regular secondary** | Jan 2: title ink matches 14px, desc matches 12px |
-| Home Fan segment / profile / increment labels | explicit | **14 Regular** (increment value 12 Regular) | Jan 2: segment ink 14px in 32px-high pills |
+| Home Fan segment / profile / increment labels | explicit | **14 Regular** | Jan 2: segment ink 14px in 32px-high pills; the Increment Level value (`FanOffsetLabel`) is back to 14px (old look 14, first mockup pass 12) |
 | Secondary / caption / subtext | `CaptionTextBlockStyle` + `TextFillColorSecondaryBrush` | **12 Regular** | [S2] `SettingsCardDescriptionFontSize = 12` |
 | Tray flyout text (app name, tabs, titles, status, labels, chips) | `FlyoutMetrics` (`TrayFlyoutWindow.Lap`/`.Kb`) | **12 Regular** (SemiBold: app name, active tab, section titles) | Action Center 1:1 reference measured live (f5dca25); both pages |
 | Hero numeral (battery %) | explicit | **52 SemiBold** | [S5] Settings power page numeral measured ≈46–52px; committed 52 |
@@ -232,12 +232,12 @@ the expander collapses instead of switching modes.
 |---|---|---|
 | Selection pill (effect pickers) | CornerRadius 16, Padding 16,7, unchecked = `ControlFillColorSecondaryBrush` | existing `PillToggleStyle` — matches effect-chip look [mockup]; secondary fill keeps pills visible on dark cards (Nov 18) |
 | Mode segments (Automatic/Maximum/…, Maximum/Optimal/…) | CornerRadius **4**, Padding 14,6, MinWidth 100, unchecked = `ControlFillColorSecondaryBrush` | `SegmentToggleStyle` — Settings-mode buttons are rectangular radius-4 [S1 visual]; secondary fill Nov 18 |
-| Profile / keycap tiles | **Home Profiles (Jan 2):** `HomeSegmentToggleStyle` — CornerRadius **4**, Height **32**, MinWidth 0, Padding 8,0, hairline tile fill (`HomeTileBackgroundBrush`/`HomeTileBorderBrush`), checked = accent fill + on-accent content; 4 equal star columns with 14px icon + 14px label (Spacing 10). Other pages keep `TileToggleStyle` (CornerRadius 8, Padding 12,12) | mockup Jan 2: Profiles is a 64px card with 32px rectangular pills, not rounded tiles (§15) |
+| Profile / keycap tiles | **Home Profiles (Jan 2):** `HomeSegmentToggleStyle` — CornerRadius **4**, Height **32**, MinWidth 0, Padding 8,0, hairline tile fill (`HomeTileBackgroundBrush`/`HomeTileBorderBrush`), checked = accent fill + on-accent content; 4 equal star columns with 16px icon + 14px label (Spacing 10). Other pages keep `TileToggleStyle` (CornerRadius 8, Padding 12,12) | mockup Jan 2: Profiles is a 64px card with 32px rectangular pills, not rounded tiles (§15). The pre-redesign tiles had 20px icons + 12px labels; the Jan 2 rollback left these at 16/14 because they did not shrink |
 | Tile content heights | **Home KB tiles (Jan 2):** `HomeKbTileToggleStyle` — Height **64**, Padding 4,0, CornerRadius 4, icon box 24×24 + `Spacing 3` + 12px NoWrap label, idle content `HomeTileIdleForegroundBrush`, checked on-accent | mockup Jan 2: 92px card (14 padding + 64 tile), icon row 24px, label 12px (§15) |
 | Keycap glyph theme (Jan 1) | **Superseded Jan 2:** raster `kb-*.png` masks (and `kb-*-light.png`) were deleted; the six user SVGs render as `PathIcon` geometry and Touchpad/Camera/Airplane as `FontIcon` glyphs — theme-independent vector colour (`HomeTileIdleForegroundBrush` idle / on-accent checked) | see §5 and §15; `HomePage.LoadKbIcon` / `UpdateKbIcons` / `KbTile_StateChanged` removed |
 | Keyboard Functions row (Jan 2) | Nine home functions in CC40's order (Win-key lock, Swap Win-Fn, Fn-key Lock, Touchpad, Camera, Airplane, Caps Lock, Num Lock, Scr Lock); **one row of 9 when the card is ≥ 800** (`KbOneRowCardMinWidth`), otherwise **5 + 4** (columns 5-8 collapse, tiles 5-8 move to row 1, RowSpacing 6) | the nine 12px labels need 80px per tile → card inner 768 + 32 padding = 800; the old window-≥920 rule was a proxy for the same fit (§15) |
-| Metric tile rows | **Home (Jan 2):** `HomeUsageMetricRow` (RowSpacing **5**, Margin **0,0,0,11**): row 0 = name/value line (`HomeUsageRow`, ColumnSpacing 12), row 1 = `MetricBar` (4px, 2px track + accent fill, Value 0..100); plain rows use `HomeUsagePlainRow` (BasedOn `HomeUsageRow`, Margin **0,0,0,2**); labels/values = `HomeMetricTextStyle` 12px/16px `HomeSecondaryTextBrush` | Jan 2 mockup re-measure: barred label ink 195 → 231 (36px pitch), bar ink 211..214; plain-row pitch 18px; card internals match mockup to the pixel relative to card top (§15) |
-| Metric tile padding | `HomeMetricCard` Padding **16,18** (BasedOn `HomeCard` Padding 16, radius 4, `LayerFillColorDefaultBrush`, border 0); title → rows gap 12; UsageGrid 2×2 with ColumnSpacing/RowSpacing **6**, Margin 0,0,0,6 | Jan 2 mockup: card top 157 → title ink +25, row1 +53, bar +69..72, row2 +89, bar +105..108, row3 +125, row4 +142..153; 174px card height |
+| Metric tile rows | **Home (Jan 2, rollback):** `HomeUsageMetricRow` (RowSpacing **4**, Margin **0,0,0,6**): row 0 = name/value line (`HomeUsageRow`, ColumnSpacing 12), row 1 = `MetricBar` (4px, 2px track + accent fill, Value 0..100); plain rows use `HomeUsagePlainRow` (BasedOn `HomeUsageRow`, Margin **0,0,0,2**); labels/values = `HomeMetricTextStyle` **14px/20px** `HomeSecondaryTextBrush` | typography restored to the 45f898c look (14px rows) while keeping the 174px card: 16 pad + 22 title + 8 gap + 2×34 barred + 2×22 plain + 16 pad = 174 (§15) |
+| Metric tile padding | `HomeMetricCard` Padding **16,16** (BasedOn `HomeCard` Padding 16, radius 4, `LayerFillColorDefaultBrush`, border 0); title → rows gap **8**; UsageGrid 2×2 with ColumnSpacing/RowSpacing **6**, Margin 0,0,0,6 | Jan 2 rollback: padding/gaps compressed from 16,18 / 12 so 14px rows still fit the 174px card (top 157, bottom 330, next row 337) |
 | Metric tile titles | `TileTitleTextBlockStyle` **16 Regular** (NOT SemiBold) | mockup 'GPU' stems measure 1px at cap 11-12px — SemiBold renders ~2.5px stems (Nov 19; re-confirmed Jan 2) |
 | Chip row spacing | **6** horizontal + vertical (`ChipGap`, WrapPanels) | PackagedCocoa mockup "6px chip distance" (authoritative; supersedes the earlier 4) |
 | Row label → value gap | **12** | usage rows (`UsageRow` ColumnSpacing) |
@@ -300,10 +300,10 @@ forbidden. Current shared set:
   `StatusAttentionBrush` (#E87130) — the only status-dot colors; C# reads them via
   `Application.Current.Resources` (no duplicated FromArgb constants).
 - **Home styles (Jan 2, §15):** `HomeCard` (radius 4, `LayerFillColorDefaultBrush`,
-  border 0, Padding 16), `HomeMetricCard` (Padding 16,18), `HomeSectionHeaderTextBlockStyle`
-  (14 SemiBold), `HomeUsageRow` (ColumnSpacing 12), `HomeUsagePlainRow` (Margin 0,0,0,2),
-  `HomeUsageMetricRow` (RowSpacing 5, Margin 0,0,0,11), `HomeMetricTextStyle` (12/16
-  `HomeSecondaryTextBrush`), `HomeChartLabelStyle` (12), `HomeSegmentToggleStyle`
+  border 0, Padding 16), `HomeMetricCard` (Padding 16,16), `HomeUsageRow` (ColumnSpacing 12),
+  `HomeUsagePlainRow` (Margin 0,0,0,2), `HomeUsageMetricRow` (RowSpacing 4, Margin 0,0,0,6),
+  `HomeMetricTextStyle` (14/20 `HomeSecondaryTextBrush`), `HomeChartLabelStyle` (12),
+  `HomeSegmentToggleStyle`
   (Height 32, radius 4, accent checked), `HomeKbTileToggleStyle` (Height 64, Padding 4,0,
   24×24 icon box + 12px label), `HomeExpanderStyle` (native `Expander` template: VSM on
   the root Grid, header 67px, content clip, CompositeTransform), `HomeExpanderHeaderStyle`
@@ -357,8 +357,9 @@ the per-page hand-composed card Borders (→ `SectionCard`), the per-page inline
   shell- or system-driven, not drift: (a) **page content sits 15px lower** than the
   mockup because the shared `PageShell` renders the 28px title ink at y85 vs the
   mockup's y70 (48px title bar + 24px content padding; PageShell/MainWindow untouched
-  — the Home headers pull 3px up with `Margin 0,-3,0,9` to recover the 24px
-  header→card gap); (b) **content is 2px narrower on the right** (905 vs 907 mockup)
+  — the Home headers pull 3px up with `Margin 0,-3,0,6` and use the 16 SemiBold look
+  the user asked to restore, keeping cards at y157); (b) **content is 2px narrower on
+  the right** (905 vs 907 mockup)
   from the same shell rail/pane math; (c) **accent colour is the system accent**, not
   the mockup's hardcoded #ED9681; (d) **live data strings** differ from the mockup's
   illustrative ones ("6GB (Laptop)", "i5-12450H - 2.50GHz", "477 GB - Phison
@@ -956,10 +957,10 @@ sheet is `renders/CLEV-30/mockup-vs-app.png`. All new styles/brushes live in
 | Band | Measured |
 |---|---|
 | Page title "Home" | 28 SemiBold ink y85..104, x73..146 (mockup y70..89 — see §10(a)) |
-| Section headers "Overview" / "System Usage" | `HomeSectionHeaderTextBlockStyle` 14 SemiBold, ink y133..143 / y134..146, Margin **0,-3,0,9** |
+| Section headers "Overview" / "System Usage" | `SectionHeaderTextBlockStyle` 16 SemiBold, Margin **0,-3,0,6** (compact: **0,0,0,5**), ink y135..146 / y136..150 — row height unchanged so cards stay at y157 |
 | Cards top | **y157** |
 | Overview card | y157..580 (**424h**), x73..413; `HomeCard` Padding **8,16**, spans Grid rows 1–2 |
-| Usage cards (GPU/CPU, Fan/Memory & Storage) | y157..330 and y337..510 (**174h**, gap **6**), `HomeMetricCard` Padding **16,18** |
+| Usage cards (GPU/CPU, Fan/Memory & Storage) | y157..330 and y337..510 (**174h**, gap **6**), `HomeMetricCard` Padding **16,16** |
 | Profiles card | y517..580 (**64h**), `HomeCard` Padding 16 |
 | Keyboard Functions card | y587..678 (**92h**, gap 6), `HomeCard` Padding **16,14**, Margin 0,6,0,0 |
 | Fan mode card | y695..814 (**120h** closed: header **67** + 2px divider + increment row **51**), Margin 0,16,0,0 |
@@ -973,7 +974,7 @@ Col=0`; UsageGrid `Row=1 Col=1` Margin 0,0,0,6; ProfilesCard `Row=2 Col=1`.
 | Element | Value |
 |---|---|
 | Chassis | `ChassisHost` Margin 20,0 inside Padding 8,16; `Height = (OverviewCard.ActualWidth − 56) × 482/624` on `SizeChanged` (image aspect) |
-| Wordmark block | StackPanel Spacing **6**, Margin **0,29,0,0**: `AcerLogo` Height **10** (`acer.png` dark / `acer-light.png` light) + `HostNameText` **14 SemiBold** |
+| Wordmark block | StackPanel Spacing **6**, Margin **0,29,0,0**: `AcerLogo` Height **14** (`acer.png` dark / `acer-light.png` light; restored from 10 at the Jan 2 rollback) + `HostNameText` **14 SemiBold** |
 | Badges | Grid ColumnSpacing **22**, Margin **0,19,0,0**, two star columns, each Grid `Auto/*`: 26×26 logo + stack (title **14 SemiBold**, sub **12 Regular** `HomeSecondaryTextBrush`, NoWrap + `CharacterEllipsis`) |
 | Badge copy (live) | "NVIDIA RTX 3050" / "6GB (Laptop)"; "12th Intel i5" / "i5-12450H - 2.50GHz" (live strings, not the mockup's illustrative "8GB"/"i5-12500H") |
 
@@ -983,9 +984,9 @@ wordmark was invisible on the light card — pre-existing bug fixed).
 ### System Usage metric cards
 
 Titles `TileTitleTextBlockStyle` **16 Regular** ("GPU", "CPU", "Fan", "Memory & Storage").
-Rows `HomeMetricTextStyle` (**12 Regular, LineHeight 16**, `HomeSecondaryTextBrush`):
+Rows `HomeMetricTextStyle` (**14 Regular, LineHeight 20**, `HomeSecondaryTextBrush` — restored to the 45f898c look):
 
-| Card | Barred rows (`HomeUsageMetricRow`: RowSpacing 5, Margin 0,0,0,11 + `MetricBar`) | Plain rows (`HomeUsagePlainRow`: Margin 0,0,0,2) |
+| Card | Barred rows (`HomeUsageMetricRow`: RowSpacing 4, Margin 0,0,0,6 + `MetricBar`) | Plain rows (`HomeUsagePlainRow`: Margin 0,0,0,2) |
 |---|---|---|
 | GPU | Usage `GpuUsageBar`, Frequency `GpuFreqBar` | Memory Frequency, Junction Temperature |
 | CPU | Usage `CpuUsageBar`, Frequency `CpuFreqBar` | Junction Temperature |
@@ -994,8 +995,8 @@ Rows `HomeMetricTextStyle` (**12 Regular, LineHeight 16**, `HomeSecondaryTextBru
 
 `MetricBar` = UserControl Grid Height 4: 2px track Border (`HomeMetricBarTrackBrush`) +
 accent fill Border (Height 4, radius 2), `Value` DP 0..100 → `Fill.Width =
-ActualWidth × Value/100`, collapsed at ≤ 0. Measured internals relative to card top:
-title +25, row1 ink +53, bar +69..72, row2 +89, bar +105..108, row3 +125, row4 +142..153.
+ActualWidth × Value/100`, collapsed at ≤ 0. Card height check (rollback numbers):
+16 pad + 22 title + 8 gap + 2 barred × (20 + 4 + 4 + 6) + 2 plain × (20 + 2) + 16 pad = 174.
 
 ### Profiles card
 
@@ -1056,13 +1057,14 @@ NormalOn/PointerOverOn/PressedOn/PointerOverOff/PressedOff):
 Content (StackPanel):
 - **Divider** 2px `HomeDividerBrush` (full width).
 - **Increment row** Grid Height **51**, Padding **20,0,20,0**: "Increment Level" **14
-  Regular**, `FanOffsetLabel` **12 Regular** (`{}{0:0}%` via `TraySliderValueConverter`),
+  Regular**, `FanOffsetLabel` **14 Regular** (`{}{0:0}%` via `TraySliderValueConverter`),
   `FanOffsetSlider` `FlyoutSliderStyle` Width **166** Margin 0,0,6,0, Min 0 Max 100 Step 1,
   `ValueChanged=FanOffsetSlider_ValueChanged`.
 - **`CurveDivider`** (2px, Collapsed) and **`CurveSection`** (Collapsed; visible only when
   `State.FanMode == "custom"` in `EchoState`), Margin **20,12,20,20**, Padding **16**,
   radius 4, `HomeTileBackgroundBrush` + 1px `HomeTileBorderBrush`:
-  - "Custom curve" **14 SemiBold** + "Fan speed % at each temperature" **12 Regular**
+  - "Custom curve" **14 Regular** (was SemiBold in the first pass; restored to the old
+    SettingsCard header weight) + "Fan speed % at each temperature" **12 Regular**
     `HomeSecondaryTextBrush`.
   - `CurveCanvas` Height **176**, `SizeChanged=CurveCanvas_SizeChanged`: plot insets left
     **42**, right **8**, top **10**, bottom **30**; x linear 40..95 °C, y linear 0..100 %.
@@ -1117,3 +1119,34 @@ Verified live renders at client 1002×840 (dark+light, top + custom scrolled), 1
   tall each, centred on the row), not inside the box border — a click on the box's right
   edge focuses the text instead (and shows the clear button). A click on the column
   increments/decrements and fires `ValueChanged`.
+
+### Typography rollback (Jan 2, user feedback on the 68a8f84 redesign)
+
+User feedback: *"font sizes are a bit smaller, roll it back to the previous look, dont
+change the layout, layout is fine"*. The 68a8f84 layout geometry was kept pixel-for-pixel
+(cards top 157, usage 157..330 / 337..510, profiles 517..580, KB 587..678, fan 695..814 at
+client 1002×840; compact rows 243/416, 423/596, 603/666, 673/… unchanged) and every text
+role the redesign had shrunk was restored to its 45f898c metrics:
+
+| Element | 45f898c old look | 68a8f84 redesign | now (rollback) |
+|---|---|---|---|
+| Section headers Overview / System Usage | `SectionHeaderTextBlockStyle` 16 SemiBold, Margin 0,0,0,8 | `HomeSectionHeaderTextBlockStyle` 14 SemiBold, Margin 0,-3,0,9 | `SectionHeaderTextBlockStyle` 16 SemiBold, Margin **0,-3,0,6** (compact **0,0,0,5**) — same row height, cards stay at y157 / y243 |
+| Metric rows (labels + values, `GpuOffText`) | `BodyTextBlockStyle` 14/20 secondary | `HomeMetricTextStyle` 12/16 | `HomeMetricTextStyle` **14/20** |
+| Metric card internals | Padding 16,14; title gap 12; barred RowSpacing 6 / bottom 10; plain 0,2,0,2 | Padding 16,18; title gap 8; RowSpacing 5 / bottom 11; plain 0,0,0,2 | Padding **16,16**; title gap 8; RowSpacing **4** / bottom **6**; plain 0,0,0,2 → 174px card |
+| Increment Level value (`FanOffsetLabel`) | 14 Regular secondary | 12 Regular primary | **14** Regular primary |
+| Custom curve title | 14 Regular (SettingsCard header) | 14 SemiBold | **14 Regular** |
+| Overview acer wordmark | Height 14 | Height 10 | **Height 14** |
+| Badge title / sub | BodyStrong 14 SemiBold / Caption 12 | 14 SemiBold / 12 | unchanged |
+| Hostname | BodyStrong 14 SemiBold | 14 SemiBold | unchanged |
+| Keyboard Functions labels | 12 | 12 | unchanged |
+| Fan mode title / desc | 14 / 12 (SettingsCard header/desc) | 14 / 12 | unchanged |
+| Profiles labels / icons | 12 / 20 | 14 / 16 | unchanged (they grew, not shrank) |
+| Chart axis/input labels | — (no labelled chart) | 12 | unchanged |
+
+`HomeSectionHeaderTextBlockStyle` was removed (headers use the shared style again); the
+wide branch of `ApplyAdaptiveState` sets the header margin to 0,-3,0,6 and the compact
+branch to 0,0,0,5 so the 16px line box keeps the header rows at their 68a8f84 heights.
+Re-verified live: card boundary rows at 1002×840, 1424×744, 1904×1071, 1002×760, 864×751
+and 684×751 are identical to the 68a8f84 renders (only text ink rows moved); no clipping
+or wrapping regressions in Swap Win-Fn, Memory & Storage rows, System Storage ellipsis
+(1002/1309/1440 widths), Keyboard Functions row, Fan mode header or the curve card.

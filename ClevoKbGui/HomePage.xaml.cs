@@ -231,7 +231,9 @@ public sealed partial class HomePage : Page
             Grid.SetRow(UsageHeader, 1);
             Grid.SetColumn(UsageHeader, 0);
             Grid.SetColumnSpan(UsageHeader, 2);
-            UsageHeader.Margin = new Thickness(0, 0, 0, 8);
+            // 5px bottom margin keeps the 16 SemiBold header row the same
+            // height as the old 14px/8px one so the usage grid stays put.
+            UsageHeader.Margin = new Thickness(0, 0, 0, 5);
 
             Grid.SetRow(UsageGrid, 2);
             Grid.SetColumn(UsageGrid, 0);
@@ -245,15 +247,15 @@ public sealed partial class HomePage : Page
         }
         else
         {
-            // The headers pull 3px up into the PageShell title gap and carry
-            // 9px below: the mockup measures 48px title ink -> header ink and
-            // 24px header ink -> card top (rendered: 85 -> 133 -> 157 at the
-            // 1002x840 client size).
-            UsageOverviewHeader.Margin = new Thickness(0, -3, 0, 9);
+            // Headers use the shared 16 SemiBold style (pre-redesign look); the
+            // 3px pull-up and 6px bottom margin keep the header row at the same
+            // height as the 14px/9px version so the cards stay at y157 (85 ->
+            // header ink -> card top at the 1002x840 client size).
+            UsageOverviewHeader.Margin = new Thickness(0, -3, 0, 6);
             Grid.SetRow(UsageHeader, 0);
             Grid.SetColumn(UsageHeader, 1);
             Grid.SetColumnSpan(UsageHeader, 1);
-            UsageHeader.Margin = new Thickness(0, -3, 0, 9);
+            UsageHeader.Margin = new Thickness(0, -3, 0, 6);
 
             Grid.SetRow(OverviewCard, 1);
             Grid.SetColumn(OverviewCard, 0);

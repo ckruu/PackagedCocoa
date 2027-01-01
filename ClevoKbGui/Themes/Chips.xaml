@@ -1411,15 +1411,12 @@
     </Style>
 
     <Style x:Key="HomeMetricCard" TargetType="Border" BasedOn="{StaticResource HomeCard}">
-        <Setter Property="Padding" Value="16,18" />
+        <Setter Property="Padding" Value="16,16" />
     </Style>
 
-    <!-- Home section headers ("Overview" / "System Usage"): 14 SemiBold per
-         the Jan 1 mockup (ink 58px for "Overview", 87px for "System Usage",
-         cap height 10px — the shared 16 SemiBold style renders 68/101px). -->
-    <Style x:Key="HomeSectionHeaderTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeaderTextBlockStyle}">
-        <Setter Property="FontSize" Value="14" />
-    </Style>
+    <!-- Home section headers use the shared SectionHeaderTextBlockStyle
+         (16 SemiBold) — the pre-redesign look restored at the user's request
+         (Jan 2 typography rollback); the 14 SemiBold Home override is gone. -->
 
     <!-- Label/value line inside a Home metric card (both the top line of a
          barred row and the plain rows). -->
@@ -1427,29 +1424,29 @@
         <Setter Property="ColumnSpacing" Value="12" />
     </Style>
 
-    <!-- Plain label/value row (no bar): 16px line plus a 2px gap -> 18px
-         plain-row pitch (mockup row3 -> row4 ink 18). -->
+    <!-- Plain label/value row (no bar): 20px line plus a 2px gap -> 22px
+         plain-row pitch. -->
     <Style x:Key="HomeUsagePlainRow" TargetType="Grid" BasedOn="{StaticResource HomeUsageRow}">
         <Setter Property="Margin" Value="0,0,0,2" />
     </Style>
 
-    <!-- Barred metric row: 12px label/value line (16px), 5px gap, 4px bar,
-         11px gap -> 36px pitch between barred rows (mockup label ink 195 ->
-         231, bar ink 211..214 / 247..250). -->
+    <!-- Barred metric row (typography rollback Jan 2: 14px/20px text): 20px
+         line, 4px gap, 4px bar, 6px gap -> 34px pitch between barred rows.
+         With HomeMetricCard Padding 16,16 and the 8px title gap this keeps
+         the 4-row cards at 174px (16 + 22 + 8 + 2*34 + 2*22 + 16). -->
     <Style x:Key="HomeUsageMetricRow" TargetType="Grid">
-        <Setter Property="RowSpacing" Value="5" />
+        <Setter Property="RowSpacing" Value="4" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="Margin" Value="0,0,0,11" />
+        <Setter Property="Margin" Value="0,0,0,6" />
     </Style>
 
-    <!-- Secondary metric row text: 12px Regular in the mockup's 60% white
-         (#A9A9A9), the font's own 16px line height (NOT BodyTextBlockStyle:
-         its 14px/20px inflated every card by 2px against the 174px GPU/Fan
-         cards, and the mockup rows measure 31px for "Usage", 101px for
-         "Memory Frequency" = 12px Regular). -->
+    <!-- Metric row text: 14px Regular / 20px line (the pre-redesign
+         BodyTextBlockStyle metrics, restored at the user's request Jan 2) in
+         the Home secondary gray. Explicit LineHeight keeps the 174px card
+         height deterministic. -->
     <Style x:Key="HomeMetricTextStyle" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="LineHeight" Value="16" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
         <Setter Property="Foreground" Value="{ThemeResource HomeSecondaryTextBrush}" />
     </Style>
 
