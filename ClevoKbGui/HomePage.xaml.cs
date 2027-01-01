@@ -5,6 +5,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
@@ -14,10 +15,11 @@ using Windows.UI;
 namespace ClevoKbGui;
 
 /// <summary>
-/// Home dashboard per the UI-overhaul mockup: chassis overview card with the
-/// wallpaper composited into the hollow screen, System Usage tiles (GPU / CPU /
-/// Fan / Memory &amp; Storage), power-profile tiles, keyboard-function keycap
-/// tiles and the fan-mode expander (increment level + custom curve).
+/// Home dashboard per the Jan 1 1002x840 redesign mockup: overview card (chassis
+/// with the wallpaper composited into the hollow screen, wordmark + spec
+/// badges), System Usage cards with accent metric bars, Profiles row, nine
+/// vector Keyboard Functions tiles and the fan-mode expander card (increment
+/// level + chart-card custom curve).
 /// </summary>
 public sealed partial class HomePage : Page
 {
@@ -46,7 +48,10 @@ public sealed partial class HomePage : Page
     private HardwareBridge.HardwareSnapshot? _lastHw;
     private bool _kbBusy;
     private ToggleButton[]? _kbTiles;
-    private Image[]? _kbIcons;
+    private Dictionary<int, int>? _curveDuties;
+    private bool _curveStacked;
+    private bool _kbOneRow;
+    private bool _kbLayoutApplied;
 
     private KbState State => _shell?.State ?? new KbState();
     private MainWindow Shell => _shell ?? App.Window!;
@@ -59,16 +64,6 @@ public sealed partial class HomePage : Page
         KbWinKeyLock, KbSwapWinFn, KbFnLock, KbTouchpad, KbCamera, KbAirplane, KbCapsLock, KbNumLock, KbScrLock,
     };
 
-    private Image[] KbIcons => _kbIcons ??= new[]
-    {
-        KbWinIcon, KbSwapIcon, KbFnIcon, KbTouchpadIcon, KbCameraIcon, KbAirplaneIcon, KbCapsIcon, KbNumIcon, KbScrIcon,
-    };
-
-    private static readonly string[] KbIconNames =
-    {
-        "kb-winlock", "kb-swap", "kb-fnlock", "kb-touchpad", "kb-camera", "kb-airplane", "kb-capslock", "kb-numlock", "kb-scrlock",
-    };
-
     public HomePage()
     {
         InitializeComponent();
@@ -77,16 +72,10 @@ public sealed partial class HomePage : Page
         // The compact thumb uses the flat drawn frame — static geometry, no
         // hook (batch 4 item 4: photo replacement is for smaller sizes only).
         ChassisHost.SizeChanged += (_, _) => LayoutScreen();
-
-        // The keycap glyphs are raster masks (white PNGs). Unchecked tiles in
-        // the light theme need the black copy; checked tiles keep the white
-        // one on the accent fill.
-        foreach (var tile in KbTiles)
-        {
-            tile.Checked += KbTile_StateChanged;
-            tile.Unchecked += KbTile_StateChanged;
-        }
-        ActualThemeChanged += (_, _) => UpdateKbIcons();
+        ActualThemeChanged += (_, _) => ApplyThemeAssets();
+        OverviewCard.SizeChanged += (_, _) => LayoutOverviewChassis();
+        KbCard.SizeChanged += (_, e) => LayoutKbTiles(e.NewSize.Width);
+        FanExpander.SizeChanged += (_, e) => ApplyFanLayout(e.NewSize.Width);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -150,13 +139,9 @@ public sealed partial class HomePage : Page
 
     // ------------------------------------------------------------- adaptive states
 
-    // Breakpoints mirror the shell (MainWindow.ApplyShellAdaptivity) and the
-    // mockups in WINUI\MOCKUP\Sizes (measured window widths 1002 / 819 / 624).
+    // Breakpoints mirror the shell (MainWindow.ApplyShellAdaptivity).
     private const double WideMinWidth = 910;
     private const double MediumMinWidth = 720;
-    // 9 tiles in one row need ~88px each for "Swap Win-Fn" at 12px; below
-    // this window width the row wraps 5 + 4.
-    private const double KbOneRowMinWidth = 920;
 
     private XamlRoot? _hookedRoot;
 
@@ -183,9 +168,9 @@ public sealed partial class HomePage : Page
             }
         }
 
-        // Batch 4 item 1: ClientWidth is 0 until the first resize event, so on
-        // the launch-time first navigation fall back to the live window bounds
-        // instead of evaluating "small" against width 0.
+        // ClientWidth is 0 until the first resize event, so on the launch-time
+        // first navigation fall back to the live window bounds instead of
+        // evaluating "small" against width 0.
         var width = _shell?.ClientWidth ?? 0;
         if (width <= 0 && _shell is not null)
         {
@@ -214,65 +199,101 @@ public sealed partial class HomePage : Page
         ApplyAdaptiveState(sender.Size.Width);
 
     /// <summary>
-    /// Applies the adaptive layout by setting the layout properties directly.
-    /// Both framework paths failed live: AdaptiveTrigger never fired for the
-    /// hosted content (WinUI 3 multi-window quirk) and VisualStateManager.
-    /// GoToState could not see groups attached to the shell UserControl, so
-    /// the states live here as explicit, testable property sets instead.
-    /// Wide (base XAML) needs no sets — the medium/small branches restore
-    /// every property they touch.
+    /// Applies the Wide / Medium / Small layout by setting layout properties
+    /// directly (AdaptiveTrigger and VisualStateManager.GoToState both failed
+    /// live on this shell).
+    ///   Wide:    row0 headers · row1 overview (span 2 rows) + System Usage ·
+    ///            row2 Profiles under the usage grid.
+    ///   Compact: row0 compact overview row · row1 System Usage header ·
+    ///            row2 System Usage 2x2 full width · row3 Profiles full width.
+    /// The Keyboard Functions wrap and the fan header / curve inputs follow the
+    /// card's own width (LayoutKbTiles / ApplyFanLayout) so a manually opened
+    /// nav pane cannot overflow them.
     /// </summary>
     private void ApplyAdaptiveState(double windowWidth)
     {
         var small = windowWidth < MediumMinWidth;
         var medium = !small && windowWidth < WideMinWidth;
+        var compact = small || medium;
         App.Log($"HomePage adaptive: width={windowWidth:0} -> {(small ? "small" : medium ? "medium" : "wide")} inst={GetHashCode():X}");
 
-        // ---- Overview + System Usage root: medium/small collapse the big
-        // overview card into the compact thumb row (moved up to row 0, full
-        // width) and widen System Usage across rows 1 (label) + 2 (grid).
-        var compact = small || medium;
-        var labelGap = (double)Application.Current.Resources["SectionLabelGap"];
-        var sectionGap = (double)Application.Current.Resources["SectionSpacing"];
         UsageOverviewHeader.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetRow(UsageHeader, compact ? 1 : 0);
-        Grid.SetColumn(UsageHeader, compact ? 0 : 1);
-        Grid.SetColumnSpan(UsageHeader, compact ? 2 : 1);
-        Grid.SetRow(UsageGrid, compact ? 2 : 1);
-        Grid.SetColumn(UsageGrid, compact ? 0 : 1);
-        Grid.SetColumnSpan(UsageGrid, compact ? 2 : 1);
-        Grid.SetRow(OverviewCompactCard, compact ? 0 : 2);
         OverviewCard.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         OverviewCompactCard.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
 
-        // Grid.RowSpacing applies even between a populated row and an empty
-        // one, so the wide layout paid 8px under UsageRoot (row 2 is the
-        // collapsed compact overview) and 16px under TilesRoot (rows 2/3 are
-        // the small-mode stack). Express the gaps with explicit header
-        // margins instead: 8px label gap, 20px section gap, nothing trailing.
-        UsageRoot.RowSpacing = 0;
         if (compact)
         {
-            OverviewCompactCard.Margin = new Thickness(0, 0, 0, sectionGap);
-            UsageHeader.Margin = new Thickness(0, 0, 0, labelGap);
-            UsageOverviewHeader.Margin = new Thickness(0);
+            Grid.SetRow(OverviewCompactCard, 0);
+            Grid.SetColumn(OverviewCompactCard, 0);
+            Grid.SetColumnSpan(OverviewCompactCard, 2);
+            OverviewCompactCard.Margin = new Thickness(0, 0, 0, 20);
+
+            Grid.SetRow(UsageHeader, 1);
+            Grid.SetColumn(UsageHeader, 0);
+            Grid.SetColumnSpan(UsageHeader, 2);
+            UsageHeader.Margin = new Thickness(0, 0, 0, 8);
+
+            Grid.SetRow(UsageGrid, 2);
+            Grid.SetColumn(UsageGrid, 0);
+            Grid.SetColumnSpan(UsageGrid, 2);
+            UsageGrid.Margin = new Thickness(0, 0, 0, 6);
+
+            Grid.SetRow(ProfilesCard, 3);
+            Grid.SetColumn(ProfilesCard, 0);
+            Grid.SetColumnSpan(ProfilesCard, 2);
+            ProfilesCard.Margin = new Thickness(0);
         }
         else
         {
-            OverviewCompactCard.Margin = new Thickness(0);
-            UsageOverviewHeader.Margin = new Thickness(0, 0, 0, labelGap);
-            UsageHeader.Margin = new Thickness(0, 0, 0, labelGap);
+            // The headers pull 3px up into the PageShell title gap and carry
+            // 9px below: the mockup measures 48px title ink -> header ink and
+            // 24px header ink -> card top (rendered: 85 -> 133 -> 157 at the
+            // 1002x840 client size).
+            UsageOverviewHeader.Margin = new Thickness(0, -3, 0, 9);
+            Grid.SetRow(UsageHeader, 0);
+            Grid.SetColumn(UsageHeader, 1);
+            Grid.SetColumnSpan(UsageHeader, 1);
+            UsageHeader.Margin = new Thickness(0, -3, 0, 9);
+
+            Grid.SetRow(OverviewCard, 1);
+            Grid.SetColumn(OverviewCard, 0);
+            Grid.SetRowSpan(OverviewCard, 2);
+
+            Grid.SetRow(UsageGrid, 1);
+            Grid.SetColumn(UsageGrid, 1);
+            Grid.SetColumnSpan(UsageGrid, 1);
+            UsageGrid.Margin = new Thickness(0, 0, 0, 6);
+
+            Grid.SetRow(ProfilesCard, 2);
+            Grid.SetColumn(ProfilesCard, 1);
+            Grid.SetColumnSpan(ProfilesCard, 1);
+            ProfilesCard.Margin = new Thickness(0);
+        }
+    }
+
+    /// <summary>
+    /// Nine tiles in one row need 80px per tile ("Swap Win-Fn" is 70px at 12px
+    /// plus 4px padding each side and the 1px hairline): card inner width
+    /// 9*80 + 8*6 = 768, i.e. card >= 800. Below that the row wraps 5 + 4.
+    /// </summary>
+    private const double KbOneRowCardMinWidth = 800;
+
+    private void LayoutKbTiles(double cardWidth)
+    {
+        if (cardWidth <= 0)
+        {
+            return;
         }
 
-        // ---- Profiles + Keyboard Functions: two full-width rows. The nine
-        // CC40 home functions sit in one row when the column can hold their
-        // labels (>= KbOneRowMinWidth, the CC40 home-row layout) and wrap
-        // 5 + 4 below that.
-        TilesRoot.RowSpacing = 0;
-        ProfilesHeader.Margin = new Thickness(0, 0, 0, labelGap);
-        KbHeader.Margin = new Thickness(0, sectionGap, 0, labelGap);
-        var oneRow = windowWidth >= KbOneRowMinWidth;
-        KbGrid.RowSpacing = oneRow ? 0 : (double)Application.Current.Resources["CardGap"];
+        var oneRow = cardWidth >= KbOneRowCardMinWidth;
+        if (_kbLayoutApplied && oneRow == _kbOneRow)
+        {
+            return;
+        }
+
+        _kbLayoutApplied = true;
+        _kbOneRow = oneRow;
+        KbGrid.RowSpacing = oneRow ? 0 : 6;
         for (var i = 0; i < KbGrid.ColumnDefinitions.Count; i++)
         {
             KbGrid.ColumnDefinitions[i].Width = (oneRow || i < 5)
@@ -286,54 +307,52 @@ public sealed partial class HomePage : Page
             Grid.SetRow(tiles[i], oneRow || i < 5 ? 0 : 1);
             Grid.SetColumn(tiles[i], oneRow ? i : i < 5 ? i : i - 5);
         }
+    }
 
-        if (small)
+    /// <summary>
+    /// Fan card widths: the header holds the fan icon (45px incl. margin), the
+    /// title/description block (~172px) and four mode segments; the chevron
+    /// column takes 40px and the header padding 24px. Segment padding 28,0
+    /// needs ~673px of header content (card >= 738); the description needs
+    /// ~561px (card >= 630); the five curve inputs fit side by side from
+    /// card >= 754.
+    /// </summary>
+    private void ApplyFanLayout(double cardWidth)
+    {
+        if (cardWidth <= 0)
         {
-            FanExpander.Description = null;
-
-            // Four 100px-min segments (Automatic / Maximum / Custom / IQST)
-            // overflow the ~520px expander header at the 600 DIP minimum, so
-            // the small state lets them hug their labels instead.
-            foreach (var pill in new[] { FanAuto, FanMax, FanCustom, FanIqst })
-            {
-                pill.MinWidth = 0;
-            }
-
-            // The curve card's content (5×76 NumberBoxes ≈ 640px + a 520px
-            // canvas) cannot fit the ~500px wrapped slot at this width; the
-            // overflow pushed the toolkit SettingsCard into its wrapped
-            // template state, whose header measure balloons the card (~637px
-            // for ~160px of content). Shrink the content to fit AND drop the
-            // description so the wrapped header stays one line.
-            CurveCard.Description = null;
-            CurveCard.VerticalAlignment = VerticalAlignment.Top;
-            foreach (var box in new[] { Curve40, Curve55, Curve70, Curve85, Curve95 })
-            {
-                box.MinWidth = 44;
-                box.Width = 54;
-            }
-
-            CurveRow.Spacing = 6;
-            CurveCanvas.Width = 480;
+            return;
         }
-        else
+
+        var pad = cardWidth >= 738 ? 28.0 : 14.0;
+        if (Math.Abs(FanAuto.Padding.Left - pad) > 0.01)
         {
-            FanExpander.Description = "Switch and modify the fan speed";
             foreach (var pill in new[] { FanAuto, FanMax, FanCustom, FanIqst })
             {
-                pill.MinWidth = 100;
+                pill.Padding = new Thickness(pad, 0, pad, 0);
             }
-            CurveCard.Description = "Fan speed % at each temperature";
-            CurveCard.VerticalAlignment = VerticalAlignment.Stretch;
+        }
 
-            foreach (var box in new[] { Curve40, Curve55, Curve70, Curve85, Curve95 })
+        var descVisibility = cardWidth >= 630 ? Visibility.Visible : Visibility.Collapsed;
+        if (FanDescText.Visibility != descVisibility)
+        {
+            FanDescText.Visibility = descVisibility;
+        }
+
+        var stack = cardWidth < 760;
+        if (stack != _curveStacked)
+        {
+            _curveStacked = stack;
+            var cells = new[] { CurveCell40, CurveCell55, CurveCell70, CurveCell85, CurveCell95 };
+            var boxes = new[] { Curve40, Curve55, Curve70, Curve85, Curve95 };
+            for (var i = 0; i < cells.Length; i++)
             {
-                box.MinWidth = 76;
-                box.Width = double.NaN;
+                cells[i].Orientation = stack ? Orientation.Vertical : Orientation.Horizontal;
+                cells[i].HorizontalAlignment = stack ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+                cells[i].Spacing = stack ? 4 : 8;
+                boxes[i].Width = stack ? double.NaN : 92;
+                boxes[i].HorizontalAlignment = stack ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
             }
-
-            CurveRow.Spacing = 10;
-            CurveCanvas.Width = 520;
         }
     }
 
@@ -366,14 +385,12 @@ public sealed partial class HomePage : Page
         // The GPU badge (name + VRAM) fills from the first telemetry sample on
         // a live tick (see UpdateLive).
 
-        TryLoadAsset(AcerLogo, "acer.png");
-        TryLoadAsset(AcerLogoCompact, "acer.png");
+        ApplyThemeAssets();
         TryLoadAsset(NvidiaLogo, "nvidia.png");
         TryLoadAsset(NvidiaLogoC, "nvidia.png");
         TryLoadAsset(IntelLogo, "intel.png");
         TryLoadAsset(IntelLogoC, "intel.png");
         TryLoadAsset(ChassisImage, "chassis.png");
-        UpdateKbIcons();
         if (ChassisImage.Source is null)
         {
             // No chassis asset: keep the plain wallpaper screen instead.
@@ -399,6 +416,14 @@ public sealed partial class HomePage : Page
         _badgesFilled = true;
     }
 
+    /// <summary>The acer wordmark is white art; light surfaces get the dark copy.</summary>
+    private void ApplyThemeAssets()
+    {
+        var file = ActualTheme == ElementTheme.Light ? "acer-light.png" : "acer.png";
+        TryLoadAsset(AcerLogo, file);
+        TryLoadAsset(AcerLogoCompact, file);
+    }
+
     private static void TryLoadAsset(Image target, string fileName)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", fileName);
@@ -406,45 +431,6 @@ public sealed partial class HomePage : Page
         {
             target.Source = new BitmapImage(new Uri(path));
         }
-    }
-
-    private void KbTile_StateChanged(object sender, RoutedEventArgs e)
-    {
-        if (sender is ToggleButton tile)
-        {
-            var index = Array.IndexOf(KbTiles, tile);
-            if (index >= 0)
-            {
-                LoadKbIcon(index);
-            }
-        }
-    }
-
-    private void UpdateKbIcons()
-    {
-        for (var i = 0; i < KbTiles.Length; i++)
-        {
-            LoadKbIcon(i);
-        }
-    }
-
-    private void LoadKbIcon(int index)
-    {
-        var light = ActualTheme == ElementTheme.Light && KbTiles[index].IsChecked != true;
-        var fileName = KbIconNames[index] + (light ? "-light.png" : ".png");
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", fileName);
-        if (!File.Exists(path))
-        {
-            return;
-        }
-
-        var uri = new Uri(path);
-        var target = KbIcons[index];
-        if (target.Source is BitmapImage current && current.UriSource == uri)
-        {
-            return;
-        }
-        target.Source = new BitmapImage(uri);
     }
 
     // ------------------------------------------------------------- state echo
@@ -466,10 +452,12 @@ public sealed partial class HomePage : Page
             SetChecked(FanMax, State.FanMode == "max");
             SetChecked(FanCustom, State.FanMode == "custom");
             SetChecked(FanIqst, State.FanMode == "iqst");
-            // Disable, never hide: the expander computed its content geometry at
-            // expand time and does not re-measure when an item resizes, so a
-            // Visibility flip would leave a stale empty strip below the card.
-            CurveCard.IsEnabled = State.FanMode == "custom";
+            // The chart card only exists in Custom mode (the mockup's Automatic
+            // card shows just the Increment Level row); the native Expander
+            // re-measures its content when the section toggles Visibility.
+            var custom = State.FanMode == "custom";
+            CurveDivider.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+            CurveSection.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
 
             if (double.IsNaN(FanOffsetSlider.Value) || Math.Abs(FanOffsetSlider.Value - State.FanOffset) > 0.01)
             {
@@ -588,6 +576,13 @@ public sealed partial class HomePage : Page
         HardwareBridge.SendConfigure(mode, BuildCurveCsv(), mode == "custom", State.FanOffset);
         EchoState();
     }
+
+    /// <summary>
+    /// The mode segments sit inside the expander header's ToggleButton; mark
+    /// their pointer presses handled so a segment click never toggles the
+    /// expander.
+    /// </summary>
+    private void FanSegments_PointerPressed(object sender, PointerRoutedEventArgs e) => e.Handled = true;
 
     private void FanOffsetSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs args)
     {
@@ -749,6 +744,10 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        // The chart tracks the boxes immediately; the save / EC write below is
+        // debounced: one write 600 ms after the last adjustment.
+        RenderCurvePreview(CurrentCurveDuties());
+
         // Debounced save: one write 600 ms after the last adjustment.
         if (_curveDebounce is null)
         {
@@ -795,6 +794,7 @@ public sealed partial class HomePage : Page
                 App.Log("Hardware banner cleared: device=wmi again");
             }
             HardwareHintBar.IsOpen = false;
+            HardwareHintBar.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -802,6 +802,7 @@ public sealed partial class HomePage : Page
             if (!HardwareHintBar.IsOpen && _badHardwareTicks >= 5)
             {
                 App.Log($"Hardware banner OPEN: device={hw.Device} after {_badHardwareTicks} consecutive bad ticks");
+                HardwareHintBar.Visibility = Visibility.Visible;
                 HardwareHintBar.IsOpen = true;
             }
         }
@@ -989,38 +990,110 @@ public sealed partial class HomePage : Page
     private static double Get(Dictionary<int, int> duties, int temp, int fallback) =>
         duties.TryGetValue(temp, out var value) ? value : fallback;
 
-    private string BuildCurveCsv()
+    private static readonly int[] CurveTemps = { 40, 55, 70, 85, 95 };
+    private static readonly int[] CurveFallbacks = { 30, 40, 65, 85, 100 };
+
+    // Chart plot insets inside CurveCanvas: 42px left for the "%" labels, 8px
+    // right, 10px top, 30px bottom for the temperature labels.
+    private const double CurvePlotLeft = 42;
+    private const double CurvePlotRight = 8;
+    private const double CurvePlotTop = 10;
+    private const double CurvePlotBottom = 30;
+
+    private static int CurveValue(NumberBox box, double fallback) =>
+        double.IsNaN(box.Value) ? (int)Math.Round(fallback) : (int)Math.Round(Math.Clamp(box.Value, 0, 100));
+
+    private Dictionary<int, int> CurrentCurveDuties()
     {
-        return string.Join(';',
-            $"40:{(int)Curve40.Value}",
-            $"55:{(int)Curve55.Value}",
-            $"70:{(int)Curve70.Value}",
-            $"85:{(int)Curve85.Value}",
-            $"95:{(int)Curve95.Value}");
+        var boxes = new[] { Curve40, Curve55, Curve70, Curve85, Curve95 };
+        var result = new Dictionary<int, int>();
+        for (var i = 0; i < CurveTemps.Length; i++)
+        {
+            result[CurveTemps[i]] = CurveValue(boxes[i], CurveFallbacks[i]);
+        }
+        return result;
     }
 
+    private string BuildCurveCsv()
+    {
+        var duties = CurrentCurveDuties();
+        return string.Join(';', CurveTemps.Select(t => $"{t}:{duties[t]}"));
+    }
+
+    private void CurveCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_curveDuties is not null)
+        {
+            RenderCurvePreview(_curveDuties);
+        }
+    }
+
+    /// <summary>
+    /// Draws the custom-curve chart card: 5x5 grid, accent area + polyline,
+    /// 10px ringed markers at the five control points and the axis labels.
+    /// X is linear in temperature 40..95, Y linear in duty 0..100.
+    /// </summary>
     private void RenderCurvePreview(Dictionary<int, int> duties)
     {
-        const int temps = 5;
-        var points = new[] { 40, 55, 70, 85, 95 };
-        var values = new[]
+        _curveDuties = duties;
+        var w = CurveCanvas.ActualWidth;
+        var h = CurveCanvas.ActualHeight;
+        if (w <= 0 || h <= 0)
         {
-            Get(duties, 40, 30), Get(duties, 55, 40), Get(duties, 70, 65),
-            Get(duties, 85, 85), Get(duties, 95, 100),
-        };
-
-        CurveLine.Points.Clear();
-        // Plot inside CurveCanvas with 10px side margins and 6px vertical
-        // margins — the plot width follows the canvas so the narrow adaptive
-        // layout (480px canvas) never draws past its edge.
-        var width = CurveCanvas.Width - 20;
-        var height = 60;
-        for (var i = 0; i < temps; i++)
-        {
-            var x = width * i / (temps - 1) + 10;
-            var y = 6 + (1 - values[i] / 100.0) * height;
-            CurveLine.Points.Add(new Point(x, y));
+            return;
         }
+
+        var plotL = CurvePlotLeft;
+        var plotR = Math.Max(plotL + 1, w - CurvePlotRight);
+        var plotT = CurvePlotTop;
+        var plotB = Math.Max(plotT + 1, h - CurvePlotBottom);
+        var plotW = plotR - plotL;
+        var plotH = plotB - plotT;
+
+        var hLines = new[] { CurveGridH0, CurveGridH1, CurveGridH2, CurveGridH3, CurveGridH4 };
+        var yLabels = new[] { CurveY0, CurveY25, CurveY50, CurveY75, CurveY100 };
+        for (var i = 0; i < 5; i++)
+        {
+            var y = plotB - i * 25.0 / 100.0 * plotH;
+            hLines[i].X1 = plotL;
+            hLines[i].X2 = plotR;
+            hLines[i].Y1 = y;
+            hLines[i].Y2 = y;
+            Canvas.SetLeft(yLabels[i], 0);
+            Canvas.SetTop(yLabels[i], y - 8);
+        }
+
+        var vLines = new[] { CurveGridV0, CurveGridV1, CurveGridV2, CurveGridV3, CurveGridV4 };
+        var xLabels = new[] { CurveX40, CurveX55, CurveX70, CurveX85, CurveX95 };
+        var dots = new[] { CurveDot0, CurveDot1, CurveDot2, CurveDot3, CurveDot4 };
+        var xs = new double[5];
+        for (var i = 0; i < 5; i++)
+        {
+            var x = plotL + (CurveTemps[i] - 40) / 55.0 * plotW;
+            xs[i] = x;
+            vLines[i].X1 = x;
+            vLines[i].X2 = x;
+            vLines[i].Y1 = plotT;
+            vLines[i].Y2 = plotB;
+            Canvas.SetLeft(xLabels[i], Math.Min(Math.Max(x - 20, 0), Math.Max(0, w - 40)));
+            Canvas.SetTop(xLabels[i], plotB + 6);
+        }
+
+        var linePoints = new PointCollection();
+        var areaPoints = new PointCollection();
+        areaPoints.Add(new Point(xs[0], plotB));
+        for (var i = 0; i < 5; i++)
+        {
+            var duty = Math.Clamp(Get(duties, CurveTemps[i], CurveFallbacks[i]), 0, 100);
+            var y = plotB - duty / 100.0 * plotH;
+            linePoints.Add(new Point(xs[i], y));
+            areaPoints.Add(new Point(xs[i], y));
+            Canvas.SetLeft(dots[i], xs[i] - 5);
+            Canvas.SetTop(dots[i], y - 5);
+        }
+        areaPoints.Add(new Point(xs[4], plotB));
+        CurveLine.Points = linePoints;
+        CurveArea.Points = areaPoints;
     }
 
     // ------------------------------------------------------------- wallpaper
@@ -1080,6 +1153,21 @@ public sealed partial class HomePage : Page
     /// </summary>
     private void LayoutScreen() =>
         LayoutScreenCore(ChassisHost, ScreenFill, uniformFill: false);
+
+    /// <summary>
+    /// Overview card chassis art: spans the card width minus the 28px side
+    /// padding at the 624x482 asset aspect (height follows the card width).
+    /// </summary>
+    private void LayoutOverviewChassis()
+    {
+        var cardWidth = OverviewCard.ActualWidth;
+        if (cardWidth <= 0)
+        {
+            return;
+        }
+
+        ChassisHost.Height = Math.Max(0, cardWidth - 56) * 482.0 / 624.0;
+    }
 
     private static void LayoutScreenCore(Grid host, Border fill, bool uniformFill)
     {

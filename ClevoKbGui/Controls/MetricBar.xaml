@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="ClevoKbGui.Controls.MetricBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Home metric row bar (DESIGN_SYSTEM.md §3): a 4px accent fill with 2px
+         rounded ends riding over a 2px full-width track, both centred on the
+         same line. Width of the fill is driven from Value (0..100) in code. -->
+    <Grid x:Name="Root" Height="4" VerticalAlignment="Center">
+        <Border Height="2"
+                VerticalAlignment="Center"
+                CornerRadius="1"
+                Background="{ThemeResource HomeMetricBarTrackBrush}" />
+        <Border x:Name="Fill"
+                Height="4"
+                HorizontalAlignment="Left"
+                CornerRadius="2"
+                Background="{ThemeResource AccentFillColorDefaultBrush}"
+                Visibility="Collapsed" />
+    </Grid>
+</UserControl>

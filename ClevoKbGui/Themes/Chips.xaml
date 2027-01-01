@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
 
     <!-- Flyout control colors sampled from the 1:1 mockups (dark): on-accent
          text #000000, unfilled slider track #646464, slider thumb ring
@@ -15,6 +17,14 @@
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
             <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#00000000" />
             <SolidColorBrush x:Key="FlyoutFooterSeparatorBrush" Color="#40000000" />
+            <SolidColorBrush x:Key="HomeSecondaryTextBrush" Color="#FFA9A9A9" />
+            <SolidColorBrush x:Key="HomeTileIdleForegroundBrush" Color="#FF8C8C8C" />
+            <SolidColorBrush x:Key="HomeTileBackgroundBrush" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="HomeTileBorderBrush" Color="#12FFFFFF" />
+            <SolidColorBrush x:Key="HomeDividerBrush" Color="#24000000" />
+            <SolidColorBrush x:Key="HomeChartGridBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="HomeChartRingBrush" Color="#FF322E2E" />
+            <SolidColorBrush x:Key="HomeMetricBarTrackBrush" Color="#15FFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FF000000" />
@@ -22,6 +32,14 @@
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FF454545" />
             <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#30000000" />
             <SolidColorBrush x:Key="FlyoutFooterSeparatorBrush" Color="#40000000" />
+            <SolidColorBrush x:Key="HomeSecondaryTextBrush" Color="#FFA9A9A9" />
+            <SolidColorBrush x:Key="HomeTileIdleForegroundBrush" Color="#FF8C8C8C" />
+            <SolidColorBrush x:Key="HomeTileBackgroundBrush" Color="#08FFFFFF" />
+            <SolidColorBrush x:Key="HomeTileBorderBrush" Color="#12FFFFFF" />
+            <SolidColorBrush x:Key="HomeDividerBrush" Color="#24000000" />
+            <SolidColorBrush x:Key="HomeChartGridBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="HomeChartRingBrush" Color="#FF322E2E" />
+            <SolidColorBrush x:Key="HomeMetricBarTrackBrush" Color="#15FFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
             <SolidColorBrush x:Key="FlyoutOnAccentTextBrush" Color="#FFFFFFFF" />
@@ -29,6 +47,14 @@
             <SolidColorBrush x:Key="FlyoutSliderThumbBrush" Color="#FFF9F9F9" />
             <SolidColorBrush x:Key="FlyoutFooterTintBrush" Color="#00000000" />
             <SolidColorBrush x:Key="FlyoutFooterSeparatorBrush" Color="#1A000000" />
+            <SolidColorBrush x:Key="HomeSecondaryTextBrush" Color="#FF5C5C5C" />
+            <SolidColorBrush x:Key="HomeTileIdleForegroundBrush" Color="#FF616161" />
+            <SolidColorBrush x:Key="HomeTileBackgroundBrush" Color="#0A000000" />
+            <SolidColorBrush x:Key="HomeTileBorderBrush" Color="#17000000" />
+            <SolidColorBrush x:Key="HomeDividerBrush" Color="#12000000" />
+            <SolidColorBrush x:Key="HomeChartGridBrush" Color="#12000000" />
+            <SolidColorBrush x:Key="HomeChartRingBrush" Color="#FFF0F0F0" />
+            <SolidColorBrush x:Key="HomeMetricBarTrackBrush" Color="#14000000" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -1366,5 +1392,455 @@
         <Setter Property="Maximum" Value="100" />
         <Setter Property="MinHeight" Value="3" />
         <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- ======================= Home (Jan 1 redesign mockup) =======================
+         Measured off the 1002x840 mockup: cards radius 4, flat fill (no border),
+         tiles radius 4 with a 1px hairline; System Usage cards 16,18 padding,
+         title 16 Regular, rows 14 Regular in HomeSecondaryTextBrush, 4px accent
+         metric bar over a 2px track; tiles 32px (profiles / fan segments) and
+         64px (keyboard functions). Text/tile greys are the mockup's dimmer
+         hierarchy (measured: row text 60% white = #A9A9A9 over the card, KB idle
+         glyphs/labels 45% white = #8C8C8C over the tile). -->
+
+    <Style x:Key="HomeCard" TargetType="Border">
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="16" />
+    </Style>
+
+    <Style x:Key="HomeMetricCard" TargetType="Border" BasedOn="{StaticResource HomeCard}">
+        <Setter Property="Padding" Value="16,18" />
+    </Style>
+
+    <!-- Home section headers ("Overview" / "System Usage"): 14 SemiBold per
+         the Jan 1 mockup (ink 58px for "Overview", 87px for "System Usage",
+         cap height 10px — the shared 16 SemiBold style renders 68/101px). -->
+    <Style x:Key="HomeSectionHeaderTextBlockStyle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeaderTextBlockStyle}">
+        <Setter Property="FontSize" Value="14" />
+    </Style>
+
+    <!-- Label/value line inside a Home metric card (both the top line of a
+         barred row and the plain rows). -->
+    <Style x:Key="HomeUsageRow" TargetType="Grid">
+        <Setter Property="ColumnSpacing" Value="12" />
+    </Style>
+
+    <!-- Plain label/value row (no bar): 16px line plus a 2px gap -> 18px
+         plain-row pitch (mockup row3 -> row4 ink 18). -->
+    <Style x:Key="HomeUsagePlainRow" TargetType="Grid" BasedOn="{StaticResource HomeUsageRow}">
+        <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+
+    <!-- Barred metric row: 12px label/value line (16px), 5px gap, 4px bar,
+         11px gap -> 36px pitch between barred rows (mockup label ink 195 ->
+         231, bar ink 211..214 / 247..250). -->
+    <Style x:Key="HomeUsageMetricRow" TargetType="Grid">
+        <Setter Property="RowSpacing" Value="5" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Margin" Value="0,0,0,11" />
+    </Style>
+
+    <!-- Secondary metric row text: 12px Regular in the mockup's 60% white
+         (#A9A9A9), the font's own 16px line height (NOT BodyTextBlockStyle:
+         its 14px/20px inflated every card by 2px against the 174px GPU/Fan
+         cards, and the mockup rows measure 31px for "Usage", 101px for
+         "Memory Frequency" = 12px Regular). -->
+    <Style x:Key="HomeMetricTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="16" />
+        <Setter Property="Foreground" Value="{ThemeResource HomeSecondaryTextBrush}" />
+    </Style>
+
+    <!-- Chart axis label (12px, secondary). -->
+    <Style x:Key="HomeChartLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource HomeSecondaryTextBrush}" />
+    </Style>
+
+    <!-- Compact tile toggle: Profiles row buttons and Fan-mode segments.
+         Radius 4, 32px tall, hairline tile fill; checked = accent fill with
+         on-accent content. Padding is supplied per use (profiles 8,0, fan
+         segments 28,0 at wide widths). -->
+    <Style x:Key="HomeSegmentToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="RootGrid"
+                          CornerRadius="4"
+                          Padding="{TemplateBinding Padding}"
+                          Background="{ThemeResource HomeTileBackgroundBrush}"
+                          BorderBrush="{ThemeResource HomeTileBorderBrush}"
+                          BorderThickness="1">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="TileContent"
+                                          Content="{TemplateBinding Content}"
+                                          Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Keyboard Functions tile: 64px tall, radius 4, hairline tile fill.
+         Idle icon + label use HomeTileIdleForegroundBrush (mockup #8C8C8C);
+         checked = accent fill with on-accent glyph + label. Icons are vector
+         (PathIcon for the user's SVGs, FontIcon for Segoe Fluent glyphs), so
+         the foreground flips with the theme by inheritance. -->
+    <Style x:Key="HomeKbTileToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Height" Value="64" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="RootGrid"
+                          CornerRadius="4"
+                          Padding="{TemplateBinding Padding}"
+                          Background="{ThemeResource HomeTileBackgroundBrush}"
+                          BorderBrush="{ThemeResource HomeTileBorderBrush}"
+                          BorderThickness="1">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="TileContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="TileContent"
+                                          Content="{TemplateBinding Content}"
+                                          Foreground="{ThemeResource HomeTileIdleForegroundBrush}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Fan-mode card: native Expander with the Home card chrome (radius 4,
+         flat LayerFill, no border). Keeps the real Expander ExpandDown /
+         CollapseUp storyboards (0.333 s / 0.167 s spline) and the AnimatedIcon
+         chevron, but the header is the mockup's flat row (icon 20px in, title
+         at 62px, segments right-aligned, chevron 32px at 8px from the edge) and
+         the content is a plain ContentPresenter so the Custom curve section can
+         collapse/expand cleanly. -->
+    <Style x:Key="HomeExpanderStyle" TargetType="Expander">
+        <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Expander">
+                    <!-- The template ROOT must carry the VisualStateGroups: the
+                         Expander code-behind calls VisualStateManager.GoToState
+                         for "ExpandStates" on the template root (a VSM nested
+                         one level down is never found, leaving the content
+                         Collapsed). -->
+                    <Grid Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition x:Name="Row0" Height="Auto" />
+                                <RowDefinition x:Name="Row1" Height="*" />
+                            </Grid.RowDefinitions>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="ExpandStates">
+                                    <VisualState x:Name="ExpandUp">
+                                        <VisualState.Storyboard>
+                                            <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                                </ObjectAnimationUsingKeyFrames>
+                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                                    <DiscreteDoubleKeyFrame KeyTime="0" Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.ContentHeight}" />
+                                                    <SplineDoubleKeyFrame KeySpline="0.0, 0.0, 0.0, 1.0" KeyTime="0:0:0.333" Value="0" />
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </VisualState.Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="CollapseDown">
+                                        <VisualState.Storyboard>
+                                            <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0:0:0.2" Value="Collapsed" />
+                                                </ObjectAnimationUsingKeyFrames>
+                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                                    <DiscreteDoubleKeyFrame KeyTime="0" Value="0" />
+                                                    <SplineDoubleKeyFrame KeySpline="1.0, 1.0, 0.0, 1.0" KeyTime="0:0:0.167" Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.ContentHeight}" />
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </VisualState.Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="ExpandDown">
+                                        <VisualState.Setters>
+                                            <Setter Target="ExpanderHeader.CornerRadius" Value="4,4,0,0" />
+                                        </VisualState.Setters>
+                                        <VisualState.Storyboard>
+                                            <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                                </ObjectAnimationUsingKeyFrames>
+                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                                    <DiscreteDoubleKeyFrame KeyTime="0" Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.NegativeContentHeight}" />
+                                                    <SplineDoubleKeyFrame KeySpline="0.0, 0.0, 0.0, 1.0" KeyTime="0:0:0.333" Value="0" />
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </VisualState.Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="CollapseUp">
+                                        <VisualState.Storyboard>
+                                            <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0:0:0.167" Value="Collapsed" />
+                                                </ObjectAnimationUsingKeyFrames>
+                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="ExpanderContent" Storyboard.TargetProperty="(UIElement.RenderTransform).(CompositeTransform.TranslateY)">
+                                                    <DiscreteDoubleKeyFrame KeyTime="0" Value="0" />
+                                                    <SplineDoubleKeyFrame KeySpline="1.0, 1.0, 0.0, 1.0" KeyTime="0:0:0.167" Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=TemplateSettings.NegativeContentHeight}" />
+                                                </DoubleAnimationUsingKeyFrames>
+                                            </Storyboard>
+                                        </VisualState.Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="ExpandDirectionStates">
+                                    <VisualState x:Name="Down" />
+                                    <VisualState x:Name="Up">
+                                        <VisualState.Setters>
+                                            <Setter Target="ExpanderHeader.(Grid.Row)" Value="1" />
+                                            <Setter Target="ExpanderContentClip.(Grid.Row)" Value="0" />
+                                            <Setter Target="Row0.Height" Value="*" />
+                                            <Setter Target="Row1.Height" Value="Auto" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ToggleButton x:Name="ExpanderHeader"
+                                          Grid.Row="0"
+                                          AutomationProperties.AutomationId="ExpanderToggleButton"
+                                          HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch"
+                                          Content="{TemplateBinding Header}"
+                                          IsChecked="{Binding Path=IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          IsEnabled="{TemplateBinding IsEnabled}"
+                                          IsTabStop="True"
+                                          CornerRadius="{TemplateBinding CornerRadius}"
+                                          Style="{StaticResource HomeExpanderHeaderStyle}" />
+                            <Border x:Name="ExpanderContentClip" Grid.Row="1">
+                                <Border x:Name="ExpanderContent"
+                                        Visibility="Collapsed"
+                                        HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Stretch"
+                                        Background="Transparent">
+                                    <ContentPresenter HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                      Content="{TemplateBinding Content}"
+                                                      ContentTemplate="{TemplateBinding ContentTemplate}" />
+                                    <Border.RenderTransform>
+                                        <CompositeTransform />
+                                    </Border.RenderTransform>
+                                </Border>
+                            </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Header toggle of HomeExpanderStyle: flat card row, hover wash, native
+         AnimatedIcon chevron (AnimatedChevronUpDownSmallVisualSource) 16px in a
+         32px hit box, 8px from the right edge. -->
+    <Style x:Key="HomeExpanderHeaderStyle" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="UseSystemFocusVisuals" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="ToggleButtonGrid"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Background="{TemplateBinding Background}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="PointerOverOff" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="PressedOff" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="NormalOn" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="PointerOverOn" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="PressedOn" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedDisabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="ToggleButtonGrid.Opacity" Value="0.45" />
+                                        <Setter Target="ExpandCollapseChevron.(muxc:AnimatedIcon.State)" Value="NormalOn" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Indeterminate" />
+                                <VisualState x:Name="IndeterminatePointerOver" />
+                                <VisualState x:Name="IndeterminatePressed" />
+                                <VisualState x:Name="IndeterminateDisabled" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Grid.Column="0"
+                                          Content="{TemplateBinding Content}"
+                                          HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch" />
+                        <ContentControl x:Name="ExpandCollapseChevronBorder"
+                                        Grid.Column="1"
+                                        Width="32"
+                                        Height="32"
+                                        Margin="0,0,8,0"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        IsTabStop="False"
+                                        ToolTipService.ToolTip="Show all settings"
+                                        UseSystemFocusVisuals="False">
+                            <muxc:AnimatedIcon x:Name="ExpandCollapseChevron"
+                                               Width="16"
+                                               Height="16"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               muxc:AnimatedIcon.State="NormalOff"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               RenderTransformOrigin="0.5,0.5">
+                                <animatedvisuals:AnimatedChevronUpDownSmallVisualSource />
+                                <muxc:AnimatedIcon.FallbackIconSource>
+                                    <muxc:FontIconSource FontFamily="{StaticResource SymbolThemeFontFamily}" FontSize="16" Glyph="&#xE70D;" IsTextScaleFactorEnabled="False" />
+                                </muxc:AnimatedIcon.FallbackIconSource>
+                            </muxc:AnimatedIcon>
+                        </ContentControl>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>

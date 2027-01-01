@@ -131,10 +131,15 @@ group was hardcoded 12.
 |---|---|---|---|
 | Page title | `TitleTextBlockStyle` semantics | **28 SemiBold** | [S4] Title ramp; [S1] Settings breadcrumb ≈26px SemiBold |
 | Section header (Overview / Profiles / …) | `SectionHeaderTextBlockStyle` | **16 SemiBold** | [S3] gallery sample section headings; between Body and Subtitle — no ramp step exists at 16, this is the app's committed section role |
+| Home section headers ("Overview" / "System Usage") | `HomeSectionHeaderTextBlockStyle` (BasedOn `SectionHeaderTextBlockStyle`) | **14 SemiBold** | Jan 2 mockup re-measure: ink 58px "Overview" / 87px "System Usage", cap 10px; the 16px style rendered 68/101px (see §15) |
 | Card title / row label | `BodyTextBlockStyle` (or card Header) | **14 Regular** | [S2] `ControlContentThemeFontSize` = 14 |
 | Emphasised card title | `BodyStrongTextBlockStyle` | **14 SemiBold** | [S3] "Semibold for titles", 14 min |
-| Metric-card title (GPU/CPU/Fan/Memory & Storage) | `SectionHeaderTextBlockStyle` | **16 SemiBold** | mockup Home.png pixel-measured Nov 18: title cap-height 11–12px ≈ 16px font, ink maxLum 255 (white) vs row text ≈170 (gray) — titles share the section-header slot |
-| Metric row text (labels AND values) | `BodyTextBlockStyle` + `TextFillColorSecondaryBrush` | **14 Regular, gray** | mockup Home.png: label and value ink measure identical (avg 153.7 vs 156.7, max 172 vs 169) — rows are uniformly gray, only the title pops white |
+| Metric-card title (GPU/CPU/Fan/Memory & Storage) | `TileTitleTextBlockStyle` | **16 Regular** | mockup Home.png pixel-measured Nov 18 (cap 11–12px, white vs gray rows); Regular confirmed Jan 2 (SemiBold stems ~2.5px vs mockup 1px) |
+| Metric row text (labels AND values) | `HomeMetricTextStyle` (12 Regular, LineHeight 16, `HomeSecondaryTextBrush`) | **12 Regular, gray** | Jan 2 mockup re-measure (supersedes the Nov 18 14px estimate): "Usage" ink 31px, "Memory Frequency" 101px, card pitch 36px barred / 18px plain — 14px/20px inflated every card by 2px. The 14px row still holds on non-Home pages |
+| Home badge titles (NVIDIA RTX 3050 / 12th Intel i5) | explicit | **14 SemiBold** + 12 Regular sub | Jan 2: ink 109px (NVIDIA) / 74px (Intel) exactly matches 14 SemiBold |
+| Home Keyboard Functions tile labels | explicit | **12 Regular** | Jan 2: nine labels need the full card width at 12px (see §15) |
+| Home Fan mode title / description | explicit | **14 Regular** / **12 Regular secondary** | Jan 2: title ink matches 14px, desc matches 12px |
+| Home Fan segment / profile / increment labels | explicit | **14 Regular** (increment value 12 Regular) | Jan 2: segment ink 14px in 32px-high pills |
 | Secondary / caption / subtext | `CaptionTextBlockStyle` + `TextFillColorSecondaryBrush` | **12 Regular** | [S2] `SettingsCardDescriptionFontSize = 12` |
 | Tray flyout text (app name, tabs, titles, status, labels, chips) | `FlyoutMetrics` (`TrayFlyoutWindow.Lap`/`.Kb`) | **12 Regular** (SemiBold: app name, active tab, section titles) | Action Center 1:1 reference measured live (f5dca25); both pages |
 | Hero numeral (battery %) | explicit | **52 SemiBold** | [S5] Settings power page numeral measured ≈46–52px; committed 52 |
@@ -196,17 +201,30 @@ XamlCompiler — always use explicit `.Items`; a `ComboBox` or `Button.Flyout` i
 children crashes pass2 — pickers inside expander children must use Slider/NumberBox-class
 controls (flagged deviation from dropdown mockup).
 
+**Home Fan mode exception (Jan 2, see §15):** the Home Fan mode group is now the
+native WinUI `Expander` styled by `HomeExpanderStyle` / `HomeExpanderHeaderStyle`
+(not `tk:SettingsExpander`) so the 1:1 mockup header (67px, icon + title/desc +
+right-aligned segment group) and the flat 2px divider / 51px increment row render
+without toolkit padding. Every other expander keeps `tk:SettingsExpander`.
+Two load-bearing findings from that template: the `VisualStateManager` group must
+sit on the template ROOT `Grid` (on a child it never drives the chevron), and
+controls inside the `Expander.Header` must mark `PointerPressed` handled
+(`FanSegments_PointerPressed`) or the header ToggleButton swallows the click and
+the expander collapses instead of switching modes.
+
 ## 5. Icons
 
 | Rule | Value |
 |---|---|
-| Source | **Segoe Fluent Icons via `FontIcon` only** — one FontFamily, no mixed image icons |
+| Source | **Segoe Fluent Icons via `FontIcon`**, plus the user's six Keyboard-Function SVGs as `PathIcon` (Jan 2, Home only — see below). No raster image icons remain in the app UI (`kb-*.png` removed Jan 2) |
 | Chip / section icon | **20** ([S2] `SettingsCardHeaderIconMaxSize`), `Foreground=TextFillColorSecondaryBrush`, style `CardIcon` |
 | Inline / action icon (reset, add, remove) | **14** ([S2] action-icon class), style `InlineIcon` — never an inline `FontSize="14"` |
 | Tray flyout icon glyphs | **16** on both pages for section, tile and footer icons (`FlyoutSectionIcon*`) — Action Center 1:1 reference measured live (f5dca25); slider-row icons (`FlyoutSliderIcon`) stay on the compact pre-f5dca25 sizes: **14.26** px (Laptop) / **14** px (Keyboards) in **21.94** / **22** px rows, brightness glyph **E706** |
 | Chevron | 12 (or the control's built-in AnimatedIcon) |
-| Glyph palette (approved set) | navigation E80F/E790/E945/E765/E713/E946; state E895 sync, E862 charging, E945 bolt, EB51 heart, E88E plug/USB, E8BE leaf, E708 moon, E7E8 power-off, EC4A speed, E9E9 equalizer, EA8F bell, EA80 lightbulb; actions E777 reset, E710 add, E738 remove, E73E check, E74D filter, E706 brightness (OSD pills / tray OSD item / flyout brightness slider), E72C refresh, E711 stop, E768 boot, E8C5 export, E8B5 import, E8A7 open, E712 more, E7F8 backdrop, E7E7 close-behavior |
-| New icons | must come from [S6] list — no ad-hoc codepoints |
+| Keyboard Functions tile icons (Jan 2) | **6 SVG `PathIcon`s** from the user's `Icons\Kb-function\*.svg` (winkey-lock, swap-win-fn, fn-lock, caps-lock, num-lock, scr-lock) + **3 Segoe Fluent glyphs** for the rest: Touchpad **EFA5** (22), Camera **E722** (21.5), Airplane **E709** (21.5). PathIcon `Width/Height` = normalized ink box: winkey-lock 16×16, swap-win-fn 18×18, fn-lock 17×14, caps-lock 24.8×10, num-lock 20.89×11, scr-lock 20.81×11. Geometry is origin-normalized (min-x/min-y subtracted) because `PathIcon` renders raw geometry clipped to its box. Idle = `HomeTileIdleForegroundBrush`, checked = on-accent content (see §15) |
+| Home Fan mode / Profile icons | Fan mode `FontIcon` **F42F** at **22.5**; Profiles Balanced **EC49**, Turbo **EC4A**, Battery **EC0A**, Quiet **E708** at **16** (with 14px label, Spacing 10) |
+| Glyph palette (approved set) | navigation E80F/E790/E945/E765/E713/E946; state E895 sync, E862 charging, E945 bolt, EB51 heart, E88E plug/USB, E8BE leaf, E708 moon, E7E8 power-off, EC4A speed, E9E9 equalizer, EA8F bell, EA80 lightbulb, EC49 speedometer, EC0A battery saver, EFA5 touchpad, E722 camera, E709 airplane, F42F fan; actions E777 reset, E710 add, E738 remove, E73E check, E74D filter, E706 brightness (OSD pills / tray OSD item / flyout brightness slider), E72C refresh, E711 stop, E768 boot, E8C5 export, E8B5 import, E8A7 open, E712 more, E7F8 backdrop, E7E7 close-behavior |
+| New icons | must come from [S6] list (or the user's supplied SVG set) — no ad-hoc codepoints |
 
 ## 6. Chips / segmented buttons / tiles
 
@@ -214,13 +232,13 @@ controls (flagged deviation from dropdown mockup).
 |---|---|---|
 | Selection pill (effect pickers) | CornerRadius 16, Padding 16,7, unchecked = `ControlFillColorSecondaryBrush` | existing `PillToggleStyle` — matches effect-chip look [mockup]; secondary fill keeps pills visible on dark cards (Nov 18) |
 | Mode segments (Automatic/Maximum/…, Maximum/Optimal/…) | CornerRadius **4**, Padding 14,6, MinWidth 100, unchecked = `ControlFillColorSecondaryBrush` | `SegmentToggleStyle` — Settings-mode buttons are rectangular radius-4 [S1 visual]; secondary fill Nov 18 |
-| Profile / keycap tiles | CornerRadius **8**, Padding 12,12 (keycap tiles 8,12 so the 9-across row fits at 1002), **NO MinWidth**, **`HorizontalAlignment=Stretch`** | ONE merged **`TileToggleStyle`** for BOTH rows (Nov 18 fix: the old per-row MinWidths 112×4 overflowed the narrower Profiles card and clipped its last tile — measured last-tile right edge 659 = card inner edge 660 after the merge; Stretch still required against the phantom-gap defect) |
-| Tile content heights | profile icon row FontSize **20** + `Spacing 8`; keycap image **44×44** + `Spacing 8` — both contents ≈ 50px so the two tile rows share tops/bottoms | Nov 18 baseline alignment fix; 44px keycap images since the Nov 18 white keycap PNGs (ink ≈ 43px, Mockup_Size 2) |
-| Keycap glyph theme (Jan 1) | white `kb-*.png` masks on dark; unchecked tiles in the light theme load the black `kb-*-light.png` copy (same alpha), checked tiles keep the white PNG on the accent fill | the raster masks are white-on-transparent and vanished on the light `ControlFillColorDefaultBrush` tile; `HomePage.LoadKbIcon` swaps on `ActualTheme` / `Checked` / `Unchecked` |
-| Keyboard Functions row (Jan 1) | CC40's nine home functions in CC40's order (Win key lock, Swap Win-Fn, Fn-key Lock, Touch Pad, Camera, Airplane, Caps Lock, Num Lock, Scr Lock); full-width card, **one row of 9** when window ≥ **920** (`KbOneRowMinWidth`), otherwise **5 + 4** (columns 5-8 collapse, tiles 5-8 move to row 1) | CC40 home row 1:1; the nine labels need the full card width, so Profiles is a full-width row above and the KB card a full-width row below |
-| Metric tile rows | `UsageMetricRow` (Grid RowSpacing 6, **Margin 0,2,0,10**): row 0 = name left / value right (`UsageRow`), row 1 = `MetricBar` spanning the full tile width; plain rows use `UsageRow` (**Margin 0,2,0,2**) inside a Spacing=0 stack | mockup Home.png rhythm measured Nov 19: barred text-to-text pitch 36 mockup px (→39.5 ours), plain-row pitch 18 (→20) — bar rows carry MORE room than plain rows, which uniform Spacing cannot express (Nov 19: measured 38 vs 39.5, 22 vs 20) |
-| Metric tile padding | 16,14 (`MetricCard`), title → rows gap 12 | mockup Home.png (title ink-bottom → row ink-top 16px; card padding ≈16) |
-| Metric tile titles | `TileTitleTextBlockStyle` **16 Regular** (NOT SemiBold) | mockup 'GPU' stems measure 1px at cap 11-12px — SemiBold renders ~2.5px stems (Nov 19) |
+| Profile / keycap tiles | **Home Profiles (Jan 2):** `HomeSegmentToggleStyle` — CornerRadius **4**, Height **32**, MinWidth 0, Padding 8,0, hairline tile fill (`HomeTileBackgroundBrush`/`HomeTileBorderBrush`), checked = accent fill + on-accent content; 4 equal star columns with 14px icon + 14px label (Spacing 10). Other pages keep `TileToggleStyle` (CornerRadius 8, Padding 12,12) | mockup Jan 2: Profiles is a 64px card with 32px rectangular pills, not rounded tiles (§15) |
+| Tile content heights | **Home KB tiles (Jan 2):** `HomeKbTileToggleStyle` — Height **64**, Padding 4,0, CornerRadius 4, icon box 24×24 + `Spacing 3` + 12px NoWrap label, idle content `HomeTileIdleForegroundBrush`, checked on-accent | mockup Jan 2: 92px card (14 padding + 64 tile), icon row 24px, label 12px (§15) |
+| Keycap glyph theme (Jan 1) | **Superseded Jan 2:** raster `kb-*.png` masks (and `kb-*-light.png`) were deleted; the six user SVGs render as `PathIcon` geometry and Touchpad/Camera/Airplane as `FontIcon` glyphs — theme-independent vector colour (`HomeTileIdleForegroundBrush` idle / on-accent checked) | see §5 and §15; `HomePage.LoadKbIcon` / `UpdateKbIcons` / `KbTile_StateChanged` removed |
+| Keyboard Functions row (Jan 2) | Nine home functions in CC40's order (Win-key lock, Swap Win-Fn, Fn-key Lock, Touchpad, Camera, Airplane, Caps Lock, Num Lock, Scr Lock); **one row of 9 when the card is ≥ 800** (`KbOneRowCardMinWidth`), otherwise **5 + 4** (columns 5-8 collapse, tiles 5-8 move to row 1, RowSpacing 6) | the nine 12px labels need 80px per tile → card inner 768 + 32 padding = 800; the old window-≥920 rule was a proxy for the same fit (§15) |
+| Metric tile rows | **Home (Jan 2):** `HomeUsageMetricRow` (RowSpacing **5**, Margin **0,0,0,11**): row 0 = name/value line (`HomeUsageRow`, ColumnSpacing 12), row 1 = `MetricBar` (4px, 2px track + accent fill, Value 0..100); plain rows use `HomeUsagePlainRow` (BasedOn `HomeUsageRow`, Margin **0,0,0,2**); labels/values = `HomeMetricTextStyle` 12px/16px `HomeSecondaryTextBrush` | Jan 2 mockup re-measure: barred label ink 195 → 231 (36px pitch), bar ink 211..214; plain-row pitch 18px; card internals match mockup to the pixel relative to card top (§15) |
+| Metric tile padding | `HomeMetricCard` Padding **16,18** (BasedOn `HomeCard` Padding 16, radius 4, `LayerFillColorDefaultBrush`, border 0); title → rows gap 12; UsageGrid 2×2 with ColumnSpacing/RowSpacing **6**, Margin 0,0,0,6 | Jan 2 mockup: card top 157 → title ink +25, row1 +53, bar +69..72, row2 +89, bar +105..108, row3 +125, row4 +142..153; 174px card height |
+| Metric tile titles | `TileTitleTextBlockStyle` **16 Regular** (NOT SemiBold) | mockup 'GPU' stems measure 1px at cap 11-12px — SemiBold renders ~2.5px stems (Nov 19; re-confirmed Jan 2) |
 | Chip row spacing | **6** horizontal + vertical (`ChipGap`, WrapPanels) | PackagedCocoa mockup "6px chip distance" (authoritative; supersedes the earlier 4) |
 | Row label → value gap | **12** | usage rows (`UsageRow` ColumnSpacing) |
 | Colour chips (swatches) | 44/48 px, CornerRadius 10 | existing, mockup-matched |
@@ -281,6 +299,26 @@ forbidden. Current shared set:
 - **Status brushes:** `StatusSuccessBrush` (#6CCB5F), `StatusWarningBrush` (#E8B430),
   `StatusAttentionBrush` (#E87130) — the only status-dot colors; C# reads them via
   `Application.Current.Resources` (no duplicated FromArgb constants).
+- **Home styles (Jan 2, §15):** `HomeCard` (radius 4, `LayerFillColorDefaultBrush`,
+  border 0, Padding 16), `HomeMetricCard` (Padding 16,18), `HomeSectionHeaderTextBlockStyle`
+  (14 SemiBold), `HomeUsageRow` (ColumnSpacing 12), `HomeUsagePlainRow` (Margin 0,0,0,2),
+  `HomeUsageMetricRow` (RowSpacing 5, Margin 0,0,0,11), `HomeMetricTextStyle` (12/16
+  `HomeSecondaryTextBrush`), `HomeChartLabelStyle` (12), `HomeSegmentToggleStyle`
+  (Height 32, radius 4, accent checked), `HomeKbTileToggleStyle` (Height 64, Padding 4,0,
+  24×24 icon box + 12px label), `HomeExpanderStyle` (native `Expander` template: VSM on
+  the root Grid, header 67px, content clip, CompositeTransform), `HomeExpanderHeaderStyle`
+  (flat header + `muxc:AnimatedIcon` ExpandCollapseChevron 16 in 32, margin 0,0,8,0).
+- **Home brushes (theme dictionaries, Chips.xaml):** `HomeSecondaryTextBrush`
+  (#A9A9A9 / #5C5C5C), `HomeTileIdleForegroundBrush` (#8C8C8C / #616161),
+  `HomeTileBackgroundBrush` (#08FFFFFF / #0A000000), `HomeTileBorderBrush`
+  (#12FFFFFF / #17000000), `HomeDividerBrush` (#24000000 / #12000000),
+  `HomeChartGridBrush` (#14FFFFFF / #12000000), `HomeChartRingBrush` (#FF322E2E / #FFF0F0F0),
+  `HomeMetricBarTrackBrush` (#15FFFFFF / #14000000). Accent stays the system accent
+  (`AccentFillColorDefaultBrush`) — not hardcoded to the mockup's #ED9681.
+- **Controls:** `Controls/MetricBar.xaml` — 4px bar (2px track Border + accent fill
+  Border radius 2, `Value` 0..100 DP, fill width = ActualWidth × value/100, collapsed
+  at ≤ 0). `Assets/acer-light.png` — dark (#1A1A1A) recolor of `acer.png` for the light
+  theme wordmark (white wordmark was invisible on light cards; fixed Jan 2).
 
 Window/root chrome: title bar = `TitleBar` control in the 48px row (back button
 bound to the shell's CanGoBack), status strip `Margin 20,7` with top border
@@ -315,6 +353,18 @@ the per-page hand-composed card Borders (→ `SectionCard`), the per-page inline
   `FlyoutCard`/`FlyoutChipStyle`/`FlyoutGhostButton`/`FlyoutSliderStyle`/`FlyoutToggleStyle`);
   its context menu uses the taskbar-metric `TrayMenu*` styles (Dec 3), not the default
   unstyled MenuFlyout presenter.
+- Home page (Jan 2, §15) — measured deviations from the 1002×840 mockup that are
+  shell- or system-driven, not drift: (a) **page content sits 15px lower** than the
+  mockup because the shared `PageShell` renders the 28px title ink at y85 vs the
+  mockup's y70 (48px title bar + 24px content padding; PageShell/MainWindow untouched
+  — the Home headers pull 3px up with `Margin 0,-3,0,9` to recover the 24px
+  header→card gap); (b) **content is 2px narrower on the right** (905 vs 907 mockup)
+  from the same shell rail/pane math; (c) **accent colour is the system accent**, not
+  the mockup's hardcoded #ED9681; (d) **live data strings** differ from the mockup's
+  illustrative ones ("6GB (Laptop)", "i5-12450H - 2.50GHz", "477 GB - Phison
+  ESO512GH..." with `CharacterEllipsis` trimming in the badge star columns).
+- Home Fan mode expander uses the native `Expander` (`HomeExpanderStyle`) instead of
+  `tk:SettingsExpander` — see §4/§15.
 
 ## 11. Adaptive layout (Nov 19 — mockups WINUI\MOCKUP\Sizes, widths measured)
 
@@ -326,9 +376,9 @@ lowered 640 → 600 so Size 3 stays reachable.
 | Region | Wide | Medium | Small |
 |---|---|---|---|
 | Shell (MainWindow) | compact icon rail | compact rail | rail gone (`LeftMinimal`); hamburger in the TitleBar (`IsPaneToggleButtonVisible`, `PaneToggleRequested` — WinUI-Gallery `TitleBarWindow.xaml` pattern); back button ALWAYS visible, greyed via `IsBackButtonEnabled` |
-| Home overview | big chassis card + side-by-side usage grid | compact thumb row (117×64 crop + hostname/wordmark + badges at content right edge); usage grid full-width 2×2 | same as medium |
-| Profiles / KB tiles | two full-width rows: Profiles (4 tiles) then Keyboard Functions (9 tiles in one row at ≥ 920, 5 + 4 below) | same stacked rows; KB wraps 5 + 4 (920 is above the medium ceiling 910) | stacked full-width rows, KB wraps 5 + 4 |
-| Fan mode expander | description shown | shown | description dropped; curve card content shrunk (boxes 54px, row spacing 6, canvas 480) |
+| Home overview (Jan 2) | `UsageRoot` 342*/559* split: headers row 0, Overview chassis card (row 1, RowSpan 2, col 0) + UsageGrid 2×2 (row 1, col 1) + Profiles card (row 2, col 1); chassis height = (card width − 56) × 482/624; wordmark `acer` 10px + hostname 14 SemiBold, badge block two star columns (26px logo + 14 SemiBold title / 12 sub) | compact thumb row `OverviewCompactCard` (row 0, span 2; 117×64 thumb + hostname/wordmark + badges), "System Usage" header row 1 span 2, UsageGrid row 2 span 2, Profiles row 3 span 2 | same as medium |
+| Profiles / Keyboard Functions (Jan 2) | Profiles = 4 equal star `HomeSegmentToggleStyle` pills in the card right of Overview; Keyboard Functions card 9 tiles one row when card width ≥ **800** (`KbOneRowCardMinWidth`), else 5 + 4 (cols 5-8 collapse, RowSpacing 6) | Profiles full width 4 pills; KB 5 + 4 | same as medium; KB 5 + 4 |
+| Fan mode expander (Jan 2) | native `Expander` (header 67: icon 24 + title/desc + 4 segments Padding 28,0; divider 2; increment row 51 with label + 12px value + 166px `FlyoutSliderStyle`; curve card: canvas 176, y labels 0/25/50/75/100%, x labels 40..95°C, five 92px `NumberBox`es in 5 star cells) | segments Padding 14,0 when card < 738; description hidden when card < 630; curve inputs stack (label over full-width NumberBox) when card < 760 | same card-width rules (`ApplyFanLayout`) |
 | Effects body | picker (fixed 460, content-flush) + customization side by side | — | stacked (existing `Page_SizeChanged`, threshold 760 on page width) |
 
 **Framework findings (measured, load-bearing):**
@@ -348,6 +398,13 @@ lowered 640 → 600 so Size 3 stays reachable.
 - Toolkit `SettingsCard` wrapped state balloons when its content overflows the
   slot (637px card for 160px of content, header text measuring to infinity) —
   keep card content within the slot at narrow widths.
+- **Adaptive `Grid.SetRow/SetColumn/SetColumnSpan` moves must be restored on the
+  way back (Jan 2 defect, fixed).** `ApplyAdaptiveState` moved `UsageHeader` into
+  row 1 / column 0 / span 2 for the compact layout but the wide branch only
+  restored its Margin, so resizing compact → wide left "System Usage" stacked under
+  "Overview" in the left column. The wide branch now sets Row 0 / Column 1 /
+  Span 1 explicitly. Regression check: resize 880 → 1018 and confirm the header
+  returns to x≈423 (col 1) at the 1002×840 client size.
 
 ## 12. Batch 4 changes (Nov 19 evening — title bar, lifecycle, wallpaper, picker)
 
@@ -885,3 +942,178 @@ The tray icon's hover tooltip is a live three-line status built by
   limit (128-char buffer incl. NUL), skips identical strings so
   `Shell_NotifyIcon(NIM_MODIFY)` only runs when the text changes, and re-adds
   the current tooltip after Explorer's `TaskbarCreated`.
+
+## 15. Home page 1:1 redesign (Jan 2) — SVG KB icons, WinUI fan-curve card
+
+`HomePage.xaml` / `.xaml.cs` rebuilt against the user's 1002×840 mockup. Every number
+below was measured from the live render (client 1002×840 @100%, outer 1018×849 cropped
+8px left/right + 9px bottom) and compared with the mockup's ink boxes; the comparison
+sheet is `renders/CLEV-30/mockup-vs-app.png`. All new styles/brushes live in
+`Themes/Chips.xaml` (§8); `Controls/MetricBar.xaml` is new; `Assets/acer-light.png` is new.
+
+### Vertical rhythm (wide, 1002×840 client)
+
+| Band | Measured |
+|---|---|
+| Page title "Home" | 28 SemiBold ink y85..104, x73..146 (mockup y70..89 — see §10(a)) |
+| Section headers "Overview" / "System Usage" | `HomeSectionHeaderTextBlockStyle` 14 SemiBold, ink y133..143 / y134..146, Margin **0,-3,0,9** |
+| Cards top | **y157** |
+| Overview card | y157..580 (**424h**), x73..413; `HomeCard` Padding **8,16**, spans Grid rows 1–2 |
+| Usage cards (GPU/CPU, Fan/Memory & Storage) | y157..330 and y337..510 (**174h**, gap **6**), `HomeMetricCard` Padding **16,18** |
+| Profiles card | y517..580 (**64h**), `HomeCard` Padding 16 |
+| Keyboard Functions card | y587..678 (**92h**, gap 6), `HomeCard` Padding **16,14**, Margin 0,6,0,0 |
+| Fan mode card | y695..814 (**120h** closed: header **67** + 2px divider + increment row **51**), Margin 0,16,0,0 |
+
+`UsageRoot`: Grid `342*/559*`, ColumnSpacing **6**, RowSpacing **0** (rows: headers /
+Overview+UsageGrid / Profiles / compact overview). OverviewCard is `Grid.Row=1 RowSpan=2
+Col=0`; UsageGrid `Row=1 Col=1` Margin 0,0,0,6; ProfilesCard `Row=2 Col=1`.
+
+### Overview card
+
+| Element | Value |
+|---|---|
+| Chassis | `ChassisHost` Margin 20,0 inside Padding 8,16; `Height = (OverviewCard.ActualWidth − 56) × 482/624` on `SizeChanged` (image aspect) |
+| Wordmark block | StackPanel Spacing **6**, Margin **0,29,0,0**: `AcerLogo` Height **10** (`acer.png` dark / `acer-light.png` light) + `HostNameText` **14 SemiBold** |
+| Badges | Grid ColumnSpacing **22**, Margin **0,19,0,0**, two star columns, each Grid `Auto/*`: 26×26 logo + stack (title **14 SemiBold**, sub **12 Regular** `HomeSecondaryTextBrush`, NoWrap + `CharacterEllipsis`) |
+| Badge copy (live) | "NVIDIA RTX 3050" / "6GB (Laptop)"; "12th Intel i5" / "i5-12450H - 2.50GHz" (live strings, not the mockup's illustrative "8GB"/"i5-12500H") |
+
+`ApplyThemeAssets` swaps `acer-light.png` when `ActualTheme == Light` (the white
+wordmark was invisible on the light card — pre-existing bug fixed).
+
+### System Usage metric cards
+
+Titles `TileTitleTextBlockStyle` **16 Regular** ("GPU", "CPU", "Fan", "Memory & Storage").
+Rows `HomeMetricTextStyle` (**12 Regular, LineHeight 16**, `HomeSecondaryTextBrush`):
+
+| Card | Barred rows (`HomeUsageMetricRow`: RowSpacing 5, Margin 0,0,0,11 + `MetricBar`) | Plain rows (`HomeUsagePlainRow`: Margin 0,0,0,2) |
+|---|---|---|
+| GPU | Usage `GpuUsageBar`, Frequency `GpuFreqBar` | Memory Frequency, Junction Temperature |
+| CPU | Usage `CpuUsageBar`, Frequency `CpuFreqBar` | Junction Temperature |
+| Fan | CPU Fan `Fan1Bar`, GPU Fan `Fan2Bar` | Increment Level, Fan Profile |
+| Memory & Storage | Memory `MemoryBar`, Storage `StorageBar` | System Storage, Installed Memory |
+
+`MetricBar` = UserControl Grid Height 4: 2px track Border (`HomeMetricBarTrackBrush`) +
+accent fill Border (Height 4, radius 2), `Value` DP 0..100 → `Fill.Width =
+ActualWidth × Value/100`, collapsed at ≤ 0. Measured internals relative to card top:
+title +25, row1 ink +53, bar +69..72, row2 +89, bar +105..108, row3 +125, row4 +142..153.
+
+### Profiles card
+
+`HomeCard` Padding 16, 4 equal `*` columns, each a `HomeSegmentToggleStyle` ToggleButton
+(Height **32**, MinWidth 0, Padding 8,0, radius 4, hairline `HomeTileBackgroundBrush` /
+`HomeTileBorderBrush`, checked = accent fill + on-accent content) with a horizontal
+StackPanel Spacing **10**: `FontIcon` **16** + label **14 Regular**. Balanced **EC49**
+(Tag `balanced`), Turbo **EC4A** (`turbo`), Battery **EC0A** (`battery`), Quiet **E708**
+(`quiet`).
+
+### Keyboard Functions card (SVG PathIcons + Fluent glyphs)
+
+`KbCard` Padding 16,14, Margin 0,6,0,0 → `KbGrid` 9 columns × 2 rows, 9
+`HomeKbTileToggleStyle` ToggleButtons (Height **64**, Padding 4,0, radius 4, idle fill
+`HomeTileBackgroundBrush`, border `HomeTileBorderBrush`, idle content
+`HomeTileIdleForegroundBrush`, checked = accent + on-accent content). Content: StackPanel
+Spacing **3** → 24×24 icon box + TextBlock **12 Regular** NoWrap.
+
+| # | Label | Icon | Source | Size |
+|---|---|---|---|---|
+| 1 | Win-key lock | `PathIcon` (winkey-lock.svg, normalized) | user SVG | 16×16 |
+| 2 | Swap Win-Fn | `PathIcon` (swap-win-fn.svg) | user SVG | 18×18 |
+| 3 | Fn-key Lock | `PathIcon` (fn-lock.svg) | user SVG | 17×14 |
+| 4 | Touchpad | `FontIcon` **EFA5** | Segoe Fluent | 22 |
+| 5 | Camera | `FontIcon` **E722** | Segoe Fluent | 21.5 |
+| 6 | Airplane | `FontIcon` **E709** | Segoe Fluent | 21.5 |
+| 7 | Caps Lock | `PathIcon` (caps-lock.svg) | user SVG | 24.8×10 |
+| 8 | Num Lock | `PathIcon` (num-lock.svg) | user SVG | 20.89×11 |
+| 9 | Scr Lock | `PathIcon` (scr-lock.svg) | user SVG | 20.81×11 |
+
+- The SVG geometry (from `Icons\Kb-function\*.svg`, read-only) was flattened to path data
+  and **origin-normalized** (min-x/min-y subtracted) because `PathIcon` renders raw
+  geometry clipped to its Width/Height box. Ink boxes verified in the render: swap 18×18,
+  fn 17×14, caps 23×10, num 21×11, scr 19×11, touchpad 21×16, camera 22×21, airplane 22×22.
+- The 18 raster `Assets/kb-*.png` files and their csproj Content entries were **deleted**;
+  `KbIcons`/`KbIconNames`/`LoadKbIcon`/`UpdateKbIcons`/`KbTile_StateChanged` and the
+  theme-swap handler were removed. Vector icons are theme-independent (foreground brush).
+- `LayoutKbTiles(cardWidth)` (`KbCard.SizeChanged`): one row of 9 when card width ≥
+  **800** (`KbOneRowCardMinWidth`), else 5 + 4 (RowSpacing 6, columns 5–8 collapsed,
+  tiles 5–8 moved to row 1). At 1002×840 tiles span x89..961 (90 wide, 6 gap).
+
+### Fan mode expander (native `Expander`, `HomeExpanderStyle`)
+
+`FanExpander` Margin 0,16,0,0, `IsExpanded=True`. Template root Grid carries the VSM
+(`ExpandStates`/`ExpandDirectionStates`) and a `CompositeTransform`; content starts
+collapsed. Header (`HomeExpanderHeaderStyle`, flat with hover wash, `AnimatedIcon`
+ExpandCollapseChevron 16px in a 32px box, Margin 0,0,8,0, `AnimatedChevronUpDownSmallVisualSource`
+with `FontIconSource` fallback; VSM setters flip `ExpandCollapseChevron.(muxc:AnimatedIcon.State)`
+NormalOn/PointerOverOn/PressedOn/PointerOverOff/PressedOff):
+
+| Header part | Value |
+|---|---|
+| Row | Grid Height **67**, Padding **16,0,8,0** |
+| Icon | 24×24 Grid Margin **3,0,18,0**, `FontIcon` **F42F** FontSize **22.5** |
+| Title / desc | "Fan mode" **14 Regular** + `FanDescText` "Switch and modify the fan speed" **12 Regular** `HomeSecondaryTextBrush` |
+| Segments | StackPanel Spacing 6, `PointerPressed="FanSegments_PointerPressed"` (sets `e.Handled=true` so the header toggle does not collapse the expander): `FanAuto`/`FanMax`/`FanCustom`/`FanIqst`, `HomeSegmentToggleStyle` Padding **28,0**, Content Automatic/Maximum/Custom/IQST, Tag auto/max/custom/iqst |
+
+Content (StackPanel):
+- **Divider** 2px `HomeDividerBrush` (full width).
+- **Increment row** Grid Height **51**, Padding **20,0,20,0**: "Increment Level" **14
+  Regular**, `FanOffsetLabel` **12 Regular** (`{}{0:0}%` via `TraySliderValueConverter`),
+  `FanOffsetSlider` `FlyoutSliderStyle` Width **166** Margin 0,0,6,0, Min 0 Max 100 Step 1,
+  `ValueChanged=FanOffsetSlider_ValueChanged`.
+- **`CurveDivider`** (2px, Collapsed) and **`CurveSection`** (Collapsed; visible only when
+  `State.FanMode == "custom"` in `EchoState`), Margin **20,12,20,20**, Padding **16**,
+  radius 4, `HomeTileBackgroundBrush` + 1px `HomeTileBorderBrush`:
+  - "Custom curve" **14 SemiBold** + "Fan speed % at each temperature" **12 Regular**
+    `HomeSecondaryTextBrush`.
+  - `CurveCanvas` Height **176**, `SizeChanged=CurveCanvas_SizeChanged`: plot insets left
+    **42**, right **8**, top **10**, bottom **30**; x linear 40..95 °C, y linear 0..100 %.
+    Line `CurveGridH0..H4` / `CurveGridV0..V4` (`HomeChartGridBrush`), `CurveArea` Polygon
+    (accent, Opacity **0.16**), `CurveLine` Polyline (accent, StrokeThickness **2**, round
+    join/cap), `CurveDot0..4` Ellipse **10×10** accent fill + 2px `HomeChartRingBrush`
+    stroke, y labels `CurveY0/25/50/75/100` (Width 36, right aligned, Top y−8), x labels
+    `CurveX40..95` (Width 40, centered, Top plotBottom+6, Left clamped [0, w−40]).
+  - Inputs: Grid ColumnSpacing 8, 5 `*` cells; each StackPanel `CurveCell40..95`
+    (horizontal, Spacing 8, centered) with a 12px label ("40°C"…) + `NumberBox`
+    `Curve40..95` Width **92**, MinWidth 0, Min 0, Max 100, `SpinButtonPlacementMode=Compact`,
+    `ValueChanged=Curve_ValueChanged`.
+
+Curve behaviour: `CurveTemps {40,55,70,85,95}`, `CurveFallbacks {30,40,65,85,100}`,
+`CurveValue` (NaN-safe), `CurrentCurveDuties`, `BuildCurveCsv` →
+`40:30;55:30;70:30;85:30;95:100`. `Curve_ValueChanged` re-renders the chart immediately
+and debounces **600 ms** before saving state + `SendConfigure` + `RenderCurvePreview`.
+`ApplyFanLayout(cardWidth)` (`FanExpander.SizeChanged`): segment Padding **28,0** when card
+≥ **738** else **14,0**; `FanDescText` collapsed when card < **630**; curve input cells
+stack (vertical, label over stretched NumberBox) when card < **760**.
+
+Live-verified (Jan 2, device Cocoa): Custom segment → hardware `FanMode=2 EcFanMode=6
+Detail "fan custom curve active"`, curve card shown with state values 30/30/30/30/100;
+NumberBox spin-up 40°C 30→31 → `state.ini FanCurve=40:31;…` + `hardware-cmd.ini
+Curve=40:31;…` → helper ack (`RunCurve` interpolates duty per temp); spin-down 31→30
+restored; IQST → `FanMode=3 EcFanMode=9 Detail "fan iqst"`, curve hidden, scroll back to
+top. Collapse/expand chevron works.
+
+### Adaptive (Home)
+
+`ApplyAdaptiveState(windowWidth)`: Wide ≥ **910**, Medium ≥ **720**, Small < **720**.
+Wide: headers row 0 (col 0 / col 1), OverviewCard row 1 col 0 RowSpan 2, UsageGrid row 1
+col 1, ProfilesCard row 2 col 1. Compact (small+medium): `UsageOverviewHeader`/`OverviewCard`
+hidden, `OverviewCompactCard` row 0 span 2 Margin 0,0,0,20, `UsageHeader` row 1 col 0
+span 2 Margin 0,0,0,8, UsageGrid row 2 span 2, ProfilesCard row 3 span 2. The wide branch
+**restores** `UsageHeader` to Row 0 / Col 1 / Span 1 (see §11 framework finding).
+
+Verified live renders at client 1002×840 (dark+light, top + custom scrolled), 1424×744
+(pane open), 1904×1071, 986×751, 864×751 (+scrolled), 684×751 (+scrolled) — all in
+`renders/CLEV-30/`.
+
+### Template / platform findings (load-bearing)
+
+- `HomeExpanderStyle` VSM **must** sit on the template ROOT Grid; on a child element it
+  never drives the header chevron state.
+- Header segments need `PointerPressed` marked handled, otherwise the `Expander.Header`
+  ToggleButton swallows the press and collapses the card instead of switching mode.
+- `PathIcon` renders raw geometry clipped to its box → normalize SVG paths to origin and
+  set Width/Height to the ink box.
+- `NumberBox` (`SpinButtonPlacementMode=Compact`): the spin buttons are a **separate
+  transparent column to the right of the bordered TextBox** (up/down RepeatButtons ≈ 40px
+  tall each, centred on the row), not inside the box border — a click on the box's right
+  edge focuses the text instead (and shows the clear button). A click on the column
+  increments/decrements and fires `ValueChanged`.
