@@ -89,7 +89,6 @@ public sealed class KbState
     public bool DgpuEnabled { get; set; } = true;       // false = dGPU powered off (detached)
     public bool ChargeToasts { get; set; } = true;
     public bool DgpuAskBeforeSwitch { get; set; } = true;  // confirm modal before Power Saving detaches the dGPU
-    public bool WinLock { get; set; } = false;          // Windows-key suppression (helper keyboard hook)
     public int FanOffset { get; set; } = 0;             // automatic-mode fan increment, percent (EC fan offset)
 
     // Native hotkey OSD (Settings page "On-screen display" section). Mirrors the
@@ -280,9 +279,6 @@ public static class StateStore
                         break;
                     case ("Gui", "DgpuAskBeforeSwitch"):
                         state.DgpuAskBeforeSwitch = value == "1";
-                        break;
-                    case ("Gui", "WinLock"):
-                        state.WinLock = value == "1";
                         break;
                     case ("Gui", "FanOffset") when int.TryParse(value, out var fanOffset):
                         state.FanOffset = Math.Clamp(fanOffset, 0, 100);
@@ -515,7 +511,7 @@ public static class StateStore
     /// Bumps the generation and persists the state. <paramref name="applyLighting"/>
     /// controls the Command verb: only lighting UI changes send "apply" (the helper
     /// re-sends the full keyboard colour state for it). Fan / charge / profile /
-    /// winlock / app-settings saves send "none" — the helper still reads the file
+    /// app-settings saves send "none" — the helper still reads the file
     /// (fan mode etc. feed telemetry) but does not touch the keyboard, which is
     /// what used to flash both backlights on unrelated setting changes.
     /// </summary>
@@ -559,7 +555,6 @@ public static class StateStore
                 sb.AppendLine($"DgpuEnabled={(state.DgpuEnabled ? 1 : 0)}");
                 sb.AppendLine($"ChargeToasts={(state.ChargeToasts ? 1 : 0)}");
                 sb.AppendLine($"DgpuAskBeforeSwitch={(state.DgpuAskBeforeSwitch ? 1 : 0)}");
-                sb.AppendLine($"WinLock={(state.WinLock ? 1 : 0)}");
                 sb.AppendLine($"FanOffset={state.FanOffset}");
                 sb.AppendLine();
                 sb.AppendLine("[StaticSync]");

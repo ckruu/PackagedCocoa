@@ -2,6 +2,9 @@
 #include "HardwareMonitor.h"
 #include "WbemService.h"
 #include <appmodel.h>
+#include <cfgmgr32.h>
+
+#pragma comment(lib, "cfgmgr32.lib")
 
 namespace
 {
@@ -70,6 +73,110 @@ namespace
 
 		return raw;
 	}
+
+	// CC40's airplane state (state manager method 6) reads HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState
+	// (default value, default 0) for the airplane tile state.
+	int HardwareReadAirplaneState()
+	{
+		HKEY key = nullptr;
+		if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+			L"SYSTEM\\CurrentControlSet\\Control\\RadioManagement\\SystemRadioState",
+			0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+		{
+			return 0;
+		}
+
+		DWORD value = 0;
+		DWORD size = sizeof(value);
+		DWORD type = 0;
+		const LONG rc = RegQueryValueExW(key, nullptr, nullptr, &type,
+			reinterpret_cast<LPBYTE>(&value), &size);
+		RegCloseKey(key);
+		if (rc != ERROR_SUCCESS || type != REG_DWORD || size < sizeof(DWORD))
+		{
+			return 0;
+		}
+
+		return value != 0 ? 1 : 0;
+	}
+
+	// CC40's touchpad toggle compares the target against Windows'
+	// PrecisionTouchPad\Status\Enabled before sending the chord.
+	int HardwareReadTouchpadRegistry()
+	{
+		DWORD value = 0;
+		DWORD size = sizeof(value);
+		const LONG rc = RegGetValueW(HKEY_CURRENT_USER,
+			L"Software\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchPad\\Status",
+			L"Enabled", RRF_RT_REG_DWORD, nullptr, &value, &size);
+		return rc == ERROR_SUCCESS && value != 0 ? 1 : 0;
+	}
+
+	// CC40 writes its notifications to the stock OutLog event log (source
+	// PowerBIOSServer_Out, Information, event id 0): "cc40^f6/f7" for the
+	// camera, "clevofnkey^206^0/1" for the touchpad. FnKey listens for the
+	// camera pair (updates its state); both strings are what CC40 itself emits.
+	void HardwareWriteOutLog(const wchar_t* message)
+	{
+		HANDLE source = RegisterEventSourceW(nullptr, L"PowerBIOSServer_Out");
+		if (source == nullptr)
+		{
+			return;
+		}
+
+		LPCWSTR strings[1] = { message };
+		ReportEventW(source, EVENTLOG_INFORMATION_TYPE, 0, 0, nullptr, 1, 0, strings, nullptr);
+		DeregisterEventSource(source);
+	}
+
+	// CC40's touchpad toggle is the firmware chord
+	// LCtrl + LWin + F24 (ACPI\MSFT0001), sent as a press then a release.
+	void HardwareSendTouchpadChord()
+	{
+		keybd_event(17, 0, 0, 0);
+		keybd_event(91, 0, 0, 0);
+		keybd_event(135, 0, 0, 0);
+		keybd_event(17, 0, KEYEVENTF_KEYUP, 0);
+		keybd_event(91, 0, KEYEVENTF_KEYUP, 0);
+		keybd_event(135, 0, KEYEVENTF_KEYUP, 0);
+	}
+
+	// InsydeAirplanemodehid.dll SetAirplaneMode(int): the OEM HID device
+	// interface {6E59105F-34E7-4B3C-B676-C5C8233C008D}, IOCTL 0x322804 with a
+	// one-byte mode. The interface does not exist on this machine (verified:
+	// CM_Get_Device_Interface_List_SizeW returns an empty list), so the call
+	// is a no-op here exactly as it is inside CC40 - the DCHU 121/26 + 109
+	// writes do the actual switch.
+	bool HardwareSetAirplaneModeHid(int mode)
+	{
+		GUID guid = { 0x6E59105F, 0x34E7, 0x4B3C, { 0xB6, 0x76, 0xC5, 0xC8, 0x23, 0x3C, 0x00, 0x8D } };
+		ULONG length = 0;
+		if (CM_Get_Device_Interface_List_SizeW(&length, &guid, nullptr, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS
+			|| length <= 1)
+		{
+			return false;
+		}
+
+		std::vector<wchar_t> paths(length);
+		if (CM_Get_Device_Interface_ListW(&guid, nullptr, paths.data(), length, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS)
+		{
+			return false;
+		}
+
+		HANDLE device = CreateFileW(paths.data(), GENERIC_READ | GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr);
+		if (device == INVALID_HANDLE_VALUE)
+		{
+			return false;
+		}
+
+		UINT8 input = static_cast<UINT8>(mode);
+		DWORD returned = 0;
+		const BOOL ok = DeviceIoControl(device, 0x322804, &input, 1, nullptr, 0, &returned, nullptr);
+		CloseHandle(device);
+		return ok != FALSE;
+	}
 }
 
 namespace Hardware
@@ -94,7 +201,8 @@ namespace Hardware
 
 		// AppSettings exports (profile persistence byte, page 1 offset 1 - the
 		// exact location Clevo Control Center's ReadPowerModeInsydeBuffer uses)
-		// plus SetDCHU_Data for the EC fan-mode byte (command 121).
+		// plus SetDCHU_Data for the EC fan-mode byte (command 121) and
+		// SetDCHU_DataEx for the CC40 keyboard-settings package (command 4).
 		m_hDchu = LoadLibraryW(L"InsydeDCHU.dll");
 		if (IS_HANDLE_VALID(m_hDchu))
 		{
@@ -104,6 +212,8 @@ namespace Hardware
 				GetProcAddress(m_hDchu, "ReadAppSettings"));
 			m_setDchuData = reinterpret_cast<DWORD(__stdcall*)(DWORD, const UINT8*, DWORD)>(
 				GetProcAddress(m_hDchu, "SetDCHU_Data"));
+			m_setDchuDataEx = reinterpret_cast<DWORD(__stdcall*)(DWORD, const UINT8*, DWORD, UINT8*)>(
+				GetProcAddress(m_hDchu, "SetDCHU_DataEx"));
 		}
 
 		// Seed the fan mode from the EC's persisted AppSettings byte (page 4
@@ -124,11 +234,6 @@ namespace Hardware
 
 		m_ready = EnsureWmi();
 
-		// Re-engage the Windows-key hook from the persisted toggle: the hook only
-		// lives while this process runs, so a helper restart must re-apply it.
-		const std::wstring statePath = HardwareStateDirectory() + L"\\state.ini";
-		SetWinLock(GetPrivateProfileIntW(L"Gui", L"WinLock", 0, statePath.c_str()) != 0);
-
 		WIN32_FILE_ATTRIBUTE_DATA attributes{};
 		if (GetFileAttributesExW(m_cmdPath.c_str(), GetFileExInfoStandard, &attributes))
 		{
@@ -144,9 +249,9 @@ namespace Hardware
 		}
 		WriteTelemetry(m_ready ? L"started" : L"wmi unavailable");
 
-		printf("[ClevoKb] hardware: %ls (elevated=%d, dchu-appsettings=%d, dchu-set=%d)\n",
+		printf("[ClevoKb] hardware: %ls (elevated=%d, dchu-appsettings=%d, dchu-set=%d, dchu-setex=%d)\n",
 			m_ready ? L"ready" : L"WMI unavailable", m_elevated ? 1 : 0, m_readAppSettings ? 1 : 0,
-			m_setDchuData ? 1 : 0);
+			m_setDchuData ? 1 : 0, m_setDchuDataEx ? 1 : 0);
 	}
 
 	bool Monitor::EnsureWmi()
@@ -613,49 +718,189 @@ namespace Hardware
 		return dchuOk && persisted;
 	}
 
-	// Windows-key suppression. The OEM suite ships the identical mechanism as a
-	// software LL hook (Windowshook.dll inside CLEVOCO.FnhotkeysandOSD), not an
-	// EC feature. Blocking the two Win virtual keys kills the Start menu and
-	// every Win-combo at once; the hook lives on this pumping thread.
-	void Monitor::SetWinLock(bool enabled)
+	// ---- CC40 home functions ------------------------------------------------
+	// Every call below mirrors the stock CC40.exe state manager byte for byte
+	// (reverse-engineered from the installed CLEVOCO.FnhotkeysandOSD 7.103.2.0
+	// package): AppSettings offsets and encodings, DCHU commands and payloads.
+
+	// Keyboard settings block: CC40 writes AppSettings(1,36,3) = [fnKeyLock,
+	// winKeyLock, swapWinFn] (fn 1=on/2=off, win 2=on/1=off, swap 1=on/2=off)
+	// and then the DCHU package SetDCHU_DataEx(4, {25, fn, win, swap, hc,
+	// copilot, 0...}, 256, out). Offsets 43/44 (Hotkeys Control Center /
+	// Copilot Lock) are preserved when present.
+	bool Monitor::ApplyKeyboardSettings(int fnLock, int winKeyLock, int swapWinFn, std::wstring& detail)
 	{
-		if (enabled == m_winLockOn)
+		if (!m_readAppSettings || !m_writeAppSettings)
 		{
-			return;
+			detail = L"keysettings FAILED (dchu unavailable)";
+			return false;
 		}
 
-		if (enabled && m_winHook == nullptr)
+		UINT8 current[3] = { 0, 0, 0 };
+		if (m_readAppSettings(1, 36, 3, current) == 0)
 		{
-			m_winHook = SetWindowsHookExW(WH_KEYBOARD_LL, WinLockProc, GetModuleHandleW(nullptr), 0);
-			m_winLockOn = m_winHook != nullptr;
-			HwLog(m_winLockOn ? L"winlock: hook installed" : L"winlock: hook FAILED");
-			printf("[ClevoKb] hardware: win lock hook=%d\n", m_winLockOn ? 1 : 0);
-		}
-		else if (!enabled && m_winHook != nullptr)
-		{
-			UnhookWindowsHookEx(m_winHook);
-			m_winHook = nullptr;
-			m_winLockOn = false;
-			HwLog(L"winlock: hook removed");
+			detail = L"keysettings FAILED (read)";
+			return false;
 		}
 
-		m_snapshot.winLock = m_winLockOn ? 1 : 0;
+		// Decode with CC40's defaults: an unknown byte leaves its bool false.
+		const int fnCur = current[0] == 1 ? 1 : 0;
+		const int winCur = current[1] == 2 ? 1 : 0;
+		const int swapCur = current[2] == 1 ? 1 : 0;
+		const int fn = fnLock >= 0 ? fnLock : fnCur;
+		const int win = winKeyLock >= 0 ? winKeyLock : winCur;
+		const int swap = swapWinFn >= 0 ? swapWinFn : swapCur;
+
+		const UINT8 bytes[3] = {
+			static_cast<UINT8>(fn ? 1 : 2),
+			static_cast<UINT8>(win ? 2 : 1),
+			static_cast<UINT8>(swap ? 1 : 2),
+		};
+		const bool written = m_writeAppSettings(1, 36, 3, bytes) != 0;
+
+		UINT8 hotkeysCc = 0;
+		UINT8 copilot = 0;
+		UINT8 flag = 0;
+		if (m_readAppSettings(1, 43, 1, &flag) != 0 && (flag == 1 || flag == 2))
+		{
+			hotkeysCc = flag;
+		}
+		flag = 0;
+		if (m_readAppSettings(1, 44, 1, &flag) != 0 && (flag == 1 || flag == 2))
+		{
+			copilot = flag;
+		}
+
+		UINT8 package[256] = {};
+		package[0] = 25;
+		package[1] = bytes[0];
+		package[2] = bytes[1];
+		package[3] = bytes[2];
+		package[4] = hotkeysCc;
+		package[5] = copilot;
+		// SetDCHU_DataEx copies each response entry plus one trailing byte
+		// into the output pointer (257 bytes for a 256-byte payload; CC40's
+		// 256-byte managed array absorbs it on the heap). Keep slack here so
+		// the extra byte never reaches this frame's stack cookie.
+		UINT8 response[1024] = {};
+		DWORD packageRc = 0;
+		if (m_setDchuDataEx)
+		{
+			packageRc = m_setDchuDataEx(4, package, 256, response);
+		}
+
+		UINT8 readback[3] = { 0, 0, 0 };
+		const bool verified = m_readAppSettings(1, 36, 3, readback) != 0
+			&& readback[0] == bytes[0] && readback[1] == bytes[1] && readback[2] == bytes[2];
+
+		detail = std::wstring(L"keys fn=") + (fn ? L"on" : L"off")
+			+ L" win=" + (win ? L"on" : L"off")
+			+ L" swap=" + (swap ? L"on" : L"off")
+			+ (written && verified ? L"" : L" FAILED");
+		HwLog((std::wstring(L"keysettings: write=") + (written ? L"ok" : L"FAILED")
+			+ L" package rc=" + std::to_wstring(packageRc)
+			+ L" bytes=" + std::to_wstring(bytes[0]) + L"," + std::to_wstring(bytes[1]) + L"," + std::to_wstring(bytes[2])
+			+ L" readback=" + std::to_wstring(readback[0]) + L"," + std::to_wstring(readback[1]) + L"," + std::to_wstring(readback[2])
+			+ L" verified=" + (verified ? L"1" : L"0")).c_str());
+		printf("[ClevoKb] hardware: keysettings fn=%d win=%d swap=%d write=%d packageRc=%lu verified=%d\n",
+			fn, win, swap, written ? 1 : 0, static_cast<unsigned long>(packageRc), verified ? 1 : 0);
+		return written && verified;
 	}
 
-	LRESULT CALLBACK Monitor::WinLockProc(int code, WPARAM wParam, LPARAM lParam)
+	// Touchpad: CC40's toggle sends the firmware chord LCtrl+LWin+F24 when
+	// Windows' PrecisionTouchPad\Status\Enabled differs from the target, logs
+	// "clevofnkey^206^<0|1>" and writes the one byte AppSettings(1,10,1). The
+	// AppSettings byte is always synced to the target so a registry/EC drift
+	// repairs instead of sticking.
+	bool Monitor::ApplyTouchpad(bool enabled, std::wstring& detail)
 	{
-		if (code >= 0)
+		const int registry = HardwareReadTouchpadRegistry();
+		const bool sendChord = enabled ? registry == 0 : registry == 1;
+		if (sendChord)
 		{
-			const auto* info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
-			if (info && (info->vkCode == VK_LWIN || info->vkCode == VK_RWIN)
-				&& (wParam == WM_KEYDOWN || wParam == WM_KEYUP
-					|| wParam == WM_SYSKEYDOWN || wParam == WM_SYSKEYUP))
-			{
-				return -1;
-			}
+			HardwareSendTouchpadChord();
+			HardwareWriteOutLog(enabled ? L"clevofnkey^206^1" : L"clevofnkey^206^0");
 		}
 
-		return CallNextHookEx(nullptr, code, wParam, lParam);
+		bool written = false;
+		if (m_writeAppSettings)
+		{
+			const UINT8 value = enabled ? 1 : 0;
+			written = m_writeAppSettings(1, 10, 1, &value) != 0;
+		}
+
+		UINT8 readback = 0xFF;
+		const bool verified = m_readAppSettings && m_readAppSettings(1, 10, 1, &readback) != 0
+			&& readback == (enabled ? 1 : 0);
+		detail = std::wstring(L"touchpad ") + (enabled ? L"on" : L"off") + (written && verified ? L"" : L" FAILED");
+		HwLog((std::wstring(L"touchpad: target=") + (enabled ? L"1" : L"0")
+			+ L" registry=" + std::to_wstring(registry)
+			+ L" chord=" + (sendChord ? L"sent" : L"skipped")
+			+ L" write=" + (written ? L"ok" : L"FAILED")
+			+ L" readback=" + std::to_wstring(readback)).c_str());
+		printf("[ClevoKb] hardware: touchpad target=%d registry=%d chord=%d write=%d readback=%d\n",
+			enabled ? 1 : 0, registry, sendChord ? 1 : 0, written ? 1 : 0, static_cast<int>(readback));
+		return written && verified;
+	}
+
+	// Camera: CC40 SetCCD(val) = WriteAppSettings(1,6,1,[val]) +
+	// SetDCHU_Data(34, {val,0,0,0}, 4); the tile handler then logs cc40^f7 (on)
+	// / cc40^f6 (off), which FnKey listens for to update its own camera state.
+	bool Monitor::ApplyCamera(bool enabled, std::wstring& detail)
+	{
+		if (!m_writeAppSettings || !m_setDchuData)
+		{
+			detail = L"camera FAILED (dchu unavailable)";
+			return false;
+		}
+
+		const UINT8 value = enabled ? 1 : 0;
+		const bool written = m_writeAppSettings(1, 6, 1, &value) != 0;
+		const UINT8 payload[4] = { value, 0, 0, 0 };
+		const DWORD dchuRc = m_setDchuData(34, payload, 4);
+		HardwareWriteOutLog(enabled ? L"cc40^f7" : L"cc40^f6");
+
+		UINT8 readback = 0xFF;
+		const bool verified = m_readAppSettings && m_readAppSettings(1, 6, 1, &readback) != 0
+			&& (readback != 0) == enabled;
+		detail = std::wstring(L"camera ") + (enabled ? L"on" : L"off") + (written && dchuRc == 34 && verified ? L"" : L" FAILED");
+		HwLog((std::wstring(L"camera: target=") + (enabled ? L"1" : L"0")
+			+ L" write=" + (written ? L"ok" : L"FAILED")
+			+ L" dchu34=" + std::to_wstring(dchuRc)
+			+ L" readback=" + std::to_wstring(readback)).c_str());
+		printf("[ClevoKb] hardware: camera target=%d write=%d dchu34=%lu readback=%d\n",
+			enabled ? 1 : 0, written ? 1 : 0, static_cast<unsigned long>(dchuRc), static_cast<int>(readback));
+		return written && dchuRc == 34 && verified;
+	}
+
+	// Airplane: CC40's toggle = SetDCHU_Data(121, {val,0,0,26}, 4) [sub-command
+	// 26], SetAirplaneMode(val) (InsydeAirplanemodehid.dll; the HID interface
+	// is absent on this machine, so a no-op) and SetDCHU_Data(109, {0,0,0,0}, 4).
+	// Verified live: the registry SystemRadioState follows the 121/26 write.
+	bool Monitor::ApplyAirplane(bool enabled, std::wstring& detail)
+	{
+		if (!m_setDchuData)
+		{
+			detail = L"airplane FAILED (dchu unavailable)";
+			return false;
+		}
+
+		const UINT8 value = enabled ? 1 : 0;
+		const UINT8 sub[4] = { value, 0, 0, 26 };
+		const DWORD rc121 = m_setDchuData(121, sub, 4);
+		const bool hid = HardwareSetAirplaneModeHid(value);
+		const UINT8 refresh[4] = { 0, 0, 0, 0 };
+		const DWORD rc109 = m_setDchuData(109, refresh, 4);
+
+		detail = std::wstring(L"airplane ") + (enabled ? L"on" : L"off")
+			+ (rc121 == 121 && rc109 == 109 ? L"" : L" FAILED");
+		HwLog((std::wstring(L"airplane: target=") + (enabled ? L"1" : L"0")
+			+ L" dchu121=" + std::to_wstring(rc121)
+			+ L" hid=" + (hid ? L"ok" : L"absent")
+			+ L" dchu109=" + std::to_wstring(rc109)).c_str());
+		printf("[ClevoKb] hardware: airplane target=%d dchu121=%lu hid=%d dchu109=%lu\n",
+			enabled ? 1 : 0, static_cast<unsigned long>(rc121), hid ? 1 : 0, static_cast<unsigned long>(rc109));
+		return rc121 == 121 && rc109 == 109;
 	}
 
 	void Monitor::Poll()
@@ -728,10 +973,34 @@ namespace Hardware
 			{
 				snapshot.ecFanMode = static_cast<int>(fanMode);
 			}
+
+			// CC40 home functions: keyboard settings block (1,36..38), camera
+			// (1,6) and touchpad (1,10). Encodings match CC40's state reads:
+			// Fn-key Lock 1=on/2=off, Win key lock 2=on/1=off, Swap Win-Fn
+			// 1=on/2=off, Camera 0=off else on, Touchpad 1=on.
+			UINT8 keys[3] = { 0, 0, 0 };
+			if (m_readAppSettings(1, 36, 3, keys) != 0)
+			{
+				snapshot.fnLock = keys[0] == 1 ? 1 : keys[0] == 2 ? 0 : -1;
+				snapshot.winKeyLock = keys[1] == 2 ? 1 : keys[1] == 1 ? 0 : -1;
+				snapshot.swapWinFn = keys[2] == 1 ? 1 : keys[2] == 2 ? 0 : -1;
+			}
+
+			UINT8 camera = 0xFF;
+			if (m_readAppSettings(1, 6, 1, &camera) != 0)
+			{
+				snapshot.camera = camera == 0 ? 0 : 1;
+			}
+
+			UINT8 touchpad = 0xFF;
+			if (m_readAppSettings(1, 10, 1, &touchpad) != 0)
+			{
+				snapshot.touchpad = touchpad == 1 ? 1 : 0;
+			}
 		}
 
 		ReadGc6Flag(snapshot.gc6Flag);
-		snapshot.winLock = m_winLockOn ? 1 : 0;
+		snapshot.airplane = HardwareReadAirplaneState();
 
 		m_snapshot = snapshot;
 	}
@@ -1058,12 +1327,28 @@ namespace Hardware
 			detail = ok ? (enabled ? L"dGPU restored" : L"dGPU powered off") : L"dGPU FAILED";
 			printf("[ClevoKb] hardware: setdgpu %d applied=%d\n", enabled, ok ? 1 : 0);
 		}
-		else if (action == L"setwinlock")
+		else if (action == L"setkeysettings")
+		{
+			// CC40 keyboard settings block: -1 leaves that byte as read.
+			const int fnLock = GetPrivateProfileIntW(L"Command", L"FnLock", -1, m_cmdPath.c_str());
+			const int winKeyLock = GetPrivateProfileIntW(L"Command", L"WinKeyLock", -1, m_cmdPath.c_str());
+			const int swapWinFn = GetPrivateProfileIntW(L"Command", L"SwapWinFn", -1, m_cmdPath.c_str());
+			ApplyKeyboardSettings(fnLock, winKeyLock, swapWinFn, detail);
+		}
+		else if (action == L"settouchpad")
 		{
 			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
-			SetWinLock(enabled != 0);
-			detail = enabled ? L"win lock on" : L"win lock off";
-			printf("[ClevoKb] hardware: winlock %d\n", enabled);
+			ApplyTouchpad(enabled != 0, detail);
+		}
+		else if (action == L"setcamera")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
+			ApplyCamera(enabled != 0, detail);
+		}
+		else if (action == L"setairplane")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
+			ApplyAirplane(enabled != 0, detail);
 		}
 		else
 		{
@@ -1131,7 +1416,8 @@ namespace Hardware
 			"Fan1Duty=%u\r\nFan1Temp=%d\r\nFan2Duty=%u\r\nFan2Temp=%d\r\n"
 			"Rpm1=%u\r\nRpm2=%u\r\nProfile=%d\r\n"
 			"ChargeStatus=%d\r\nChargeStart=%d\r\nChargeEnd=%d\r\nGc6=%d\r\n"
-			"FanOffset=%d\r\nWinLock=%d\r\n"
+			"FanOffset=%d\r\n"
+			"FnLock=%d\r\nWinKeyLock=%d\r\nSwapWinFn=%d\r\nTouchpad=%d\r\nCamera=%d\r\nAirplane=%d\r\n"
 			"FanMode=%d\r\nCurveEnabled=%d\r\nEcFanMode=%d\r\n"
 			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
 			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
@@ -1141,7 +1427,9 @@ namespace Hardware
 			m_snapshot.fan2Duty, m_snapshot.fan2Temp,
 			m_snapshot.rpm1, m_snapshot.rpm2, m_snapshot.profile,
 			m_snapshot.chargeStatus, m_snapshot.chargeStart, m_snapshot.chargeEnd,
-			m_snapshot.gc6Flag, m_snapshot.fanOffset, m_snapshot.winLock,
+			m_snapshot.gc6Flag, m_snapshot.fanOffset,
+			m_snapshot.fnLock, m_snapshot.winKeyLock, m_snapshot.swapWinFn,
+			m_snapshot.touchpad, m_snapshot.camera, m_snapshot.airplane,
 			m_fanMode, m_curveEnabled ? 1 : 0, m_snapshot.ecFanMode,
 			m_lastAckGeneration, m_lastAckDetail.c_str());
 
@@ -1176,13 +1464,6 @@ namespace Hardware
 		{
 			bool ok = false;
 			ExecSetU32(L"SetFanAutoDuty", 0x3u, ok);
-		}
-
-		if (m_winHook != nullptr)
-		{
-			UnhookWindowsHookEx(m_winHook);
-			m_winHook = nullptr;
-			m_winLockOn = false;
 		}
 
 		m_instance = ScopedComPtr<IWbemClassObject>();

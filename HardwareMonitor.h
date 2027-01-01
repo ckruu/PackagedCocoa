@@ -36,7 +36,12 @@ namespace Hardware
 		int gc6Flag = -1;          // EnableCoprocPowerControl bit 0x40 (-1 unknown)
 		int fanOffset = -1;        // EC fan-offset percent (AppSettings 4,7; -1 unknown)
 		int ecFanMode = -1;        // EC fan-mode byte readback (AppSettings 4,5: 0 auto / 1 max / 6 custom / 9 IQST; -1 unknown)
-		int winLock = -1;          // Windows-key hook state 0/1 (-1 unknown)
+		int fnLock = -1;           // EC AppSettings(1,36) Fn-key Lock: 1=on 2=off -> 0/1 (-1 unknown)
+		int winKeyLock = -1;       // EC AppSettings(1,37) Win key lock: 2=on 1=off -> 0/1 (-1 unknown)
+		int swapWinFn = -1;        // EC AppSettings(1,38) Swap Win-Fn: 1=on 2=off -> 0/1 (-1 unknown)
+		int touchpad = -1;         // EC AppSettings(1,10) == 1 (-1 unknown)
+		int camera = -1;           // EC AppSettings(1,6) != 0 (-1 unknown)
+		int airplane = -1;         // HKLM RadioManagement\SystemRadioState 0/1 (-1 unknown)
 		uint64_t tick = 0;
 	};
 
@@ -73,8 +78,10 @@ namespace Hardware
 		bool ExecuteDgpu(bool enabled);
 		void ApplyFanOffset(int percent, std::wstring& detail);
 		bool ApplyEcFanMode(int stockMode);
-		void SetWinLock(bool enabled);
-		static LRESULT CALLBACK WinLockProc(int code, WPARAM wParam, LPARAM lParam);
+		bool ApplyKeyboardSettings(int fnLock, int winKeyLock, int swapWinFn, std::wstring& detail);
+		bool ApplyTouchpad(bool enabled, std::wstring& detail);
+		bool ApplyCamera(bool enabled, std::wstring& detail);
+		bool ApplyAirplane(bool enabled, std::wstring& detail);
 		void HwLog(const wchar_t* text);
 
 		Snapshot m_snapshot{};
@@ -98,6 +105,7 @@ namespace Hardware
 		DWORD(__stdcall* m_writeAppSettings)(DWORD, DWORD, DWORD, const UINT8*) = nullptr;
 		DWORD(__stdcall* m_readAppSettings)(DWORD, DWORD, DWORD, UINT8*) = nullptr;
 		DWORD(__stdcall* m_setDchuData)(DWORD, const UINT8*, DWORD) = nullptr;
+		DWORD(__stdcall* m_setDchuDataEx)(DWORD, const UINT8*, DWORD, UINT8*) = nullptr;
 
 		// Command file bookkeeping.
 		std::wstring m_cmdPath;
@@ -117,12 +125,6 @@ namespace Hardware
 		// GC6 registry cache.
 		std::wstring m_nvidiaSubkey;       // empty until found
 		bool m_nvidiaKeyLookupDone = false;
-
-		// Windows-key suppression (WH_KEYBOARD_LL). The OEM suite ships the same
-		// mechanism (Windowshook.dll inside CLEVOCO.FnhotkeysandOSD) - a software
-		// hook, not an EC feature. The hook must live on the pumping main thread.
-		HHOOK m_winHook = nullptr;
-		bool m_winLockOn = false;
 
 		// Staged OEM GPU tool (cc30wk.exe + DLLs, copied from the installed
 		// CLEVOCO.FnhotkeysandOSD package - the WindowsApps original cannot be

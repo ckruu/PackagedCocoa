@@ -420,31 +420,28 @@
                 </Grid>
 
                 <!-- ================= Profiles + Keyboard Functions ================= -->
-                <!-- Tiles fill their card edge-to-edge in equal columns, so neither
-                     card shows centering slack (the "empty first cell" defect).
-                     Small stacks the two sections full-width (Mockup_Size 3). -->
-                <!-- Tiles card and the Fan expander are both cards: 4px gap, not
-                     the 20px section gap (Settings page reference). -->
+                <!-- Two full-width function rows. The nine Keyboard Functions
+                     mirror CC40's home row 1:1 (Win key lock, Swap Win-Fn,
+                     Fn-key Lock, Touch Pad, Camera, Airplane, Caps Lock, Num
+                     Lock, Scr Lock); the Wide state lays all nine out in one
+                     row like CC40 and narrower widths wrap 5 + 4
+                     (ApplyAdaptiveState). Tiles card and the Fan expander are
+                     both cards: 4px gap, not the 20px section gap (Settings
+                     page reference). -->
                 <StackPanel Spacing="{StaticResource CardGap}">
-                <Grid x:Name="TilesRoot" ColumnSpacing="{StaticResource CardGap}" RowSpacing="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition x:Name="TilesCol0" Width="*" />
-                        <ColumnDefinition x:Name="TilesCol1" Width="1.35*" />
-                    </Grid.ColumnDefinitions>
+                <Grid x:Name="TilesRoot" RowSpacing="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock x:Name="ProfilesHeader" Grid.Row="0" Grid.Column="0" Text="Profiles" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
-                    <TextBlock x:Name="KbHeader" Grid.Row="0" Grid.Column="1" Text="Keyboard Functions" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
+                    <TextBlock x:Name="ProfilesHeader" Grid.Row="0" Text="Profiles" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,0,0,8" />
 
-                    <Border Grid.Row="1" Grid.Column="0"
-                            Style="{StaticResource SectionCard}"
-                            VerticalAlignment="Stretch">
-                        <Grid ColumnSpacing="{StaticResource CardGap}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                    <Border x:Name="ProfilesCard" Grid.Row="1"
+                            Style="{StaticResource SectionCard}">
+                        <Grid ColumnSpacing="{StaticResource CardGap}" HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -478,41 +475,85 @@
                         </Grid>
                     </Border>
 
+                    <TextBlock x:Name="KbHeader" Grid.Row="2" Text="Keyboard Functions" Style="{StaticResource SectionHeaderTextBlockStyle}" Margin="0,20,0,8" />
+
                     <!-- Tile glyphs: the user-supplied 64x64 white keycap PNGs
                          (WINUI\RESOURCES\Keyboard Functions), rendered at 44px —
-                         the mockup tile icon ink measures ~43px (Mockup_Size 2). -->
-                    <Border x:Name="KbCard" Grid.Row="1" Grid.Column="1"
-                            Style="{StaticResource SectionCard}"
-                            VerticalAlignment="Stretch">
-                        <Grid ColumnSpacing="{StaticResource CardGap}" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                         the mockup tile icon ink measures ~43px (Mockup_Size 2).
+                         The five CC40 home functions reuse CC40's own white
+                         glyph shapes inside the same keycap frame. Padding 8,12
+                         (vs 12,12) lets "Swap Win-Fn" fit the 9-across row at
+                         the 1002 DIP default width. -->
+                    <Border x:Name="KbCard" Grid.Row="3"
+                            Style="{StaticResource SectionCard}">
+                        <Grid x:Name="KbGrid" ColumnSpacing="{StaticResource CardGap}" RowSpacing="0" HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ToggleButton Grid.Column="0" x:Name="KbWinLock" Style="{StaticResource TileToggleStyle}" Click="KbWinLock_Click">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ToggleButton Grid.Row="0" Grid.Column="0" x:Name="KbWinKeyLock" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbWinKeyLock_Click">
                                 <StackPanel Spacing="8">
                                     <Image x:Name="KbWinIcon" Width="44" Height="44" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Win Lock" FontSize="12" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Win key lock" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Grid.Column="1" x:Name="KbCapsLock" Style="{StaticResource TileToggleStyle}" Click="KbCapsLock_Click">
+                            <ToggleButton Grid.Row="0" Grid.Column="1" x:Name="KbSwapWinFn" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbSwapWinFn_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbSwapIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Swap Win-Fn" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="2" x:Name="KbFnLock" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbFnLock_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbFnIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Fn-key Lock" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="3" x:Name="KbTouchpad" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbTouchpad_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbTouchpadIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Touch Pad" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="4" x:Name="KbCamera" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbCamera_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbCameraIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Camera" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="5" x:Name="KbAirplane" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbAirplane_Click">
+                                <StackPanel Spacing="8">
+                                    <Image x:Name="KbAirplaneIcon" Width="44" Height="44" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Airplane" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton Grid.Row="0" Grid.Column="6" x:Name="KbCapsLock" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbCapsLock_Click">
                                 <StackPanel Spacing="8">
                                     <Image x:Name="KbCapsIcon" Width="44" Height="44" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Caps Lock" FontSize="12" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Caps Lock" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Grid.Column="2" x:Name="KbNumLock" Style="{StaticResource TileToggleStyle}" Click="KbNumLock_Click">
+                            <ToggleButton Grid.Row="0" Grid.Column="7" x:Name="KbNumLock" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbNumLock_Click">
                                 <StackPanel Spacing="8">
                                     <Image x:Name="KbNumIcon" Width="44" Height="44" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Num Lock" FontSize="12" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Num Lock" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
                                 </StackPanel>
                             </ToggleButton>
-                            <ToggleButton Grid.Column="3" x:Name="KbScrLock" Style="{StaticResource TileToggleStyle}" Click="KbScrLock_Click">
+                            <ToggleButton Grid.Row="0" Grid.Column="8" x:Name="KbScrLock" Style="{StaticResource TileToggleStyle}" Padding="8,12" Click="KbScrLock_Click">
                                 <StackPanel Spacing="8">
                                     <Image x:Name="KbScrIcon" Width="44" Height="44" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Scr Lock" FontSize="12" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Scr Lock" FontSize="12" HorizontalAlignment="Center" TextWrapping="NoWrap" />
                                 </StackPanel>
                             </ToggleButton>
                         </Grid>

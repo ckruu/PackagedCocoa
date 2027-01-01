@@ -27,7 +27,12 @@ public sealed class HardwareBridge
         int ChargeEnd,
         int Gc6,              // 0/1, -1 unknown
         int FanOffset,        // EC fan offset percent, -1 unknown
-        int WinLock,          // 0/1, -1 unknown
+        int FnLock,           // EC AppSettings 1,36 Fn-key Lock, 0/1, -1 unknown
+        int WinKeyLock,       // EC AppSettings 1,37 Win key lock, 0/1, -1 unknown
+        int SwapWinFn,        // EC AppSettings 1,38 Swap Win-Fn, 0/1, -1 unknown
+        int Touchpad,         // EC AppSettings 1,10 touchpad, 0/1, -1 unknown
+        int Camera,           // EC AppSettings 1,6 camera, 0/1, -1 unknown
+        int Airplane,         // HKLM SystemRadioState airplane mode, 0/1, -1 unknown
         int FanMode,          // 0 auto / 1 max / 2 custom / 3 iqst
         int CurveEnabled,
         int EcFanMode,        // EC AppSettings 4,5 fan-mode byte (0 auto / 1 max / 6 custom / 9 IQST), -1 unknown
@@ -47,7 +52,7 @@ public sealed class HardwareBridge
         var path = Path.Combine(StateStore.Directory, TelemetryFileName);
         if (!File.Exists(path))
         {
-            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, "");
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
         }
 
         ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
@@ -71,7 +76,12 @@ public sealed class HardwareBridge
             IniInt(path, "Hardware", "ChargeEnd"),
             IniInt(path, "Hardware", "Gc6"),
             IniInt(path, "Hardware", "FanOffset"),
-            IniInt(path, "Hardware", "WinLock"),
+            IniInt(path, "Hardware", "FnLock"),
+            IniInt(path, "Hardware", "WinKeyLock"),
+            IniInt(path, "Hardware", "SwapWinFn"),
+            IniInt(path, "Hardware", "Touchpad"),
+            IniInt(path, "Hardware", "Camera"),
+            IniInt(path, "Hardware", "Airplane"),
             IniInt(path, "Hardware", "FanMode"),
             IniInt(path, "Hardware", "CurveEnabled"),
             IniInt(path, "Hardware", "EcFanMode"),
@@ -189,9 +199,42 @@ public sealed class HardwareBridge
     public static void SendDgpu(bool enabled) =>
         Send("setdgpu", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
 
-    /// <summary>Windows-key suppression via the helper's low-level keyboard hook.</summary>
-    public static void SendWinLock(bool enabled) =>
-        Send("setwinlock", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+    /// <summary>
+    /// CC40 keyboard settings block (Fn-key Lock / Win key lock / Swap Win-Fn):
+    /// a null argument keeps that byte as the helper reads it from the EC.
+    /// </summary>
+    public static int SendKeySettings(int? fnLock = null, int? winKeyLock = null, int? swapWinFn = null)
+    {
+        var args = new Dictionary<string, string>();
+        if (fnLock is { } fn)
+        {
+            args["FnLock"] = fn.ToString();
+        }
+
+        if (winKeyLock is { } win)
+        {
+            args["WinKeyLock"] = win.ToString();
+        }
+
+        if (swapWinFn is { } swap)
+        {
+            args["SwapWinFn"] = swap.ToString();
+        }
+
+        return Send("setkeysettings", args);
+    }
+
+    /// <summary>Touchpad via CC40's LCtrl+LWin+F24 chord + AppSettings 1,10.</summary>
+    public static int SendTouchpad(bool enabled) =>
+        Send("settouchpad", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Camera via CC40's AppSettings 1,6 + DCHU 34 (+ OutLog cc40^f6/f7).</summary>
+    public static int SendCamera(bool enabled) =>
+        Send("setcamera", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Airplane mode via CC40's DCHU 121/26 + SetAirplaneMode + DCHU 109.</summary>
+    public static int SendAirplane(bool enabled) =>
+        Send("setairplane", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
 
     private static string? Ini(string file, string section, string key)
     {

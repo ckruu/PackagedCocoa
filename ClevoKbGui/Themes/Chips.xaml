@@ -302,12 +302,13 @@
          No MinWidth: the 4 equal star columns size the tiles. -->
     <Style x:Key="TileToggleStyle" TargetType="ToggleButton">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="12,12" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid x:Name="RootGrid"
                           CornerRadius="8"
-                          Padding="12,12"
+                          Padding="{TemplateBinding Padding}"
                           Background="{ThemeResource ControlFillColorDefaultBrush}"
                           BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                           BorderThickness="1">

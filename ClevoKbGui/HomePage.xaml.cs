@@ -43,9 +43,31 @@ public sealed partial class HomePage : Page
     private bool _badgesFilled;
     private DispatcherQueueTimer? _curveDebounce;
     private DispatcherQueueTimer? _offsetDebounce;
+    private HardwareBridge.HardwareSnapshot? _lastHw;
+    private bool _kbBusy;
+    private ToggleButton[]? _kbTiles;
+    private Image[]? _kbIcons;
 
     private KbState State => _shell?.State ?? new KbState();
     private MainWindow Shell => _shell ?? App.Window!;
+
+    private enum KbFunction { WinKeyLock, SwapWinFn, FnLock, Touchpad, Camera, Airplane }
+
+    // CC40's nine home functions, in CC40's row order.
+    private ToggleButton[] KbTiles => _kbTiles ??= new[]
+    {
+        KbWinKeyLock, KbSwapWinFn, KbFnLock, KbTouchpad, KbCamera, KbAirplane, KbCapsLock, KbNumLock, KbScrLock,
+    };
+
+    private Image[] KbIcons => _kbIcons ??= new[]
+    {
+        KbWinIcon, KbSwapIcon, KbFnIcon, KbTouchpadIcon, KbCameraIcon, KbAirplaneIcon, KbCapsIcon, KbNumIcon, KbScrIcon,
+    };
+
+    private static readonly string[] KbIconNames =
+    {
+        "kb-winlock", "kb-swap", "kb-fnlock", "kb-touchpad", "kb-camera", "kb-airplane", "kb-capslock", "kb-numlock", "kb-scrlock",
+    };
 
     public HomePage()
     {
@@ -55,6 +77,16 @@ public sealed partial class HomePage : Page
         // The compact thumb uses the flat drawn frame — static geometry, no
         // hook (batch 4 item 4: photo replacement is for smaller sizes only).
         ChassisHost.SizeChanged += (_, _) => LayoutScreen();
+
+        // The keycap glyphs are raster masks (white PNGs). Unchecked tiles in
+        // the light theme need the black copy; checked tiles keep the white
+        // one on the accent fill.
+        foreach (var tile in KbTiles)
+        {
+            tile.Checked += KbTile_StateChanged;
+            tile.Unchecked += KbTile_StateChanged;
+        }
+        ActualThemeChanged += (_, _) => UpdateKbIcons();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -122,6 +154,9 @@ public sealed partial class HomePage : Page
     // mockups in WINUI\MOCKUP\Sizes (measured window widths 1002 / 819 / 624).
     private const double WideMinWidth = 910;
     private const double MediumMinWidth = 720;
+    // 9 tiles in one row need ~88px each for "Swap Win-Fn" at 12px; below
+    // this window width the row wraps 5 + 4.
+    private const double KbOneRowMinWidth = 920;
 
     private XamlRoot? _hookedRoot;
 
@@ -229,22 +264,31 @@ public sealed partial class HomePage : Page
             UsageHeader.Margin = new Thickness(0, 0, 0, labelGap);
         }
 
-        // ---- Profiles + Keyboard Functions root: small stacks the two
-        // sections full-width; medium keeps them side by side with equal
-        // halves (Mockup_Size 2 measures ~1.12:1) and drops the Scr Lock tile
-        // (Mockup_Size 2 shows 3 tiles).
+        // ---- Profiles + Keyboard Functions: two full-width rows. The nine
+        // CC40 home functions sit in one row when the column can hold their
+        // labels (>= KbOneRowMinWidth, the CC40 home-row layout) and wrap
+        // 5 + 4 below that.
         TilesRoot.RowSpacing = 0;
         ProfilesHeader.Margin = new Thickness(0, 0, 0, labelGap);
+        KbHeader.Margin = new Thickness(0, sectionGap, 0, labelGap);
+        var oneRow = windowWidth >= KbOneRowMinWidth;
+        KbGrid.RowSpacing = oneRow ? 0 : (double)Application.Current.Resources["CardGap"];
+        for (var i = 0; i < KbGrid.ColumnDefinitions.Count; i++)
+        {
+            KbGrid.ColumnDefinitions[i].Width = (oneRow || i < 5)
+                ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(0);
+        }
+
+        var tiles = KbTiles;
+        for (var i = 0; i < tiles.Length; i++)
+        {
+            Grid.SetRow(tiles[i], oneRow || i < 5 ? 0 : 1);
+            Grid.SetColumn(tiles[i], oneRow ? i : i < 5 ? i : i - 5);
+        }
+
         if (small)
         {
-            TilesCol1.Width = new GridLength(0);
-            TilesRoot.ColumnSpacing = 0;
-            Grid.SetRow(KbHeader, 2);
-            Grid.SetColumn(KbHeader, 0);
-            Grid.SetRow(KbCard, 3);
-            Grid.SetColumn(KbCard, 0);
-            KbHeader.Margin = new Thickness(0, sectionGap, 0, labelGap);
-            KbScrLock.Visibility = Visibility.Visible;
             FanExpander.Description = null;
 
             // Four 100px-min segments (Automatic / Maximum / Custom / IQST)
@@ -274,16 +318,6 @@ public sealed partial class HomePage : Page
         }
         else
         {
-            TilesCol1.Width = medium
-                ? new GridLength(1, GridUnitType.Star)
-                : new GridLength(1.35, GridUnitType.Star);
-            TilesRoot.ColumnSpacing = (double)Application.Current.Resources["CardGap"];
-            Grid.SetRow(KbHeader, 0);
-            Grid.SetColumn(KbHeader, 1);
-            Grid.SetRow(KbCard, 1);
-            Grid.SetColumn(KbCard, 1);
-            KbHeader.Margin = new Thickness(0, 0, 0, labelGap);
-            KbScrLock.Visibility = medium ? Visibility.Collapsed : Visibility.Visible;
             FanExpander.Description = "Switch and modify the fan speed";
             foreach (var pill in new[] { FanAuto, FanMax, FanCustom, FanIqst })
             {
@@ -339,10 +373,7 @@ public sealed partial class HomePage : Page
         TryLoadAsset(IntelLogo, "intel.png");
         TryLoadAsset(IntelLogoC, "intel.png");
         TryLoadAsset(ChassisImage, "chassis.png");
-        TryLoadAsset(KbWinIcon, "kb-winlock.png");
-        TryLoadAsset(KbCapsIcon, "kb-capslock.png");
-        TryLoadAsset(KbNumIcon, "kb-numlock.png");
-        TryLoadAsset(KbScrIcon, "kb-scrlock.png");
+        UpdateKbIcons();
         if (ChassisImage.Source is null)
         {
             // No chassis asset: keep the plain wallpaper screen instead.
@@ -377,6 +408,45 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private void KbTile_StateChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton tile)
+        {
+            var index = Array.IndexOf(KbTiles, tile);
+            if (index >= 0)
+            {
+                LoadKbIcon(index);
+            }
+        }
+    }
+
+    private void UpdateKbIcons()
+    {
+        for (var i = 0; i < KbTiles.Length; i++)
+        {
+            LoadKbIcon(i);
+        }
+    }
+
+    private void LoadKbIcon(int index)
+    {
+        var light = ActualTheme == ElementTheme.Light && KbTiles[index].IsChecked != true;
+        var fileName = KbIconNames[index] + (light ? "-light.png" : ".png");
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", fileName);
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        var uri = new Uri(path);
+        var target = KbIcons[index];
+        if (target.Source is BitmapImage current && current.UriSource == uri)
+        {
+            return;
+        }
+        target.Source = new BitmapImage(uri);
+    }
+
     // ------------------------------------------------------------- state echo
 
     /// <summary>Re-reads the shared state after the tray flyout changed it.</summary>
@@ -407,7 +477,6 @@ public sealed partial class HomePage : Page
             }
 
             FanOffsetLabel.Text = $"{State.FanOffset}%";
-            KbWinLock.IsChecked = State.WinLock;
 
             var duties = ParseCurve(State.FanCurve);
             SetNumber(Curve40, Get(duties, 40, 30));
@@ -418,6 +487,7 @@ public sealed partial class HomePage : Page
             RenderCurvePreview(duties);
 
             RefreshLockTiles();
+            RefreshFunctionTiles();
         }
         finally
         {
@@ -546,17 +616,97 @@ public sealed partial class HomePage : Page
         _offsetDebounce.Start();
     }
 
-    private async void KbWinLock_Click(object sender, RoutedEventArgs e)
+    // The six CC40 functions whose state lives in the EC / Windows (the helper
+    // reads it every second into hardware.ini): Win key lock, Swap Win-Fn,
+    // Fn-key Lock, Touch Pad, Camera, Airplane. CC40's own state reads and
+    // toggle calls are reproduced by the helper (HardwareMonitor.cpp).
+    private async void KbWinKeyLock_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.WinKeyLock);
+    private async void KbSwapWinFn_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.SwapWinFn);
+    private async void KbFnLock_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.FnLock);
+    private async void KbTouchpad_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.Touchpad);
+    private async void KbCamera_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.Camera);
+    private async void KbAirplane_Click(object sender, RoutedEventArgs e) => await ToggleFunctionAsync(KbFunction.Airplane);
+
+    private async Task ToggleFunctionAsync(KbFunction kind)
     {
         if (_updatingUi)
         {
             return;
         }
 
-        State.WinLock = KbWinLock.IsChecked == true;
-        Shell.SaveState(applyLighting: false);
-        HardwareBridge.SendWinLock(State.WinLock);
-        await Task.CompletedTask;
+        if (_kbBusy)
+        {
+            RefreshFunctionTiles();
+            return;
+        }
+
+        var target = FunctionState(kind) != 1;
+        _kbBusy = true;
+        try
+        {
+            var generation = kind switch
+            {
+                KbFunction.WinKeyLock => HardwareBridge.SendKeySettings(winKeyLock: target ? 1 : 0),
+                KbFunction.SwapWinFn => HardwareBridge.SendKeySettings(swapWinFn: target ? 1 : 0),
+                KbFunction.FnLock => HardwareBridge.SendKeySettings(fnLock: target ? 1 : 0),
+                KbFunction.Touchpad => HardwareBridge.SendTouchpad(target),
+                KbFunction.Camera => HardwareBridge.SendCamera(target),
+                KbFunction.Airplane => HardwareBridge.SendAirplane(target),
+                _ => 0,
+            };
+
+            await HardwareBridge.WaitForAckAsync(generation, 2500);
+            if (kind == KbFunction.Airplane)
+            {
+                // The EC notification that flips SystemRadioState lands ~0.5 s
+                // after the 121/26 write, then the helper's 1 Hz poll picks it
+                // up: wait one full poll so the tile shows the real state.
+                await Task.Delay(1400);
+            }
+
+            UpdateLive();
+        }
+        finally
+        {
+            _kbBusy = false;
+            RefreshFunctionTiles();
+        }
+    }
+
+    private int FunctionState(KbFunction kind)
+    {
+        var hw = _lastHw;
+        if (hw is null)
+        {
+            return -1;
+        }
+
+        return kind switch
+        {
+            KbFunction.WinKeyLock => hw.WinKeyLock,
+            KbFunction.SwapWinFn => hw.SwapWinFn,
+            KbFunction.FnLock => hw.FnLock,
+            KbFunction.Touchpad => hw.Touchpad,
+            KbFunction.Camera => hw.Camera,
+            KbFunction.Airplane => hw.Airplane,
+            _ => -1,
+        };
+    }
+
+    private void RefreshFunctionTiles()
+    {
+        if (_kbBusy)
+        {
+            return;
+        }
+
+        var hw = _lastHw;
+        SetChecked(KbWinKeyLock, hw?.WinKeyLock == 1);
+        SetChecked(KbSwapWinFn, hw?.SwapWinFn == 1);
+        SetChecked(KbFnLock, hw?.FnLock == 1);
+        SetChecked(KbTouchpad, hw?.Touchpad == 1);
+        SetChecked(KbCamera, hw?.Camera == 1);
+        SetChecked(KbAirplane, hw?.Airplane == 1);
     }
 
     private async void KbCapsLock_Click(object sender, RoutedEventArgs e) => await ToggleLockAsync(VK_CAPITAL);
@@ -564,17 +714,18 @@ public sealed partial class HomePage : Page
     private async void KbScrLock_Click(object sender, RoutedEventArgs e) => await ToggleLockAsync(VK_SCROLL);
 
     /// <summary>
-    /// The three OS lock states: read the live keyboard state, flip it with a
-    /// synthesized key press, then let the next tick echo the actual result.
+    /// The three OS lock states: read the live keyboard state, flip it with the
+    /// exact keybd_event pair CC40 uses (scan 69, extended flag), then let the
+    /// tile echo the real result.
     /// </summary>
     private async Task ToggleLockAsync(int vk)
     {
         _updatingUi = true;
         try
         {
-            keybd_event((byte)vk, 0, 0, UIntPtr.Zero);
-            keybd_event((byte)vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
-            await Task.Delay(80);
+            keybd_event((byte)vk, 69, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            keybd_event((byte)vk, 69, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+            await Task.Delay(120);
             RefreshLockTiles();
         }
         finally
@@ -632,6 +783,7 @@ public sealed partial class HomePage : Page
     private void UpdateLive()
     {
         var hw = HardwareBridge.Read();
+        _lastHw = hw;
         // Banner debouncing only — the live-value fills below run on every
         // tick regardless (the first cut of this edit early-returned on the
         // good path and blanked the whole dashboard).
@@ -805,6 +957,7 @@ public sealed partial class HomePage : Page
         }
 
         RefreshLockTiles();
+        RefreshFunctionTiles();
     }
 
     private static string DescribeFanMode(string mode) => mode switch
@@ -965,6 +1118,7 @@ public sealed partial class HomePage : Page
     private const int VK_CAPITAL = 0x14;
     private const int VK_NUMLOCK = 0x90;
     private const int VK_SCROLL = 0x91;
+    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
 
     [DllImport("user32.dll")]
