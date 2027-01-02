@@ -145,6 +145,28 @@ int wmain(int argc, const wchar_t* argv[])
 		return ERROR_INVALID_PARAMETER;
 	}
 
+	if (CommandLine::Contains(L"fnsim", cmdLines))
+	{
+		// DEBUG ONLY: publish a test Fn event through the running helper's pipe
+		// (never touches the AcpiBridge device or OutLog). Usage: fnsim <value>
+		const wchar_t* arg = FindValue(argc, argv, L"fnsim");
+		if (arg == nullptr)
+		{
+			std::wcout << L"Usage: KBInsydeColours.exe fnsim <value>\n";
+			return ERROR_INVALID_PARAMETER;
+		}
+
+		wchar_t* end = nullptr;
+		const unsigned long value = std::wcstoul(arg, &end, 0);
+		if (end == arg || *end != L'\0')
+		{
+			std::wcout << L"Usage: KBInsydeColours.exe fnsim <value>\n";
+			return ERROR_INVALID_PARAMETER;
+		}
+
+		return HelperRun::InjectTestEvent(value);
+	}
+
 	// Existing theme/animation logic (with optional custom palette and speed).
 	std::unique_ptr<IAnimation> pAnimation{};
 

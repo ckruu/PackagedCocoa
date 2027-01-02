@@ -75,6 +75,12 @@ namespace ClevoKbGui
         /// <summary>The native hotkey OSD (null until the first pill shows).</summary>
         public Services.HotkeyOsdService? OsdService => _osdService;
 
+        /// <summary>Standalone Fn engine client (helper pipe + log fallback + engine state).</summary>
+        public Services.FnEventClient? FnEvents { get; private set; }
+
+        /// <summary>Maps helper Fn-event values to actions + OSD pills.</summary>
+        public Services.FnActionDispatcher? FnDispatcher { get; private set; }
+
         // Manual sidebar choice, applied across window resizes. null = follow the
         // width-driven default (expanded at >= ShellExpandedWidth). Set when the
         // user flips the pane; cleared when the sidebar crosses into the hidden
@@ -412,6 +418,20 @@ namespace ClevoKbGui
             catch (Exception ex)
             {
                 App.Log("flexikey service init FAILED: " + ex);
+            }
+
+            // Standalone Fn engine (CLEV-44): helper-owned AcpiBridge notify
+            // events arrive on the pipe (log fallback); the dispatcher applies
+            // actions + OSD pills only while the helper reports Owned.
+            try
+            {
+                FnEvents = new Services.FnEventClient();
+                FnDispatcher = new Services.FnActionDispatcher(this, FnEvents);
+                FnEvents.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Log("fn event client init FAILED: " + ex);
             }
 
             // Page transitions: every top-level navigation (forward and back)
@@ -1067,6 +1087,22 @@ namespace ClevoKbGui
             this.Activate();
         }
 
+        /// <summary>Numpad Fn+/ (Arg001 131): open the main window, or hide it
+        /// back to the tray when it is already showing.</summary>
+        public void ToggleFromTray()
+        {
+            if (this.AppWindow.IsVisible)
+            {
+                _flyout?.Hide();
+                _trayMenu?.Hide();
+                this.AppWindow.Hide();
+            }
+            else
+            {
+                ShowFromTray();
+            }
+        }
+
         /// <summary>Re-applies the tray layout after the customization dialog
         /// changed page enablement, section order or control visibility.</summary>
         public void RefreshTrayLayout()
@@ -1581,6 +1617,7 @@ namespace ClevoKbGui
             _previewTimer?.Stop();
             _tray?.Dispose();
             _osdService?.Dispose();
+            FnEvents?.Dispose();
             _lockKeys?.Dispose();
             _rawHid?.Dispose();
             SyncService?.Dispose();

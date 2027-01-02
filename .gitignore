@@ -16,6 +16,7 @@ obj/
 *.ipdb
 *.idb
 tlog/
+CppKeybo.*/
 *.tlog
 *.lastbuildstate
 

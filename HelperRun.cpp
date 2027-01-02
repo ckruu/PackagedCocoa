@@ -5,6 +5,7 @@
 #include "ColourSync.h"
 #include "AudioPulse.h"
 #include "HardwareMonitor.h"
+#include "FnEventSource.h"
 
 namespace
 {
@@ -466,6 +467,45 @@ namespace
 		WriteRuntime(state);
 	}
 
+	// Fn-key setbacklight applied in Hardware::Monitor on the command thread:
+	// adopt the EC duty into the helper's applied-brightness tracking and
+	// mirror the state into state.ini [State] Brightness/Mode (Command=none so
+	// the state loop does not re-send lighting / the mode package). Off keeps
+	// the current level's duty as the slider value so toggling back on (from
+	// the Fn key or the app) restores the same level.
+	void ApplyBacklightState(State& state, bool on, uint8_t duty, int level, uint8_t levelDuty)
+	{
+		g_appliedValid = true;
+		g_appliedBrightness = duty;
+		g_runtimeBrightness = duty;
+		g_runtimeEnabled = on;
+		g_runtimeEcBrightness = -1;
+
+		const std::wstring currentMode = ToLower(Trim(ReadIni(L"State", L"Mode", L"static")));
+		const std::wstring lastMode = Trim(ReadIni(L"Gui", L"LastMode", L"static"));
+		const std::wstring restoreMode = (lastMode.empty() || ToLower(lastMode) == L"off") ? L"static" : lastMode;
+		const std::wstring mode = on
+			? (currentMode == L"off" ? restoreMode : currentMode)
+			: std::wstring(L"off");
+
+		if (!on && currentMode != L"off")
+		{
+			WritePrivateProfileStringW(L"Gui", L"LastMode", currentMode.c_str(), g_statePath.c_str());
+		}
+
+		const std::wstring brightness = std::to_wstring(static_cast<int>(levelDuty));
+		WritePrivateProfileStringW(L"State", L"Mode", mode.c_str(), g_statePath.c_str());
+		WritePrivateProfileStringW(L"State", L"Brightness", brightness.c_str(), g_statePath.c_str());
+		WritePrivateProfileStringW(L"Control", L"Command", L"none", g_statePath.c_str());
+
+		state.mode = ParseMode(ToLower(mode));
+		state.brightness = levelDuty;
+		state.applyLighting = false;
+		RefreshFileStamp();
+		WriteRuntime(state);
+		(void)level;
+	}
+
 	void PumpMessages()
 	{
 		MSG message{};
@@ -578,6 +618,9 @@ namespace
 			// Hardware telemetry + fan-curve + command polling; self-throttles
 			// to ~1 Hz internally so every call site can afford it.
 			Hardware::Monitor::Instance().Tick();
+
+			// Standalone Fn engine: 2 s ownership poll + Owned notify loop.
+			FnEventSource::Instance().Tick();
 
 			if (g_resumePending)
 			{
@@ -852,10 +895,21 @@ int HelperRun::Main()
 
 	Hardware::Monitor::Instance().Start();
 
+	// Standalone Fn engine wiring: setbacklight applies through the existing
+	// Keyboard object and syncs the applied-brightness tracking + state.ini.
+	Hardware::Monitor::Instance().SetKeyboard(&keyboard);
+	Hardware::Monitor::Instance().SetBacklightAppliedCallback(
+		[&state](bool on, uint8_t duty, int level, uint8_t levelDuty)
+		{
+			ApplyBacklightState(state, on, duty, level, levelDuty);
+		});
+	FnEventSource::Instance().Start();
+
 	HWND powerWindow = CreatePowerMessageWindow(GetModuleHandleW(nullptr));
 
 	RunLoop(keyboard, powerWindow, state);
 
+	FnEventSource::Instance().Stop();
 	Hardware::Monitor::Instance().Shutdown();
 
 	printf("[ClevoKb] helper stopped\n");
@@ -863,4 +917,32 @@ int HelperRun::Main()
 	DeletePidFile();
 	CloseHandle(mutex);
 	return 0;
+}
+
+int HelperRun::InjectTestEvent(unsigned long value)
+{
+	// DEBUG ONLY: write %LOCALAPPDATA%\ClevoKb\fn-sim.ini; the running helper's
+	// FnEventSource picks it up and publishes the value to the pipe/log without
+	// touching the AcpiBridge device or OutLog. Kept out of hardware-cmd.ini so
+	// the app's command generations and acks are never disturbed.
+	const std::wstring directory = StateDirectory();
+	CreateDirectoryW(directory.c_str(), nullptr);
+	const std::wstring simPath = directory + L"\\fn-sim.ini";
+	char body[128] = {};
+	const int length = sprintf_s(body, "[Sim]\r\nSeq=%llu\r\nValue=%lu\r\n",
+		static_cast<unsigned long long>(GetTickCount64()), value);
+	HANDLE file = CreateFileW(simPath.c_str(), GENERIC_WRITE,
+		FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS,
+		FILE_ATTRIBUTE_NORMAL, nullptr);
+	if (IS_HANDLE_VALID(file))
+	{
+		DWORD written = 0;
+		WriteFile(file, body, static_cast<DWORD>(length), &written, nullptr);
+		CloseHandle(file);
+		printf("[ClevoKb] fnsim queued value=%lu (debug-only test injection)\n", value);
+		return 0;
+	}
+
+	printf("[ClevoKb] fnsim failed to write %ls\n", simPath.c_str());
+	return 1;
 }

@@ -40,6 +40,10 @@
                         <TextBlock Text="Stock Clevo Fn-key functions with the stock labels and live state where the app can read it. State only rows have no PackagedCocoa write path yet — reserved for the Fn-event engine."
                                    Style="{StaticResource FlexiCaptionTextStyle}"
                                    TextWrapping="Wrap" />
+                        <TextBlock x:Name="FnEngineStatusText"
+                                   Text="Fn event source: checking…"
+                                   Style="{StaticResource FlexiCaptionTextStyle}"
+                                   TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Spacing="{StaticResource CardGap}">
 

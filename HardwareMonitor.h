@@ -16,9 +16,15 @@
 
 #include "stdafx.h"
 #include "WbemService.h"
+#include <functional>
+
+class Keyboard;
 
 namespace Hardware
 {
+	// Shared hardware.log writer (same line format as Monitor::HwLog).
+	void LogLine(const wchar_t* text);
+
 	struct Snapshot
 	{
 		bool valid = false;        // WMI reachable and reads succeeded
@@ -48,6 +54,9 @@ namespace Hardware
 		int bootEffectSupported = -1; // DCHU 13 byte 43 bit 0: Override Boot Effect supported 0/1 (-1 unknown)
 		int flexikeyKb = -1;       // EC AppSettings(1,8) Flexikey keyboard enable 0/1 (-1 unknown)
 		int flexikeyMouse = -1;    // EC AppSettings(1,9) Flexikey mouse enable 0/1 (-1 unknown)
+		int backlightStatus = -1;  // EC AppSettings(2,80) backlight status 0/1 (-1 unknown)
+		int backlightLevel = -1;   // EC AppSettings(2,35) backlight level 1..4 (-1 unknown)
+		int backlightDuty = -1;    // stock duty for status/level (47/95/143/191; 0 when off; -1 unknown)
 		uint64_t tick = 0;
 	};
 
@@ -64,6 +73,14 @@ namespace Hardware
 		void Tick();
 
 		void Shutdown();
+
+		// Fn-key backlight action (setbacklight): applies through the helper's
+		// existing Keyboard object (DCHU 103/244) on the command thread.
+		void SetKeyboard(Keyboard* keyboard) { m_keyboard = keyboard; }
+		void SetBacklightAppliedCallback(std::function<void(bool on, uint8_t duty, int level, uint8_t levelDuty)> callback)
+		{
+			m_backlightApplied = std::move(callback);
+		}
 
 	private:
 		Monitor() = default;
@@ -91,6 +108,7 @@ namespace Hardware
 		bool ApplyOverrideBootEffect(bool enabled, std::wstring& detail);
 		bool ApplySleepTimer(bool enabled, int seconds, std::wstring& detail);
 		bool ApplyFlexikey(int kb, int mouse, std::wstring& detail);
+		bool ApplyBacklight(const std::wstring& op, int levelArg, int statusArg, std::wstring& detail);
 		void HwLog(const wchar_t* text);
 
 		Snapshot m_snapshot{};
@@ -121,6 +139,13 @@ namespace Hardware
 		// and Override Boot Effect support (byte 43 bit 0).
 		int m_kbType = -1;
 		int m_bootEffectSupported = -1;
+
+		// Standalone Fn engine setbacklight: existing Keyboard path (DCHU 103/244)
+		// + callback that syncs the helper's applied-brightness tracking and
+		// state.ini (one owner, command thread).
+		Keyboard* m_keyboard = nullptr;
+		std::function<void(bool, uint8_t, int, uint8_t)> m_backlightApplied;
+		int m_backlightGetRaw = -1;   // DCHU 103 get-export readback of the last setbacklight
 
 		// Command file bookkeeping.
 		std::wstring m_cmdPath;

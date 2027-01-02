@@ -979,6 +979,16 @@ public sealed class HotkeyOsdService : IDisposable
                 return null; // telemetry absent (helper down) - nothing to diff
             }
 
+            if (FnEventClient.ReadStateFile() == FnEventClient.EngineState.Owned)
+            {
+                // The standalone engine already shows the Fn+F1 pill from the
+                // Arg001 notify (143/112); diffing telemetry here would repeat it.
+                _lastEcFanMode = hw.EcFanMode;
+                _lastDuty = hw.Fan1Duty;
+                _lastDutyAt = now;
+                return null;
+            }
+
             OsdWindow.Pill? pill = null;
 
             // 1. EC fan-mode byte readback: an authoritative state change, so
@@ -1450,6 +1460,28 @@ public sealed class HotkeyOsdService : IDisposable
         var label = char.ToUpperInvariant(text[0]) + text[1..].Replace('_', ' ');
         return new OsdWindow.Pill("osd:" + name, "\uE765", label, label, true);
     }
+
+    /// <summary>
+    /// Seeds the tracked backlight state before ShowArg001 for helper-engine
+    /// events (under Stash there are no OutLog Clevo^Brightness^N /
+    /// RGB KB SetBrightnessValue= / Clevo^Status^N state lines to track).
+    /// </summary>
+    internal void SeedBacklight(bool? on, int value)
+    {
+        if (on is { } state)
+        {
+            BacklightStatus = state ? 1 : 0;
+            BacklightTrackedOn = state;
+        }
+
+        if (value >= 0)
+        {
+            BacklightValue = Math.Clamp(value, 0, 255);
+        }
+    }
+
+    /// <summary>Seeds the tracked Fn-lock state before ShowArg001(37) (the mapper flips it).</summary>
+    internal void SeedFnLock(bool locked) => FnLockState = locked;
 
     // ------------------------------------------------------- Arg001 mapping
 

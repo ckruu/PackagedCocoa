@@ -33,6 +33,9 @@ public:
 	unsigned long LastGetResult() const;
 	uint8_t LastGetFlag() const;
 
+	// Return code of the most recent DCHU set-export write (103 = accepted).
+	unsigned long LastWriteResult() const;
+
 	// True when the communicator can reach the hardware (InsydeDCHU.dll loaded,
 	// exports resolved) - lets the helper report "writes unavailable" loudly
 	// instead of letting every write fail silently.

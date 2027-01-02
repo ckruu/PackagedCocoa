@@ -33,6 +33,11 @@ public:
 	virtual unsigned long LastGetResult() const { return 0; }
 	virtual uint8_t LastGetFlag() const { return 0; }
 
+	// Return code of the most recent write through the DCHU set export (0 when
+	// unsupported). Stock DCHU(103, ...) writes return 103 on success, so
+	// callers use this as the EC-side ack for a brightness write.
+	virtual unsigned long LastWriteResult() const { return 0; }
+
 	// True when this communicator can actually deliver writes (fake: always,
 	// Insyde: only with InsydeDCHU.dll loaded and both exports resolved).
 	virtual bool IsReady() const { return true; }

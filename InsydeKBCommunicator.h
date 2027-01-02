@@ -133,6 +133,7 @@ public:
 
 	unsigned long LastGetResult() const override { return m_lastGetResult; }
 	uint8_t LastGetFlag() const override { return m_lastGetFlag; }
+	unsigned long LastWriteResult() const override { return m_lastSetResult; }
 
 	bool SendKeyboardData(uint32_t data) override
 	{
@@ -164,7 +165,7 @@ private:
 
 		PaceWrite();
 
-		m_pfnSetDCHU_Data(103, buffer, length);
+		m_lastSetResult = m_pfnSetDCHU_Data(103, buffer, length);
 		return true;
 	}
 
@@ -195,4 +196,5 @@ private:
 	Detail::T_WriteAppSettings m_pfnWriteAppSettings = nullptr;
 	DWORD m_lastGetResult = 0;
 	UINT8 m_lastGetFlag = 0;
+	DWORD m_lastSetResult = 0;
 };

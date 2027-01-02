@@ -73,6 +73,11 @@ uint8_t Keyboard::LastGetFlag() const
 	return m_ptrKbComms ? m_ptrKbComms->LastGetFlag() : 0;
 }
 
+unsigned long Keyboard::LastWriteResult() const
+{
+	return m_ptrKbComms ? m_ptrKbComms->LastWriteResult() : 0;
+}
+
 bool Keyboard::IsWriteReady() const
 {
 	return m_ptrKbComms && m_ptrKbComms->IsReady();

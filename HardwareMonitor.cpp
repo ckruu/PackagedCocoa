@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "HardwareMonitor.h"
+#include "Keyboard.h"
 #include "WbemService.h"
 #include <appmodel.h>
 #include <cfgmgr32.h>
@@ -31,6 +32,24 @@ namespace
 
 		const auto last = value.find_last_not_of(L" \t\r\n");
 		return value.substr(first, last - first + 1);
+	}
+
+	std::wstring HardwareLower(std::wstring value)
+	{
+		std::transform(value.begin(), value.end(), value.begin(), ::towlower);
+		return value;
+	}
+
+	// Stock FnKey backlight duty table (spec-events.md §4.1): kbtype 6 ->
+	// level 1..4 = 47/95/143/191; kbtype 38 -> 47/102/155/212.
+	int HardwareBacklightDuty(int kbType, int level)
+	{
+		if (kbType == 38)
+		{
+			return level == 1 ? 47 : level == 2 ? 102 : level == 3 ? 155 : level == 4 ? 212 : 47;
+		}
+
+		return level == 1 ? 47 : level == 2 ? 95 : level == 3 ? 143 : level == 4 ? 191 : 47;
 	}
 
 	std::wstring HardwareReadIni(const wchar_t* file, const wchar_t* section, const wchar_t* key, const wchar_t* fallback)
@@ -197,6 +216,24 @@ namespace
 
 namespace Hardware
 {
+	void LogLine(const wchar_t* text)
+	{
+		const std::wstring logPath = HardwareStateDirectory() + L"\\hardware.log";
+		HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ,
+			nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (IS_HANDLE_VALID(file))
+		{
+			char line[512] = {};
+			SYSTEMTIME st{};
+			GetLocalTime(&st);
+			sprintf_s(line, "[%02u-%02u %02u:%02u:%02u] %ls\r\n",
+				st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, text);
+			DWORD written = 0;
+			WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
+			CloseHandle(file);
+		}
+	}
+
 	Monitor& Monitor::Instance()
 	{
 		static Monitor s_monitor;
@@ -1136,6 +1173,133 @@ namespace Hardware
 		return ok;
 	}
 
+	// Fn-key backlight action (spec-events.md §4.1/§4.2): reads the stock
+	// AppSettings (2,80) status / (2,35) level, applies the stock duty table
+	// through the existing Keyboard path (DCHU(103, {duty,0,0,0xF4}, 4) - the
+	// same call stock FnKey makes as DCHU(103,244,duty)), persists status/level
+	// with WS(2,80)/WS(2,35), updates the helper's applied-brightness tracking
+	// and state.ini via the callback (one owner), reads back AppSettings + the
+	// DCHU 103 get export and acks with "backlight status=.. level=.. duty=..".
+	// No mode-package (DCHU 103/224) write: the colour/mode state is untouched.
+	bool Monitor::ApplyBacklight(const std::wstring& op, int levelArg, int statusArg, std::wstring& detail)
+	{
+		if (!m_readAppSettings || !m_writeAppSettings || !m_setDchuData)
+		{
+			detail = L"backlight FAILED (dchu unavailable)";
+			return false;
+		}
+
+		if (m_keyboard == nullptr)
+		{
+			detail = L"backlight FAILED (keyboard unavailable)";
+			return false;
+		}
+
+		UINT8 statusByte = 0xFF;
+		UINT8 levelByte = 0xFF;
+		if (m_readAppSettings(2, 80, 1, &statusByte) == 0)
+		{
+			detail = L"backlight FAILED (read status)";
+			return false;
+		}
+
+		if (m_readAppSettings(2, 35, 1, &levelByte) == 0)
+		{
+			detail = L"backlight FAILED (read level)";
+			return false;
+		}
+
+		const int oldStatus = statusByte != 0 ? 1 : 0;
+		const int oldLevel = (levelByte >= 1 && levelByte <= 4) ? static_cast<int>(levelByte) : 4;
+		int newStatus = oldStatus;
+		int newLevel = oldLevel;
+
+		if (op == L"toggle")
+		{
+			newStatus = oldStatus != 0 ? 0 : 1;
+		}
+		else if (op == L"dim")
+		{
+			newLevel = oldLevel > 1 ? oldLevel - 1 : 1;
+			newStatus = 1;
+		}
+		else if (op == L"bright")
+		{
+			newLevel = oldLevel < 4 ? oldLevel + 1 : 4;
+			newStatus = 1;
+		}
+		else if (op == L"setlevel")
+		{
+			newLevel = std::min(4, std::max(1, levelArg));
+			newStatus = 1;
+		}
+		else if (op == L"setstatus")
+		{
+			const int requested = statusArg >= 0 ? statusArg : levelArg;
+			newStatus = requested > 0 ? 1 : 0;
+		}
+		else
+		{
+			detail = L"backlight FAILED (op)";
+			return false;
+		}
+
+		const int levelDuty = HardwareBacklightDuty(m_kbType, newLevel);
+		const int duty = newStatus != 0 ? levelDuty : 0;
+		const UINT8 levelByteNew = static_cast<UINT8>(newLevel);
+		const UINT8 statusByteNew = static_cast<UINT8>(newStatus);
+
+		const bool levelWritten = m_writeAppSettings(2, 35, 1, &levelByteNew) != 0;
+		const bool statusWritten = m_writeAppSettings(2, 80, 1, &statusByteNew) != 0;
+
+		// Existing Keyboard path: InsydeKBCommunicator::SetBrightness sends
+		// SetDCHU_Data(103, {duty, 0, 0, 0xF4}, 4) = stock DCHU(103,244,duty).
+		const bool dutySent = m_keyboard->SetBrightness(static_cast<uint8_t>(duty));
+		const unsigned long dchuRc = m_keyboard->LastWriteResult();
+		const bool dutyAccepted = dutySent && dchuRc == 103;
+
+		// DCHU 103 get-export readback (semantics undocumented; logged only).
+		uint8_t getRaw = 0;
+		const bool getRead = m_keyboard->TryReadBrightness(getRaw);
+		if (getRead)
+		{
+			m_backlightGetRaw = static_cast<int>(getRaw);
+		}
+
+		UINT8 rbStatus = 0xFF;
+		UINT8 rbLevel = 0xFF;
+		const bool statusRead = m_readAppSettings(2, 80, 1, &rbStatus) != 0 && rbStatus == statusByteNew;
+		const bool levelRead = m_readAppSettings(2, 35, 1, &rbLevel) != 0 && rbLevel == levelByteNew;
+
+		if (m_backlightApplied)
+		{
+			m_backlightApplied(newStatus != 0, static_cast<uint8_t>(duty), newLevel, static_cast<uint8_t>(levelDuty));
+		}
+
+		const bool ok = levelWritten && statusWritten && dutyAccepted && statusRead && levelRead;
+
+		wchar_t text[160] = {};
+		swprintf_s(text, L"backlight status=%d level=%d duty=%d%s",
+			newStatus, newLevel, duty, ok ? L"" : L" FAILED");
+		detail = text;
+
+		HwLog((std::wstring(L"backlight: op=") + op
+			+ L" old=" + std::to_wstring(oldStatus) + L"/" + std::to_wstring(oldLevel)
+			+ L" -> status=" + std::to_wstring(newStatus) + L" level=" + std::to_wstring(newLevel)
+			+ L" duty=" + std::to_wstring(duty)
+			+ L" write lvl=" + (levelWritten ? L"ok" : L"FAILED")
+			+ L" st=" + (statusWritten ? L"ok" : L"FAILED")
+			+ L" dchu103=" + (dutyAccepted ? L"ok rc=" : L"FAILED rc=") + std::to_wstring(dchuRc)
+			+ L" get=" + (getRead ? std::to_wstring(static_cast<int>(getRaw)) : std::wstring(L"n/a"))
+			+ L"/rc=" + std::to_wstring(m_keyboard->LastGetResult())
+			+ L" flag=" + std::to_wstring(static_cast<int>(m_keyboard->LastGetFlag()))
+			+ L" readback=" + std::to_wstring(rbStatus) + L"/" + std::to_wstring(rbLevel)
+			+ L" verified=" + (ok ? L"1" : L"0")).c_str());
+		printf("[ClevoKb] hardware: backlight op=%ls status=%d level=%d duty=%d ok=%d\n",
+			op.c_str(), newStatus, newLevel, duty, ok ? 1 : 0);
+		return ok;
+	}
+
 	void Monitor::Poll()
 	{
 		Snapshot snapshot{};
@@ -1280,6 +1444,26 @@ namespace Hardware
 			if (m_readAppSettings(1, 9, 1, &flexikeyMouse) != 0)
 			{
 				snapshot.flexikeyMouse = flexikeyMouse == 1 ? 1 : 0;
+			}
+
+			// Backlight state (stock FnKey model): AppSettings (2,80) status
+			// 0/1 and (2,35) level 1..4; duty from the stock table (kbtype 6:
+			// 47/95/143/191, kbtype 38: 47/102/155/212), 0 when off.
+			UINT8 blStatus = 0xFF;
+			UINT8 blLevel = 0xFF;
+			if (m_readAppSettings(2, 80, 1, &blStatus) != 0 && (blStatus == 0 || blStatus == 1))
+			{
+				snapshot.backlightStatus = static_cast<int>(blStatus);
+			}
+			if (m_readAppSettings(2, 35, 1, &blLevel) != 0 && blLevel >= 1 && blLevel <= 4)
+			{
+				snapshot.backlightLevel = static_cast<int>(blLevel);
+			}
+			if (snapshot.backlightStatus >= 0 && snapshot.backlightLevel >= 1)
+			{
+				snapshot.backlightDuty = snapshot.backlightStatus != 0
+					? HardwareBacklightDuty(m_kbType, snapshot.backlightLevel)
+					: 0;
 			}
 		}
 
@@ -1653,6 +1837,14 @@ namespace Hardware
 			const int mouse = GetPrivateProfileIntW(L"Command", L"Mouse", -1, m_cmdPath.c_str());
 			ApplyFlexikey(kb, mouse, detail);
 		}
+		else if (action == L"setbacklight")
+		{
+			const std::wstring op = HardwareLower(HardwareTrim(
+				HardwareReadIni(m_cmdPath.c_str(), L"Command", L"Op", L"toggle")));
+			const int level = GetPrivateProfileIntW(L"Command", L"Level", -1, m_cmdPath.c_str());
+			const int status = GetPrivateProfileIntW(L"Command", L"Status", -1, m_cmdPath.c_str());
+			ApplyBacklight(op, level, status, detail);
+		}
 		else
 		{
 			detail = L"unknown action";
@@ -1667,20 +1859,7 @@ namespace Hardware
 
 	void Monitor::HwLog(const wchar_t* text)
 	{
-		const std::wstring logPath = HardwareStateDirectory() + L"\\hardware.log";
-		HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ,
-			nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-		if (IS_HANDLE_VALID(file))
-		{
-			char line[512] = {};
-			SYSTEMTIME st{};
-			GetLocalTime(&st);
-			sprintf_s(line, "[%02u-%02u %02u:%02u:%02u] %ls\r\n",
-				st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, text);
-			DWORD written = 0;
-			WriteFile(file, line, static_cast<DWORD>(strlen(line)), &written, nullptr);
-			CloseHandle(file);
-		}
+		LogLine(text);
 	}
 
 	void Monitor::Tick()
@@ -1723,6 +1902,7 @@ namespace Hardware
 			"FnLock=%d\r\nWinKeyLock=%d\r\nSwapWinFn=%d\r\nTouchpad=%d\r\nCamera=%d\r\nAirplane=%d\r\n"
 			"OverrideBootEffect=%d\r\nSleepTimerEnabled=%d\r\nSleepTimerSeconds=%d\r\nBootEffectSupported=%d\r\n"
 			"FlexikeyKb=%d\r\nFlexikeyMouse=%d\r\n"
+			"BacklightStatus=%d\r\nBacklightLevel=%d\r\nBacklightDuty=%d\r\nBacklightGet=%d\r\n"
 			"FanMode=%d\r\nCurveEnabled=%d\r\nEcFanMode=%d\r\n"
 			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
 			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
@@ -1738,6 +1918,7 @@ namespace Hardware
 			m_snapshot.overrideBootEffect, m_snapshot.sleepTimerEnabled,
 			m_snapshot.sleepTimerSeconds, m_snapshot.bootEffectSupported,
 			m_snapshot.flexikeyKb, m_snapshot.flexikeyMouse,
+			m_snapshot.backlightStatus, m_snapshot.backlightLevel, m_snapshot.backlightDuty, m_backlightGetRaw,
 			m_fanMode, m_curveEnabled ? 1 : 0, m_snapshot.ecFanMode,
 			m_lastAckGeneration, m_lastAckDetail.c_str());
 

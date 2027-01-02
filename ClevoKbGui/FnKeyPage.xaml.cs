@@ -225,6 +225,7 @@ public sealed partial class FnKeyPage : Page
 
         var hw = HardwareBridge.Read();
         _lastHw = hw;
+        UpdateFnEngineStatus();
 
         var adopted = false;
         if (hw.Valid && !_profileAdopted && hw.Profile >= 0)
@@ -268,6 +269,27 @@ public sealed partial class FnKeyPage : Page
         if (adopted)
         {
             Shell.SyncPageState();
+        }
+    }
+
+    private void UpdateFnEngineStatus()
+    {
+        try
+        {
+            var client = Shell.FnEvents;
+            if (client is not null)
+            {
+                client.RefreshEngineState();
+                FnEngineStatusText.Text = "Fn event source: " + FnEventClient.Describe(client.State);
+            }
+            else
+            {
+                FnEngineStatusText.Text = "Fn event source: " + FnEventClient.Describe(FnEventClient.ReadStateFile());
+            }
+        }
+        catch
+        {
+            FnEngineStatusText.Text = "Fn event source: unknown (helper offline)";
         }
     }
 

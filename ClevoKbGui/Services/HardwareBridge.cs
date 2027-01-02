@@ -42,6 +42,9 @@ public sealed class HardwareBridge
         int BootEffectSupported,  // DCHU 13 byte 43 bit 0, 0/1, -1 unknown
         int FlexikeyKbEnable,     // EC AppSettings 1,8 Flexikey keyboard enable, 0/1, -1 unknown
         int FlexikeyMouseEnable,  // EC AppSettings 1,9 Flexikey mouse enable, 0/1, -1 unknown
+        int BacklightStatus,      // EC AppSettings 2,80 backlight status 0/1, -1 unknown
+        int BacklightLevel,       // EC AppSettings 2,35 backlight level 1..4, -1 unknown
+        int BacklightDuty,        // stock duty for status/level (47/95/143/191; 0 off), -1 unknown
         long Tick,
         long AckGeneration,
         string AckDetail);
@@ -58,7 +61,7 @@ public sealed class HardwareBridge
         var path = Path.Combine(StateStore.Directory, TelemetryFileName);
         if (!File.Exists(path))
         {
-            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
         }
 
         ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
@@ -97,6 +100,9 @@ public sealed class HardwareBridge
             IniInt(path, "Hardware", "BootEffectSupported"),
             IniInt(path, "Hardware", "FlexikeyKb"),
             IniInt(path, "Hardware", "FlexikeyMouse"),
+            IniInt(path, "Hardware", "BacklightStatus"),
+            IniInt(path, "Hardware", "BacklightLevel"),
+            IniInt(path, "Hardware", "BacklightDuty"),
             IniLong(path, "Hardware", "Tick"),
             // The helper's ack generation survives in [Last] Generation; the
             // [Ack] section is only present in the write that acks a command.
@@ -275,6 +281,25 @@ public sealed class HardwareBridge
             args["Mouse"] = mouseValue ? "1" : "0";
         }
         return Send("setflexikey", args);
+    }
+
+    /// <summary>Fn-key backlight action (helper setbacklight): Op = toggle |
+    /// dim | bright | setlevel | setstatus; Level 1..4 for setlevel; Status 0/1
+    /// for setstatus. Returns the command generation (0 when not written).</summary>
+    public static int SendBacklight(string op, int? level = null, int? status = null)
+    {
+        var args = new Dictionary<string, string> { ["Op"] = op };
+        if (level is { } l)
+        {
+            args["Level"] = l.ToString();
+        }
+
+        if (status is { } s)
+        {
+            args["Status"] = s.ToString();
+        }
+
+        return Send("setbacklight", args);
     }
 
     private static string? Ini(string file, string section, string key)
