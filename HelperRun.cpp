@@ -6,6 +6,7 @@
 #include "AudioPulse.h"
 #include "HardwareMonitor.h"
 #include "FnEventSource.h"
+#include "StockBlock.h"
 
 namespace
 {
@@ -622,6 +623,9 @@ namespace
 			// Standalone Fn engine: 2 s ownership poll + Owned notify loop.
 			FnEventSource::Instance().Tick();
 
+			// Stash full block: 250 ms watchdog while oem-stash.json exists.
+			StockBlock::Tick();
+
 			if (g_resumePending)
 			{
 				// The EC forgets its state over sleep; push everything again.
@@ -904,11 +908,13 @@ int HelperRun::Main()
 			ApplyBacklightState(state, on, duty, level, levelDuty);
 		});
 	FnEventSource::Instance().Start();
+	StockBlock::Start();
 
 	HWND powerWindow = CreatePowerMessageWindow(GetModuleHandleW(nullptr));
 
 	RunLoop(keyboard, powerWindow, state);
 
+	StockBlock::Stop();
 	FnEventSource::Instance().Stop();
 	Hardware::Monitor::Instance().Shutdown();
 

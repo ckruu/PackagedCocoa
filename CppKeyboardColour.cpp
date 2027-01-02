@@ -8,6 +8,7 @@
 #include "ServiceMain.h"
 #include "CommandLine.h"
 #include "HelperRun.h"
+#include "StockBlock.h"
 
 #pragma warning(disable: 4995)
 
@@ -102,6 +103,17 @@ namespace
 
 int wmain(int argc, const wchar_t* argv[])
 {
+	// IFEO "Debugger" target for blocked stock executables (CLEV-46): must be
+	// handled before the Keyboard object is constructed so a blocked launch
+	// never loads InsydeDCHU.dll or touches hardware — it only logs and exits.
+	for (int i = 1; i < argc; ++i)
+	{
+		if (_wcsicmp(argv[i], L"--stock-blocked") == 0)
+		{
+			return StockBlock::RunBlockedLaunch(argc, argv);
+		}
+	}
+
 	Keyboard keyboard;
 	const auto cmdLines = CommandLine::GetCommandLines(argc, argv);
 

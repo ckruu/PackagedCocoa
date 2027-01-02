@@ -221,7 +221,7 @@
                          dGPU dialog) — only the on-screen OSD popups disappear.
                          Collapsed by default; every action has its own confirm. -->
                     <tk:SettingsExpander Header="Stock OEM software"
-                                         Description="ADVANCED: stop, disable or uninstall the factory-installed Acer Aspire / Clevo Control Center stack. Stash is reversible; Uninstall is not."
+                                         Description="ADVANCED: stop, disable, block or uninstall the factory-installed Acer Aspire / Clevo Control Center stack. Stash fully blocks stock CCC from opening while stashed; Restore undoes it. Uninstall is not reversible."
                                          IsExpanded="False">
                         <tk:SettingsExpander.HeaderIcon>
                             <FontIcon Glyph="&#xE7BA;" />
@@ -243,8 +243,8 @@
                                            TextWrapping="Wrap"
                                            Text="" />
                             </tk:SettingsCard>
-                            <tk:SettingsCard Header="Stash — reversible"
-                                             Description="Stop + disable all stock services, the two telemetry tasks and the FnKey daemon. Fn keys keep working; on-screen OSD popups disappear. Undo via Restore.">
+                            <tk:SettingsCard Header="Stash — reversible full block"
+                                             Description="Stop + disable all stock services, tasks and autostart entries, close every stock process and block stock executables from opening (IFEO launchers + helper watchdog). Fn keys keep working via the standalone engine. Undo via Restore.">
                                 <Button x:Name="OemStashButton" Content="Stash&#x2026;" Click="OemStash_Click" />
                             </tk:SettingsCard>
                             <tk:SettingsCard Header="Stop only — temporary"
@@ -252,7 +252,7 @@
                                 <Button x:Name="OemStopButton" Content="Stop&#x2026;" Click="OemStop_Click" />
                             </tk:SettingsCard>
                             <tk:SettingsCard Header="Restore"
-                                             Description="Re-enable and restart everything Stash turned off, with the exact original start modes.">
+                                             Description="Remove the stock blocks, then re-enable and restart everything Stash turned off, with the exact original start modes.">
                                 <Button x:Name="OemRestoreButton" Content="Restore&#x2026;" Click="OemRestore_Click" />
                             </tk:SettingsCard>
                             <tk:SettingsCard Header="Uninstall — destructive"

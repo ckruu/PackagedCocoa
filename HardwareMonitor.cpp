@@ -219,7 +219,8 @@ namespace Hardware
 	void LogLine(const wchar_t* text)
 	{
 		const std::wstring logPath = HardwareStateDirectory() + L"\\hardware.log";
-		HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ,
+		HANDLE file = CreateFileW(logPath.c_str(), FILE_APPEND_DATA,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 			nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (IS_HANDLE_VALID(file))
 		{

@@ -178,6 +178,7 @@
     <ClInclude Include="Frame.h" />
     <ClInclude Include="FnEventSource.h" />
     <ClInclude Include="HardwareMonitor.h" />
+    <ClInclude Include="StockBlock.h" />
     <ClInclude Include="IAnimation.h" />
     <ClInclude Include="IKeyboard.h" />
     <ClInclude Include="IKeyboardCommunicator.h" />
@@ -212,6 +213,7 @@
     <ClCompile Include="AudioPulse.cpp" />
     <ClCompile Include="FnEventSource.cpp" />
     <ClCompile Include="HardwareMonitor.cpp" />
+    <ClCompile Include="StockBlock.cpp" />
     <ClCompile Include="Keyboard.cpp">
       <FileType>CppCode</FileType>
     </ClCompile>

@@ -134,6 +134,12 @@ namespace ClevoKbGui
             if (ok)
             {
                 var message = $"The '{operation}' operation completed.";
+                if (operation.Equals("stash", StringComparison.OrdinalIgnoreCase))
+                {
+                    message += $" Stock CCC is fully blocked from opening while stashed "
+                        + $"({Services.OemCenterService.StockBlockedExeNames.Length} launchers blocked via IFEO + helper watchdog). "
+                        + "Restore removes every block and re-enables the stock stack.";
+                }
                 if (operation.Equals("restore", StringComparison.OrdinalIgnoreCase))
                 {
                     // The restore path itself (--oem-op restore, UI or CLI) waits
@@ -144,6 +150,7 @@ namespace ClevoKbGui
                     message += reapplied
                         ? $" Post-restore state verified ({detail})."
                         : $" Post-restore state not verified ({detail}); check gui.log.";
+                    message += " Stock blocking removed; services, tasks and autostart entries restored.";
                 }
 
                 ShowInfo(InfoBarSeverity.Success, "Done", message);
@@ -164,23 +171,19 @@ namespace ClevoKbGui
 
     private async void OemStash_Click(object sender, RoutedEventArgs e)
     {
+        var blockedLaunchers = Services.OemCenterService.StockBlockedExeNames.Length;
         var dialog = new ContentDialog
         {
-            Title = "Stash the stock OEM software?",
-            Content = "This STOPS and DISABLES, by name:\n\n"
-                + "\u2022 CCDCHUService (Control Center Hotkey Service)\n"
-                + "\u2022 HKClipSvc (HotKey Clipboard Service)\n"
-                + "\u2022 AcerORDService\n"
-                + "\u2022 AcerDeviceEnablingServiceV2\n"
-                + "\u2022 UEIPSvc (telemetry)\n"
-                + "\u2022 Scheduled tasks: UEIPInvitation, UbtFrameworkService\n"
-                + "\u2022 FnKey.exe (Fn hotkeys/OSD daemon, incl. its autostart chain)\n\n"
-                + "IMPORTANT — hotkey impact: 5 of the 9 Fn hotkeys LOSE their action until Restore "
-                + "(profile cycle Fn+3, Control Center Fn+/, keyboard backlight Fn+*/-/+). "
-                + "The fan toggle (Fn+1) KEEPS working — it is EC firmware-level — and touchpad (F1), "
-                + "camera (F10) and airplane (F11) also keep working. "
-                + "The on-screen OSD popups disappear for all keys until the native replacement ships.\n\n"
-                + "Fully reversible via Restore.",
+            Title = "Stash and fully block the stock OEM software?",
+            Content = "This STOPS and DISABLES the stock Clevo Control Center stack AND blocks it from opening until Restore:\n\n"
+                + "\u2022 Services: CCDCHUService, HKClipSvc, AcerORDService, AcerDeviceEnablingServiceV2, UEIPSvc\n"
+                + "\u2022 Scheduled tasks: UEIPInvitation, UbtFrameworkService (+ any other task pointing at the stock folders)\n"
+                + "\u2022 FnKey.exe and every other running stock process are closed\n"
+                + $"\u2022 {blockedLaunchers} stock launchers get an Image File Execution Options block, so FnKey.exe, CC40.exe, LaunchFnkey.exe, the Start-menu app and the clevofnkey: protocol all fail to open\n"
+                + "\u2022 A helper watchdog (KBInsydeColours.exe, active only while stashed) kills anything that still starts from the stock folders\n"
+                + "\u2022 Other autostart entries pointing at the stock folders are backed up and disabled\n\n"
+                + "PackagedCocoa's standalone Fn engine takes over the Fn keys (OSD pills, backlight, profile, Fn-lock), and the AcpiBridge driver is left untouched. The stock packages stay installed.\n\n"
+                + "Fully reversible via Restore, which removes every block and re-enables the stock stack exactly as recorded.",
             PrimaryButtonText = "Stash",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -228,8 +231,9 @@ namespace ClevoKbGui
         var dialog = new ContentDialog
         {
             Title = "Restore the stock OEM software?",
-            Content = "Re-enables and restarts everything Stash disabled, with the original start modes "
-                + "(restores services, scheduled tasks and the FnKey daemon).",
+            Content = "Removes every Stash block (IFEO executable blockers, the helper watchdog and the backed-up autostart entries) "
+                + "and re-enables and restarts everything Stash disabled, with the original start modes "
+                + "(restores services, scheduled tasks, autostart entries and the FnKey daemon).",
             PrimaryButtonText = "Restore",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
