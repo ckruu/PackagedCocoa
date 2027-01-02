@@ -1540,8 +1540,9 @@ namespace ClevoKbGui
             "home" => 0,
             "effects" => 1,
             "battery" => 2,
-            "external" => 3,
-            "settings" => 4,
+            "flexikey" => 3,
+            "external" => 4,
+            "settings" => 5,
             _ => 0,
         };
 
@@ -1550,6 +1551,7 @@ namespace ClevoKbGui
             "home" => typeof(HomePage),
             "external" => typeof(ExternalPage),
             "battery" => typeof(BatteryPage),
+            "flexikey" => typeof(FlexikeyPage),
             "settings" => typeof(SettingsPage),
             _ => typeof(EffectsPage),
         };

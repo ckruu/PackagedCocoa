@@ -168,7 +168,7 @@ namespace UiaCom
 # so every size runs against a FRESH app instance: launch, resize, then visit
 # each page once — every page's first layout happens at the measured size.
 # ---------------------------------------------------------------------------
-$pages = @('Home', 'Built-in Keyboard', 'Power', 'External Keyboard', 'Settings')
+$pages = @('Home', 'Built-in Keyboard', 'Power', 'Flexikey', 'External Keyboard', 'Settings')
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 
 if ($SingleSize -and $SingleSize.Count -eq 2) {
@@ -202,6 +202,7 @@ $pageTitles = @{
     'Home'              = 'Home'
     'Built-in Keyboard'  = 'Built-in Keyboard'
     'Power'             = 'Power'
+    'Flexikey'          = 'Flexikey'
     'External Keyboard' = 'External Keyboard'
     'Settings'          = 'Settings'
 }

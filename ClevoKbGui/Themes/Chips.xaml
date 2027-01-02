@@ -1848,4 +1848,106 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- ======================= Flexikey (Jan 2) ======================= -->
+    <!-- Keycap toggle of the Flexikey keyboard preview (Controls/FlexikeyKeyboard):
+         4px-radius keycaps in the Fluent control fill, hover/pressed wash,
+         checked = accent fill (the selected key) with on-accent legend. -->
+    <Style x:Key="FlexiKeycapToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Padding" Value="2" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid x:Name="RootGrid"
+                          CornerRadius="4"
+                          Padding="{TemplateBinding Padding}"
+                          Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                          BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                          BorderThickness="1">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        <Setter Target="KeyContent.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
+                                        <Setter Target="KeyContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="RootGrid.BorderBrush" Value="{ThemeResource AccentFillColorTertiaryBrush}" />
+                                        <Setter Target="KeyContent.Foreground" Value="{ThemeResource TextOnAccentFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="KeyContent"
+                                          Content="{TemplateBinding Content}"
+                                          Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Assigned-key accent dot on the Flexikey keycaps (Controls/FlexikeyKeyboard). -->
+    <Style x:Key="FlexiKeyDotStyle" TargetType="Ellipse">
+        <Setter Property="Width" Value="6" />
+        <Setter Property="Height" Value="6" />
+        <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+
+    <!-- Flexikey body rows: 14 Regular secondary (labels, notes, values) and
+         12 Regular secondary (captions, hints) — theme-aware counterparts to
+         inline {ThemeResource TextFillColorSecondaryBrush} TextBlocks. -->
+    <Style x:Key="FlexiBodySecondaryTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="FlexiCaptionTextStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <!-- 16px secondary list-row icon (Flexikey assigned keys / mouse macros). -->
+    <Style x:Key="FlexiIconStyle" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <!-- 1px divider between rows inside the Flexikey list cards (CardStrokeColorDefaultBrush). -->
+    <Style x:Key="FlexiRowDividerStyle" TargetType="Border">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+    </Style>
 </ResourceDictionary>

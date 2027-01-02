@@ -130,6 +130,11 @@
                         <FontIcon Glyph="&#xE945;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="FlexikeyNavItem" Content="Flexikey" Tag="flexikey">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE92E;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <!-- Separator + group title render only while the pane is open -->
                 <NavigationViewItemSeparator />
                 <NavigationViewItemHeader Content="External devices" />

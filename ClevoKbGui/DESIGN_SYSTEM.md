@@ -1243,3 +1243,62 @@ VCP features, named profiles, tray-icon mouse-wheel brightness, monitor hide/bla
 light-sensor "LightSwitch", CLI (`PowerDisplay.Cli` + IPC pipe), telemetry, crash
 recovery. This panel reports `caps=BCV` only, so input source / power state / colour
 temperature would have nothing to drive anyway.
+
+## 17. Flexikey page (Jan 2) — CC40 Flexikey port, Wave 1 UI shell
+
+New top-level page (`FlexikeyPage.xaml/.cs`) reachable from the NavigationView item
+**Flexikey** (tag `flexikey`, `FlexikeyNavItem`, glyph **E92E** keyboard-with-keys)
+between Power and the External devices group. PageIndex: home 0, effects 1, battery 2,
+flexikey 3, external 4, settings 5. Built from `PageShell` + `SectionCard` + the shared
+Chips.xaml styles only; no per-page Style definitions. Data comes from the Wave 1
+placeholder `Services/FlexikeyModels.cs` (`FlexikeyService`); every mutator carries a
+`TODO(Wave 2)` hook and the page renders only from `FlexikeyService.State`, so Wave 2
+swaps the service bodies for the real engine without touching the layout.
+
+### Files
+
+- `FlexikeyPage.xaml` / `FlexikeyPage.xaml.cs` — the page (views, editor, lists).
+- `Controls/FlexikeyKeyboard.cs` — `FlexikeyKeyCatalog` (built-in layout → stable key
+  ids `k0..k101`, human labels) + `FlexikeyKeyboard` interactive key grid.
+- `Services/FlexikeyModels.cs` — `FlexikeyActionType` (None/ExpressKey/ExpressText/
+  Disable), `FlexikeyAssignment`, `FlexikeyProfile`, `FlexikeyKeyStat`,
+  `FlexikeyMouseMacro`, `FlexikeyState`, `FlexikeyService` (placeholder state:
+  Profile1/Profile0 with sample assignments, 12 key stats, 2 mouse macros).
+- `Themes/Chips.xaml` — "Flexikey (Jan 2)" block: `FlexiKeycapToggleStyle`,
+  `FlexiKeyDotStyle`, `FlexiBodySecondaryTextStyle` (14 Regular secondary),
+  `FlexiCaptionTextStyle` (12 Regular secondary), `FlexiIconStyle` (16 secondary),
+  `FlexiRowDividerStyle` (1px `CardStrokeColorDefaultBrush`).
+
+### Page structure
+
+| Block | Recipe |
+|---|---|
+| Enable card | `SectionCard` row: `CardIcon` E92E · title "Enable Flexikey" `TileTitleTextBlockStyle` 16 Regular · caption 12 `FlexiCaptionTextStyle` "Use Fn+Backspace to enable or disable Flexikey" · `ToggleSwitch` right (OnContent/OffContent empty) |
+| Views | `SelectorBar` `ViewSelector`: Keyboard Macro · Statistics · Mouse Macro (`SelectorBarItem`; `KeyboardMacroView`/`StatisticsView`/`MouseMacroView` StackPanels toggle Visibility; switching views calls `PageShell.ScrollToTop()`) |
+| Profile card | `SectionCard` Grid [Auto "Profile" 14 secondary · `tk:WrapPanel` of pills · toolbar]: pills are `HomeSegmentToggleStyle` ToggleButtons Padding 16,0 MinWidth 88, 14px label, checked = accent; toolbar = `GhostIconButton` + `InlineIcon`: E710 new, E70F rename, E74D delete (disabled at 1 profile), 1×20 divider, E8B5 import, E8C5 export. Add/rename use a `ContentDialog` with a `TextBox`; delete confirms with a `ContentDialog`. |
+| Keyboard section | header 16 SemiBold "Keyboard" + `SectionCard`: caption row ("Select a key to edit its Flexikey assignment" + accent-dot "Assigned" legend; second caption "Scroll sideways to see all keys" appears only while `FlexikeyKeyboard.IsOverflowing`) + `FlexikeyKeyboard` |
+| `FlexikeyKeyboard` | Built-in layout (`Assets/keyboard-builtin.json`, 102 keys, 18.84u × 5.57u) drawn on a Canvas at Unit 53.5 (1008×298 + 4 pad) inside a `Viewbox`. Each key = `ToggleButton` with `FlexiKeycapToggleStyle` (radius 4, `ControlFillColorSecondaryBrush` resting, hover Tertiary, pressed Default, checked = accent fill + on-accent legend); legend 12px (base legend of shifted pairs, "Caps Lock"/"Num Lock" wrap, Win/Copilot/Space labels). Assigned keys carry a 6px accent dot top-right (`FlexiKeyDotStyle`); the selected key is accent-filled and hides its dot. Viewbox width = max(860, card inner width) inside a horizontal `ScrollViewer`: fits 1:1 at ≥860, scrolls sideways (scrollbar visible + hint) below — 1002 window fits (874), 880 (752) and 700 (572) scroll; vertical wheel bubbles to the page scroller. `SetSelectedKey` / `SetAssignedKeys` / `KeyClicked` / `OverflowChanged`. |
+| Key assignment editor | header 16 SemiBold + `SectionCard`. Empty state: E92E 24, "No key selected" 14 SemiBold, caption 12. Editor: `KeyCap` chip (Height 32, 14 SemiBold) + "Key X" 14 SemiBold + status caption ("Not assigned" / "Assigned · Express Key → Y" / "Assigned · Express Text" / "Assigned · Disable") + remove `GhostIconButton` E74D (enabled only when assigned). Row "Action type" 14 secondary + `HomeSegmentToggleStyle` segments Express Key / Express Text / Disable (Padding 14,0). Type panels: Express Key → `ComboBox` "Target key" (MinWidth 220, MaxWidth 340, all 102 keys); Express Text → `TextBox` MaxLength 128; Disable → E711 + "Pressing this key will do nothing." Bottom-right: Revert (visible when dirty) + Apply (`AccentButtonStyle`, enabled when the draft is valid and dirty). |
+| Assigned keys | header 16 SemiBold + count caption ("4 keys"); `SectionCard` Padding 0 with rows Padding 16,10 ColumnSpacing 12: key chip column 112 (`KeyCap` Height 26 MinWidth 44, 12px) · value 14 SemiBold + type caption 12 · edit E70F / delete E74D `GhostIconButton`; 1px `FlexiRowDividerStyle` between rows; sorted by keyboard order; empty state E71D "No keys assigned in this profile". |
+| Statistics | header 16 SemiBold + Reset button (E777, `AutomationId ResetStatisticsButton`); summary `SectionCard` 3 columns (caption 12 + `SubtitleTextBlockStyle` 20 SemiBold): Total presses / Keys tracked / Most used key; list card Padding 0 rows: key chip column 96 (`KeyCap` MinWidth 44) · `Controls/MetricBar` (Value = count / max × 100) · count 14 SemiBold right; empty state E9D9 when total = 0 (Reset disabled). |
+| Mouse Macro | header 16 SemiBold + Record (`AccentButtonStyle`, E7C8, `AutomationId RecordMacroButton`); list card Padding 0 rows: E962 16 (`FlexiIconStyle`) · name 14 SemiBold + summary caption 12 · duration 14 secondary · play E768 / delete E74D `GhostIconButton`; empty state E962 "No mouse macros yet". Record adds a placeholder macro row; play/import/export show the InfoBar "Flexikey engine not connected". |
+
+### Icons (Segoe Fluent Icons [S6])
+
+Nav/page **E92E**; enable/toolbar **E710** add, **E70F** edit, **E74D** delete, **E8B5** import,
+**E8C5** export; editor **E711** disable note; statistics **E777** reset, **E9D9** empty;
+mouse **E962** mouse/empty, **E7C8** record, **E768** play; assigned empty **E71D**.
+
+### Placeholder behaviour / Wave 2 hooks
+
+`FlexikeyService`: `SetEnabled`, `SaveAssignment`, `RemoveAssignment`, `AddProfile`,
+`RenameProfile`, `RemoveProfile`, `ResetStatistics`, `AddPlaceholderMouseMacro`,
+`DeleteMouseMacro`, `ExportProfileJson` — each marked `TODO(Wave 2)`. Key ids are
+placeholder layout indices (`k0..k101`) until the scancode table lands
+(`FlexikeyKeyCatalog` TODO). Page logs `flexikey: ...` lines to `gui.log`.
+
+### Verification
+
+Renders in `renders/CLEV-35/`: 30 view renders (5 sizes × 3 views × dark/light), 12
+editor-state renders (dark/light), empty states (statistics/mouse/assigned). Alignment
+gate: `Tools/Verify-PageAlignment.ps1` now includes `Flexikey` in `$pages`/`$pageTitles`.
