@@ -672,6 +672,54 @@ namespace ClevoKbGui
             Nav.RenderTransform = null;
             App.Log($"splash: reveal complete +{App.StartupClock.ElapsedMilliseconds}ms");
             ScheduleFlyoutWarmup();
+            ScheduleOsdWarmup();
+        }
+
+        private bool _osdWarmupScheduled;
+
+        /// <summary>
+        /// Pre-warms the OSD surface shortly after the shell is up: creates the
+        /// configured material's window, lets the backdrop attach and measures
+        /// a sample pill while parked off-screen, so the first key press after
+        /// launch does not pay the 150-460 ms window + backdrop cost (the
+        /// surface is kept for the app's lifetime after a first pill anyway).
+        /// </summary>
+        private void ScheduleOsdWarmup()
+        {
+            if (_osdWarmupScheduled || _osdService is null)
+            {
+                return;
+            }
+            _osdWarmupScheduled = true;
+            try
+            {
+                var t = DispatcherQueue.CreateTimer();
+                t.Interval = TimeSpan.FromMilliseconds(250);
+                t.IsRepeating = false;
+                t.Tick += (_, _) =>
+                {
+                    try
+                    {
+                        var state = State;
+                        if (!state.OsdEnabled)
+                        {
+                            App.Log("osd: warmup skipped (OSD disabled)");
+                            return;
+                        }
+                        _osd ??= new OsdWindow();
+                        _ = _osd.Warm(state.OsdStyle, state.OsdBackdrop, state.OsdPosition, state.OsdAnimation);
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log("osd warmup FAILED: " + ex);
+                    }
+                };
+                t.Start();
+            }
+            catch (Exception ex)
+            {
+                App.Log("osd warmup schedule failed: " + ex.Message);
+            }
         }
 
         /// <summary>

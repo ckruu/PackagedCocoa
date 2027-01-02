@@ -34,6 +34,32 @@ namespace ClevoKbGui
         /// </summary>
         public Task ShowPill(Pill pill, string style, string backdrop, string position, string animation)
         {
+            var surface = SurfaceFor(backdrop);
+            if (!ReferenceEquals(_current, surface))
+            {
+                _current?.DismissNow();
+                _current = surface;
+            }
+            return surface.ShowPill(pill, style, position, animation);
+        }
+
+        /// <summary>
+        /// Pre-warms the surface of the configured material at startup: creates
+        /// the window, lets the backdrop attach and measures a sample pill while
+        /// parked off-screen, so the first real pill does not pay the 150-460 ms
+        /// window creation + backdrop attach cost. The surface is kept for the
+        /// app's lifetime anyway (same as after a first pill), so steady-state
+        /// memory is unchanged - only the allocation moves earlier.
+        /// </summary>
+        public Task Warm(string style, string backdrop, string position, string animation)
+        {
+            var surface = SurfaceFor(backdrop);
+            _current ??= surface;
+            return surface.Warm(style, position, animation);
+        }
+
+        private OsdSurface SurfaceFor(string backdrop)
+        {
             string material = backdrop is "mica" or "micaAlt" or "none" ? backdrop : "acrylic";
             if (!_surfaces.TryGetValue(material, out var surface))
             {
@@ -41,12 +67,7 @@ namespace ClevoKbGui
                 surface = new OsdSurface(material);
                 _surfaces[material] = surface;
             }
-            if (!ReferenceEquals(_current, surface))
-            {
-                _current?.DismissNow();
-                _current = surface;
-            }
-            return surface.ShowPill(pill, style, position, animation);
+            return surface;
         }
 
         /// <summary>Closes every surface. The app keeps them for its lifetime; this is for tests and teardown.</summary>

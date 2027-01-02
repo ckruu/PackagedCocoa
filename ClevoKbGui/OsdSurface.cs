@@ -34,14 +34,17 @@ namespace ClevoKbGui
     /// above the taskbar, a 1px light border with the standard DWM shadow,
     /// a 20px icon with a 14px Medium label, and an accent underline.
     ///
-    /// Motion ("Windows 11" style) was measured frame by frame off real
-    /// Windows 11 OSD recordings: the pill never fades or scales. It is
-    /// opaque from its first visible frame, rises from fully hidden behind
-    /// the taskbar (305 ms, cubic-bezier 0, 0.46, 0.39, 1), holds, then
-    /// sinks back behind the taskbar (140 ms, cubic-bezier 0.70, 0.20, 0.85,
-    /// 0.25). The window therefore sits directly below the taskbar in
-    /// z-order, so the taskbar masks it during both slides. The "Fade" style
-    /// is a plain 200 ms alpha fade in and out of the whole window.
+    /// Motion ("Windows 11" style): the pill never fades or scales and is
+    /// opaque from its first visible frame. A fresh show keeps the window
+    /// parked off-screen while the new content is laid out and committed,
+    /// then moves it straight to the rest position (with a subtle 12 px,
+    /// 120 ms rise, cubic-bezier 0, 0.46, 0.39, 1) - the stock OSD has no
+    /// entrance animation, and the old hidden-behind-the-taskbar arm hold +
+    /// 305 ms slide delayed every fresh show by 100-150 ms to first visible
+    /// pixel. It holds, then sinks back behind the taskbar (140 ms,
+    /// cubic-bezier 0.70, 0.20, 0.85, 0.25) unchanged; the window sits
+    /// directly below the taskbar in z-order during the exit. The "Fade"
+    /// style is a plain 200 ms alpha fade in and out of the whole window.
     ///
     /// The window hugs its content (the system's 136px minimum track width
     /// is lifted), and grows and shrinks from its anchor: a left anchor
@@ -64,15 +67,24 @@ namespace ClevoKbGui
         /// </summary>
         private Microsoft.UI.Xaml.Media.SystemBackdrop? _systemBackdrop;
 
-        private const double SlideInMs = 305;
-        private const double SlideOutMs = 140;
+        private const double SlideInMs = 120;     // subtle rise from the rest position
+        private const double SlideOutMs = 140;    // exit: sink behind the taskbar (unchanged)
         private const double FadeMs = 200;
         private const int HoldMs = 2000;
         private const int IndicatorMs = 200;      // state-change width/opacity sweep
         private const double EdgeMarginDp = 16;   // FluentFlyout GetFinalPosition inset
         private const double BottomGapDp = 15;    // real OSD: pill bottom to taskbar top
+        private const double EntranceRiseDp = 12; // fresh show starts fully visible, 12 px low
         private const double IndicatorOnWidth = 64;
         private const double IndicatorOffWidth = 40;
+
+        // Fresh-show content commit: the window stays parked off-screen for
+        // 2 compositor frames (the old Arm hold protected the same 1-2 frame
+        // WinUI commit latency, but at the cost of showing the window half
+        // hidden for ~66 ms first). Bounded so a stalled compositor can never
+        // hold the pill back indefinitely.
+        private const int ContentFrames = 2;
+        private const int ContentMaxMs = 64;
 
         private static readonly Ease SlideInEase = new(0.0, 0.459, 0.387, 1.0);
         private static readonly Ease SlideOutEase = new(0.70, 0.20, 0.85, 0.25);
@@ -97,14 +109,12 @@ namespace ClevoKbGui
         // Geometry (screen px) and motion state.
         private string _anchor = "bottom-center";
         private string _animation = "win11";
-        private int _w, _h, _x, _yRest, _yStart;
+        private int _w, _h, _x, _yRest, _yEnter, _yHidden;
         private bool _visible;        // a pill is on screen (entering or holding)
         private bool _moving;         // an entrance or exit animation is in flight
         private bool _goingOut;
         private bool _everShown;      // the XAML window has been shown at least once
-        private bool _arming;         // entrance is held out of sight until fresh content is on screen
-        private int _armTicks;
-        private double _armUntil;
+        private bool _warmed;         // pre-warmed at startup (Warm)
         private double _motionStart, _motionDuration;
         private bool _layered;        // XAML window carries WS_EX_LAYERED (fade style)
         private int _version;         // invalidates in-flight async shows
@@ -214,8 +224,12 @@ namespace ClevoKbGui
         /// <summary>
         /// Shows ONE pill. If a pill is already on screen it is replaced in
         /// place (content swap, resize to the new content, re-anchor, indicator
-        /// sweep, timer reset); otherwise the entrance plays. Safe to call
-        /// without awaiting; faults are logged, never thrown.
+        /// sweep, timer reset); otherwise the fresh-show path runs: the window
+        /// stays parked off-screen while the new content is laid out and
+        /// committed (2 compositor frames, bounded), then appears directly at
+        /// the rest position (12 px rise over 120 ms) instead of being held
+        /// hidden behind the taskbar. Safe to call without awaiting; faults are
+        /// logged, never thrown.
         /// </summary>
         public async Task ShowPill(Pill pill, string style, string position, string animation)
         {
@@ -234,7 +248,7 @@ namespace ClevoKbGui
                     // x may change.
                     if (host)
                     {
-                        var rendered = await RenderPillAsync();
+                        var rendered = await GetRenderedPillAsync(pill, style);
                         if (version != _version)
                         {
                             return;
@@ -249,10 +263,6 @@ namespace ClevoKbGui
                         MoveView(ViewY());
                     }
                     PlayIndicator(pill.Accent);
-                    if (_arming)
-                    {
-                        ReArm();   // the content changed again while still out of sight
-                    }
                     StartHideTimer();
                     return;
                 }
@@ -261,8 +271,8 @@ namespace ClevoKbGui
                 StopMotion();
                 HideView();
 
-                // A fade-in starts invisible; the slide starts hidden behind
-                // the taskbar (or above the screen edge).
+                // A fade-in starts invisible; the slide starts 12 px below the
+                // rest position, fully visible from the first frame.
                 _viewAlpha = _animation == "fade" ? 0 : 1;
 
                 if (host)
@@ -273,7 +283,7 @@ namespace ClevoKbGui
                         return;
                     }
                     PlayIndicator(pill.Accent);
-                    var rendered = await RenderPillAsync();
+                    var rendered = await GetRenderedPillAsync(pill, style);
                     if (version != _version)
                     {
                         return;
@@ -281,11 +291,10 @@ namespace ClevoKbGui
                     SetHostPixels(rendered.W, rendered.H, rendered.Pixels);
                     FitGeometry(rendered.W, rendered.H);
                     ShowHost();
-                    App.Log($"osd: show mode=none size={_w}x{_h} at {_x},{_yRest} start={_yStart} anim={_animation}");
+                    App.Log($"osd: show mode=none size={_w}x{_h} at {_x},{_yRest} start={_yEnter} anim={_animation}");
                 }
                 else
                 {
-                    FitToContent();
                     if (_animation == "fade")
                     {
                         EnableWindowFade();
@@ -294,35 +303,50 @@ namespace ClevoKbGui
                     {
                         DisableWindowFade();
                     }
-                    ShowXamlWindow();
-                    // One correction pass now that XamlRoot has a live scale
-                    // (the window is still out of sight, so a resize here is
-                    // invisible). On the very first show XamlRoot only comes
-                    // alive after AppWindow.Show(), and its RasterizationScale
-                    // can trail the move onto the monitor by a frame, so wait
-                    // for it instead of reading the stale 1.0.
-                    for (var i = 0; i < 8 && _chrome.XamlRoot is null; i++)
+
+                    // Lay out / resize while the window is still parked
+                    // off-screen, so a resize is invisible.
+                    FitToContent();
+
+                    if (!_everShown)
                     {
-                        await Task.Delay(16);
-                        if (version != _version)
+                        // First show without pre-warm: XamlRoot only comes
+                        // alive after AppWindow.Show(), and its RasterizationScale
+                        // can trail the move onto the monitor by a frame, so
+                        // wait for it instead of reading the stale 1.0.
+                        ShowParked();
+                        for (var i = 0; i < 8 && _chrome.XamlRoot is null; i++)
                         {
-                            return;
+                            await Task.Delay(16);
+                            if (version != _version)
+                            {
+                                return;
+                            }
+                        }
+                        var scale = Scale;
+                        var (w, h) = MeasureNatural();
+                        if ((w, h) != (_w, _h))
+                        {
+                            App.Log($"osd: fit corrected {_w}x{_h} -> {w}x{h} (scale {scale:F2})");
+                            FitToContent();
                         }
                     }
-                    await Task.Delay(32);
-                    if (version != _version)
+
+                    // Wait for the new content to reach the compositor while
+                    // the window is still off-screen: a WinUI window commits
+                    // new content 1-2 frames after it changes, and showing the
+                    // old pill for even one frame is what the old arm hold
+                    // protected against. Bounded so a stalled compositor can
+                    // never hold the pill back indefinitely.
+                    var waited = _clock.Elapsed.TotalMilliseconds;
+                    if (!await WaitForContentAsync(version, ContentFrames, ContentMaxMs))
                     {
                         return;
                     }
-                    var scale = Scale;
-                    var (w, h) = MeasureNatural();
-                    if ((w, h) != (_w, _h))
-                    {
-                        App.Log($"osd: fit corrected {_w}x{_h} -> {w}x{h} (scale {scale:F2})");
-                        FitToContent();
-                        ShowXamlWindow();
-                    }
-                    App.Log($"osd: show vis={AppWindow.IsVisible} mode={_material} size={AppWindow.Size.Width}x{AppWindow.Size.Height} at {_x},{_yRest} start={_yStart} anim={_animation} scale={Scale:F2}");
+                    var waitMs = _clock.Elapsed.TotalMilliseconds - waited;
+
+                    ShowXamlWindow();
+                    App.Log($"osd: show vis={AppWindow.IsVisible} mode={_material} size={AppWindow.Size.Width}x{AppWindow.Size.Height} at {_x},{_yRest} start={_yEnter} anim={_animation} scale={Scale:F2} wait={waitMs:0}ms");
                 }
 
                 _visible = true;
@@ -334,6 +358,99 @@ namespace ClevoKbGui
                 App.Log("osd: show FAILED: " + ex);
             }
         }
+
+        /// <summary>
+        /// Startup pre-warm: creates the window at the park point, lets its
+        /// backdrop attach and measures a sample pill, then leaves the window
+        /// parked off-screen. Removes the 150-460 ms first-pill outlier (window
+        /// creation + acrylic attach + first layout). Bails out if a real pill
+        /// starts showing while the warm-up is still waiting.
+        /// </summary>
+        internal async Task Warm(string style, string position, string animation)
+        {
+            if (_warmed || _visible || _closingForGood)
+            {
+                return;
+            }
+            _warmed = true;
+            int version = _version;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                _anchor = position;
+                _animation = animation == "fade" ? "fade" : "win11";
+                SetContent(WarmPill, style);
+
+                if (IsHostMode)
+                {
+                    await EnsureXamlRootAsync();
+                    if (version != _version || _visible)
+                    {
+                        return;
+                    }
+                    EnsureHost();
+                    PlayIndicator(WarmPill.Accent);
+                    var rendered = await GetRenderedPillAsync(WarmPill, style);
+                    if (version != _version || _visible)
+                    {
+                        return;
+                    }
+                    SetHostPixels(rendered.W, rendered.H, rendered.Pixels);
+                    FitGeometry(rendered.W, rendered.H);
+                    HideHost();
+                }
+                else
+                {
+                    FitToContent();
+                    ShowParked();
+                    for (var i = 0; i < 16 && _chrome.XamlRoot is null; i++)
+                    {
+                        await Task.Delay(16);
+                        if (version != _version || _visible)
+                        {
+                            return;
+                        }
+                    }
+                    // Give the system backdrop time to attach and the first
+                    // layout pass time to settle before measuring.
+                    await Task.Delay(120);
+                    if (version != _version || _visible)
+                    {
+                        return;
+                    }
+                    await WaitFramesAsync(2, 200);
+                    if (version != _version || _visible)
+                    {
+                        return;
+                    }
+                    var (w, h) = MeasureNatural();
+                    if ((w, h) != (_w, _h))
+                    {
+                        FitToContent();
+                    }
+                    HideView();
+                }
+
+                App.Log($"osd: warmed {_material} in {sw.ElapsedMilliseconds} ms (size {_w}x{_h} at {_x},{_yRest}, scale {Scale:F2})");
+            }
+            catch (Exception ex)
+            {
+                App.Log("osd: warm FAILED: " + ex);
+                try
+                {
+                    if (version == _version && !_visible)
+                    {
+                        HideView();
+                    }
+                }
+                catch
+                {
+                    // Best effort only.
+                }
+            }
+        }
+
+        private static readonly Pill WarmPill = new("preview_on", "\uEC4A", "Fan Maximum", "Fan Max", true);
 
         /// <summary>
         /// Takes a pill off this surface at once, with no exit motion. Used
@@ -589,12 +706,16 @@ namespace ClevoKbGui
             _yRest = top
                 ? work.Y + margin
                 : work.Y + work.Height - bottomGap - _h;
-            // Start fully hidden: top anchors slide down from above the
-            // screen edge, bottom anchors rise from behind the taskbar.
-            _yStart = top ? work.Y - _h : work.Y + work.Height;
+            // Entrance starts 12 px low, fully visible above the taskbar
+            // (never hidden); the exit still sinks all the way behind the
+            // taskbar (top anchors: off the top edge).
+            var rise = (int)Math.Round(EntranceRiseDp * scale);
+            _yEnter = _yRest + rise;
+            _yHidden = top ? work.Y - _h : work.Y + work.Height;
 
             _x = Math.Clamp(_x, work.X, work.X + Math.Max(0, work.Width - _w));
             _yRest = Math.Clamp(_yRest, work.Y, work.Y + Math.Max(0, work.Height - _h));
+            _yEnter = Math.Clamp(_yEnter, work.Y, work.Y + Math.Max(0, work.Height - _h));
         }
 
         // ---------------------------------------------------------------- motion
@@ -602,68 +723,30 @@ namespace ClevoKbGui
         /// <summary>Where the top edge is right now, for re-anchoring mid-flight.</summary>
         private int CurrentY()
         {
-            if (_animation != "win11" || !_moving || _arming)
+            if (_animation != "win11" || !_moving)
             {
-                return _animation == "win11" ? _yStart : _yRest;
+                return _yRest;
             }
             double p = MotionProgress();
             double eased = _goingOut ? SlideOutEase[p] : SlideInEase[p];
             return (int)Math.Round(_goingOut
-                ? _yRest + (_yStart - _yRest) * eased
-                : _yStart + (_yRest - _yStart) * eased);
+                ? _yRest + (_yHidden - _yRest) * eased
+                : _yEnter + (_yRest - _yEnter) * eased);
         }
 
         /// <summary>
         /// Where an in-place update leaves the view. While an entrance is in
-        /// flight that is the animated position (still out of sight during
-        /// the hold); once the entrance is over it is the rest position. An
-        /// update must never send a pill that is on screen back to the start:
-        /// CurrentY alone reports the start point whenever nothing is moving,
-        /// which hid the Windows 11 style pill for the rest of a burst of key
-        /// presses (the first update after the entrance finished tucked it
-        /// back behind the taskbar).
+        /// flight that is the animated position; once the entrance is over it
+        /// is the rest position. An update must never send a pill that is on
+        /// screen back to the start: CurrentY alone reports the start point
+        /// whenever nothing is moving, which hid the Windows 11 style pill for
+        /// the rest of a burst of key presses (the first update after the
+        /// entrance finished tucked it back behind the taskbar).
         /// </summary>
         private int ViewY() => _moving ? CurrentY() : _yRest;
 
         private double MotionProgress() =>
             Math.Clamp((_clock.Elapsed.TotalMilliseconds - _motionStart) / _motionDuration, 0, 1);
-
-        /// <summary>
-        /// Holds an entrance out of sight for a few compositor frames. A
-        /// WinUI window only puts new content on screen one or two frames
-        /// after it changes; without this hold the previous pill's pixels
-        /// would slide in first. The transparent host needs no hold: its
-        /// bitmap is presented in one call.
-        ///
-        /// The hold is bounded. It ends once the frames have been seen and
-        /// the minimum time has passed, and at the deadline at the latest,
-        /// even when frames are slow (a loaded GPU). A content change during
-        /// the hold waits for fresh pixels again but cannot move the
-        /// deadline: the first version restarted the whole hold on every
-        /// change, so under a stream of key presses with slow frames the
-        /// pill stayed out of sight for the entire burst.
-        /// </summary>
-        private void Arm()
-        {
-            _arming = !IsHostMode;
-            _armTicks = IsHostMode ? 0 : (_everShown ? ArmFrames : ArmFramesFirstShow);
-            _armUntil = _clock.Elapsed.TotalMilliseconds + (IsHostMode ? 0 : (_everShown ? ArmMinMs : ArmMinMsFirstShow));
-            _armDeadline = _armUntil + ArmMaxMs;
-        }
-
-        /// <summary>The content changed again during the hold: wait for fresh pixels again, inside the same deadline.</summary>
-        private void ReArm()
-        {
-            _armTicks = _everShown ? ArmFrames : ArmFramesFirstShow;
-            _armUntil = Math.Max(_armUntil, _clock.Elapsed.TotalMilliseconds + ArmMinMs);
-        }
-
-        private const int ArmFrames = 3;
-        private const int ArmFramesFirstShow = 6;
-        private const double ArmMinMs = 45;
-        private const double ArmMinMsFirstShow = 90;
-        private const double ArmMaxMs = 150;
-        private double _armDeadline;
 
         /// <summary>
         /// Test seam for the OSD harness only: when greater than 1, the
@@ -680,11 +763,6 @@ namespace ClevoKbGui
             _motionDuration = _animation == "win11"
                 ? (goingOut ? SlideOutMs : SlideInMs)
                 : FadeMs;
-            _arming = false;
-            if (!goingOut)
-            {
-                Arm();
-            }
             _moving = true;
             CompositionTarget.Rendering -= OnRendering;
             CompositionTarget.Rendering += OnRendering;
@@ -693,7 +771,6 @@ namespace ClevoKbGui
         private void StopMotion()
         {
             _moving = false;
-            _arming = false;
             CompositionTarget.Rendering -= OnRendering;
         }
 
@@ -706,29 +783,6 @@ namespace ClevoKbGui
 
             if (RenderingTickStride > 1 && (++_frame % RenderingTickStride) != 0)
             {
-                return;
-            }
-
-            if (_arming)
-            {
-                // Stay at the start point (behind the taskbar, or at alpha 0).
-                if (_animation == "win11")
-                {
-                    MoveView(_yStart);
-                }
-                else
-                {
-                    _viewAlpha = 0;
-                    ApplyViewAlpha();
-                }
-                double now = _clock.Elapsed.TotalMilliseconds;
-                if ((_armTicks-- > 0 || now < _armUntil) && now < _armDeadline)
-                {
-                    return;
-                }
-                _arming = false;
-                _armTicks = 0;
-                _motionStart = now;
                 return;
             }
 
@@ -750,6 +804,61 @@ namespace ClevoKbGui
                 {
                     HideView();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Waits for the new content to reach the compositor (a few
+        /// CompositionTarget.Rendering ticks, bounded) while the window is
+        /// still parked off-screen. Returns false when a newer show replaced
+        /// this one in the meantime.
+        /// </summary>
+        private async Task<bool> WaitForContentAsync(int version, int ticks, int timeoutMs)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int seen = 0;
+            void OnTick(object? sender, object e)
+            {
+                if (++seen >= ticks)
+                {
+                    CompositionTarget.Rendering -= OnTick;
+                    tcs.TrySetResult(true);
+                }
+            }
+
+            CompositionTarget.Rendering += OnTick;
+            using var cts = new CancellationTokenSource();
+            var delay = Task.Delay(timeoutMs, cts.Token);
+            var winner = await Task.WhenAny(tcs.Task, delay);
+            cts.Cancel();
+            if (winner != tcs.Task)
+            {
+                CompositionTarget.Rendering -= OnTick;
+            }
+            return version == _version;
+        }
+
+        private static async Task WaitFramesAsync(int ticks, int timeoutMs)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int seen = 0;
+            void OnTick(object? sender, object e)
+            {
+                if (++seen >= ticks)
+                {
+                    CompositionTarget.Rendering -= OnTick;
+                    tcs.TrySetResult(true);
+                }
+            }
+
+            CompositionTarget.Rendering += OnTick;
+            using var cts = new CancellationTokenSource();
+            var delay = Task.Delay(timeoutMs, cts.Token);
+            var winner = await Task.WhenAny(tcs.Task, delay);
+            cts.Cancel();
+            if (winner != tcs.Task)
+            {
+                CompositionTarget.Rendering -= OnTick;
             }
         }
 
@@ -781,26 +890,21 @@ namespace ClevoKbGui
         }
 
         /// <summary>
-        /// Brings the XAML window to the entrance start: directly below the
-        /// taskbar in the topmost band, without activating. Between pills the
-        /// window stays alive far off-screen (see HideView): a window that is
-        /// hidden and shown again keeps its stale last frame on screen for
-        /// about 100 ms, long enough for the previous pill to slide in first.
+        /// Brings the XAML window on screen at the entrance position (12 px
+        /// below rest, fully visible) or the rest position for a fade, directly
+        /// below the taskbar in the topmost band, without activating. Between
+        /// pills the window stays alive far off-screen (see HideView): a window
+        /// that is hidden and shown again keeps its stale last frame on screen
+        /// for about 100 ms, long enough for the previous pill to show first.
         /// </summary>
         private void ShowXamlWindow()
         {
-            int y = _animation == "win11" ? _yStart : _yRest;
-            var taskbar = FindWindowW("Shell_TrayWnd", null);
-            var (parkX, parkY) = ParkPoint();
-            SetWindowPos(_hwnd, HWND_TOPMOST, parkX, parkY, _w, _h, SWP_NOACTIVATE | (_everShown ? 0 : SWP_SHOWWINDOW));
             if (!_everShown)
             {
-                if (!AppWindow.IsVisible)
-                {
-                    AppWindow.Show();
-                }
-                _everShown = true;
+                ShowParked();
             }
+            int y = _animation == "win11" ? _yEnter : _yRest;
+            var taskbar = FindWindowW("Shell_TrayWnd", null);
             if (taskbar != IntPtr.Zero)
             {
                 SetWindowPos(_hwnd, taskbar, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -810,6 +914,24 @@ namespace ClevoKbGui
             {
                 SetLayeredWindowAttributes(_hwnd, 0, 0, LWA_ALPHA);
             }
+        }
+
+        /// <summary>
+        /// Shows the XAML window far off-screen (visible, so its content keeps
+        /// rendering and the first frame does not carry a stale surface). Used
+        /// by the first show before the XamlRoot wait and by the startup
+        /// warm-up.
+        /// </summary>
+        private void ShowParked()
+        {
+            var (parkX, parkY) = ParkPoint();
+            SetWindowPos(_hwnd, HWND_TOPMOST, parkX, parkY, Math.Max(1, _w), Math.Max(1, _h),
+                SWP_NOACTIVATE | (_everShown ? 0 : SWP_SHOWWINDOW));
+            if (!AppWindow.IsVisible)
+            {
+                AppWindow.Show();
+            }
+            _everShown = true;
         }
 
         /// <summary>

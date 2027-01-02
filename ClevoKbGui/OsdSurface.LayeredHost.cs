@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
+using Pill = ClevoKbGui.OsdWindow.Pill;
 
 namespace ClevoKbGui
 {
@@ -30,7 +31,31 @@ namespace ClevoKbGui
 
         private sealed record RenderedPill(int W, int H, byte[] Pixels);
 
+        // Rendered-pill cache keyed by (pill key, style, accent, scale): a
+        // repeat pill skips AppWindow.Resize + the 40 ms render settle +
+        // RenderTargetBitmap and goes straight to the DIB memcpy +
+        // UpdateLayeredWindow (~2 ms). ~30 KB per entry, bounded.
+        private const int PillCacheMax = 96;
+        private readonly Dictionary<(string Key, string Style, bool? Accent, int Scale), RenderedPill> _pillCache = new();
+
         private delegate IntPtr WNDPROC(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        private async Task<RenderedPill> GetRenderedPillAsync(Pill pill, string style)
+        {
+            var key = (pill.Key, style, pill.Accent, (int)Math.Round(Scale * 100));
+            if (_pillCache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var rendered = await RenderPillAsync();
+            if (_pillCache.Count >= PillCacheMax)
+            {
+                _pillCache.Clear();
+            }
+            _pillCache[key] = rendered;
+            return rendered;
+        }
 
         /// <summary>
         /// Renders the current pill content. The render target covers the
@@ -125,7 +150,7 @@ namespace ClevoKbGui
         private void ShowHost()
         {
             EnsureHost();
-            int y = _animation == "win11" ? _yStart : _yRest;
+            int y = _animation == "win11" ? _yEnter : _yRest;
             var taskbar = FindWindowW("Shell_TrayWnd", null);
             SetWindowPos(_host, HWND_TOPMOST, _x, y, _w, _h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             if (taskbar != IntPtr.Zero)
