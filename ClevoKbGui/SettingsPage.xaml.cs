@@ -136,18 +136,14 @@ namespace ClevoKbGui
                 var message = $"The '{operation}' operation completed.";
                 if (operation.Equals("restore", StringComparison.OrdinalIgnoreCase))
                 {
-                    // FnKey's startup after Restore resets the EC fan mode to
-                    // auto ("Set Fan Mode by power mode | FanMode = 0") while
-                    // the app still reports its own mode: re-apply it once
-                    // FnKey's startup write has landed.
-                    var fanMode = State.FanMode;
-                    var fanCurve = State.FanCurve;
-                    var fanOffset = State.FanOffset;
-                    var fanOk = await System.Threading.Tasks.Task.Run(
-                        () => Services.HardwareActions.ReapplyFanAfterRestoreAsync(fanMode, fanCurve, fanOffset));
-                    message += fanOk
-                        ? $" Fan mode re-applied ({fanMode}, offset {fanOffset}%)."
-                        : " Fan mode re-apply was not acknowledged; check gui.log.";
+                    // The restore path itself (--oem-op restore, UI or CLI) waits
+                    // for FnKey's delayed startup EC writes and re-applies the
+                    // user's live fan/backlight state from state.ini. Report the
+                    // readback instead of the stale in-memory state.
+                    var (reapplied, detail) = Services.HardwareActions.DescribePostRestoreState();
+                    message += reapplied
+                        ? $" Post-restore state verified ({detail})."
+                        : $" Post-restore state not verified ({detail}); check gui.log.";
                 }
 
                 ShowInfo(InfoBarSeverity.Success, "Done", message);

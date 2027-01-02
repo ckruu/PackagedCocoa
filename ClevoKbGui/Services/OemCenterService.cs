@@ -250,8 +250,12 @@ public sealed class OemCenterService
     }
 
     /// <summary>Undoes a Stash from the saved record (exact original start modes).</summary>
-    public static int Restore()
+    public static int Restore() => Restore(out _);
+
+    /// <summary>Undoes a Stash; <paramref name="fnKeyRelaunched"/> is true when FnKey was (re)started.</summary>
+    public static int Restore(out bool fnKeyRelaunched)
     {
+        fnKeyRelaunched = false;
         var record = TryLoadRecord();
         if (record is null)
         {
@@ -303,6 +307,7 @@ public sealed class OemCenterService
         if (record.FnKeyWasRunning && PackageFamilyPresent(FnHotkeyPackageFamily))
         {
             LaunchFnKey();
+            fnKeyRelaunched = true;
         }
 
         File.Delete(StashRecordPath);
@@ -425,10 +430,36 @@ public sealed class OemCenterService
     {
         "stash" => Stash(),
         "stop" => StopOnly(),
-        "restore" => Restore(),
+        "restore" => RestoreAndReapply(),
         "uninstall" => Uninstall(),
         _ => 3,
     };
+
+    /// <summary>
+    /// Restore plus the post-Restore re-apply shared by the UI path (elevated
+    /// one-shot `--oem-op restore` or direct when already elevated) and the
+    /// CLI path. Stock FnKey relaunches and rewrites the EC ~20 s later; the
+    /// helper waits for that settle window and re-applies the user's live fan
+    /// mode/offset and backlight state from state.ini.
+    /// </summary>
+    private static int RestoreAndReapply()
+    {
+        var code = Restore(out var fnKeyRelaunched);
+        if (code != 0)
+        {
+            return code;
+        }
+
+        if (!fnKeyRelaunched)
+        {
+            App.Log("oem: post-restore re-apply skipped (FnKey was not relaunched)");
+            return 0;
+        }
+
+        var result = HardwareActions.ReapplyAfterRestoreAsync().GetAwaiter().GetResult();
+        App.Log($"oem: post-restore re-apply result: fan={(result.FanApplied ? "ok" : "FAILED")} backlight={(result.BacklightApplied ? "ok" : "FAILED")} ({result.Summary})");
+        return 0;
+    }
 
     /// <summary>Runs an operation with admin rights. Direct when elevated,
     /// otherwise a one-shot elevated copy of this exe (`--oem-op`).</summary>
