@@ -459,6 +459,7 @@ namespace ClevoKbGui
 
             StateStore.Save(_state);
             _ = System.Threading.Tasks.Task.Run(HelperProcess.EnsureRunning);
+            StartMonitorStartupRestore();
 
             // The scheduled task points at the exe path; after the PackagedCocoa
             // rename (or any move) re-register it so boot keeps working.
@@ -477,6 +478,98 @@ namespace ClevoKbGui
                     }
                 });
             }
+        }
+
+        /// <summary>
+        /// Boot-time monitor restore (PowerDisplay's RestoreSettingsOnStartup):
+        /// every launch — including the logon "--background" instance created
+        /// by the Run-at-startup task — enumerates displays, re-applies the
+        /// remembered brightness of each monitor (DDC/CI for external panels,
+        /// WMI WmiSetBrightness for the built-in one) and remembers monitors
+        /// seen for the first time. Runs off the UI thread.
+        /// </summary>
+        private void StartMonitorStartupRestore()
+        {
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var service = MonitorService.Instance;
+                    var memories = new List<MonitorMemory>();
+                    bool restore;
+                    lock (_state)
+                    {
+                        service.SeedInternalHardwareId(_state.MonitorInternalHardwareId);
+                        restore = _state.MonitorRestoreOnStartup;
+                        memories.AddRange(_state.MonitorMemory.Select(m => m.Clone()));
+                    }
+
+                    var armed = restore ? service.ArmStartupRestore(memories) : 0;
+                    service.RefreshAsync().GetAwaiter().GetResult();
+                    App.Log("monitors: startup refresh " + service.Describe());
+
+                    // DDC/CI on external monitors can lag behind boot (the
+                    // monitor is still powering up): retry while a remembered
+                    // display is present but has not answered yet. Anything
+                    // still pending stays armed and is applied by a later
+                    // refresh when the display shows up (power-on / hot-plug).
+                    var retries = 0;
+                    while (armed > 0 && service.PendingRestoreCount > 0
+                        && service.HasPendingRestoreForPresentMonitor() && retries < 5)
+                    {
+                        retries++;
+                        Thread.Sleep(retries <= 2 ? 2000 : 4000);
+                        service.RefreshAsync().GetAwaiter().GetResult();
+                    }
+
+                    if (restore && memories.Count > 0)
+                    {
+                        App.Log($"monitors: startup restore armed={armed} pending={service.PendingRestoreCount} retries={retries}");
+                    }
+
+                    // First sight of a monitor: remember its live levels so the
+                    // next boot restores them even if no slider was ever moved.
+                    var snap = service.GetSnapshot();
+                    var changed = false;
+                    lock (_state)
+                    {
+                        var internalId = service.KnownInternalHardwareId;
+                        if (internalId.Length > 0 && !string.Equals(internalId, _state.MonitorInternalHardwareId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _state.MonitorInternalHardwareId = internalId;
+                            changed = true;
+                        }
+
+                        foreach (var monitor in snap.Monitors)
+                        {
+                            if (_state.MonitorMemory.Any(m => string.Equals(m.Id, monitor.Id, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                continue;
+                            }
+
+                            _state.MonitorMemory.Add(new MonitorMemory
+                            {
+                                Id = monitor.Id,
+                                Name = monitor.Name,
+                                Brightness = monitor.HasBrightness ? monitor.Brightness : -1,
+                                Contrast = monitor.HasContrast ? monitor.Contrast : -1,
+                                Volume = monitor.HasVolume ? monitor.Volume : -1,
+                            });
+                            changed = true;
+                            App.Log($"monitors: remembered new monitor '{monitor.Name}' bright={monitor.Brightness} contrast={monitor.Contrast} volume={monitor.Volume}");
+                        }
+                    }
+
+                    if (changed)
+                    {
+                        _dispatcherQueue.TryEnqueue(() => SaveState(applyLighting: false));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    App.Log("monitors: startup restore failed: " + ex);
+                }
+            });
         }
 
         /// <summary>Builds the Home page behind the splash (nav selection navigates synchronously).</summary>

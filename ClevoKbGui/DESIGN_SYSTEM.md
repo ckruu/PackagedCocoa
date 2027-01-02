@@ -1150,3 +1150,96 @@ Re-verified live: card boundary rows at 1002×840, 1424×744, 1904×1071, 1002×
 and 684×751 are identical to the 68a8f84 renders (only text ink rows moved); no clipping
 or wrapping regressions in Swap Win-Fn, Memory & Storage rows, System Storage ellipsis
 (1002/1309/1440 widths), Keyboard Functions row, Fan mode header or the curve card.
+
+## 16. Monitors page (Jan 2) — PowerToys PowerDisplay port
+
+Third tray-flyout page, transcribed 1:1 from the user's 393×495 mockup and built from
+the same `FlyoutMetrics` / `Chips.xaml` toolkit. `LaptopTabButton` was renamed
+**System** (label only; state keys `LastPage=laptop`, `ShowLaptopPage` stay for
+back-compat, `LastPage=system` is also parsed). New `TrayMonitorsTabPage.xaml` hosts
+`MonitorsHost` inside `PageScroll`; `TrayFlyoutWindow.RenderMonitors` builds the
+content. New `Services/MonitorService.cs` is the data layer.
+
+### Metrics (`FlyoutMetrics Mon`, cloned from `Lap`)
+
+| Token | Value | Mockup |
+|---|---|---|
+| `PageBottomPad` / `SectionGap` | 15.5 / 14.0 | footer gap / section rhythm |
+| `TileH` | 63.0 | Mode tiles 124..186 (62h + 1 stroke) |
+| `TileIconFont` | 14.0 | 28×14 ink box for the stacked monitor glyphs |
+| `CardPadBottom` | 9.0 | Controls card bottom padding |
+| panel size | 395×496 (dark), Extend mode | mockup 393×495; 395 kept so the window does not resize on tab switch |
+
+Measured live at 1x: footer separator y447, card top 229, card bottom ~430, tiles
+124..186, slider dot centres 278.5/312.5/346.5/409.5, toggle bbox 336..375 × 62..81,
+active-tab pill 339..361 × 43..45 — all within 1–2 px of the mockup.
+
+### Sections (top to bottom)
+
+1. **Link brightness** — `E71B` Link icon + label + `CreateToggle(State.MonitorLinked)`;
+   ON makes the Brightness sliders move together (PowerDisplay
+   `LinkedBrightnessPlanner` semantics: seed = percent of the first monitor in
+   DisplayNumber/Id order, applied to every monitor with brightness capability).
+2. **Mode** — `E7F4` + four `FlyoutTileStyle` tiles tagged `DisplayMode`:
+   PC screen (`E7F7` + dim `E7FB`), Duplicate (`E7F7` + `E7F9`), Extend (`E7F7` +
+   `E7FA`), 2nd screen (dim `E7F7` + `E7F9`); inactive half at Opacity 0.4, right icon
+   Margin 0,-2,0,0, StackPanel Spacing 4. The checked tile is always the *actual* mode
+   from `MonitorService.DetectMode()`; a click calls
+   `SetDisplayConfig(SDC_TOPOLOGY_* | SDC_APPLY)` and waits up to 3 s for the topology
+   to land. The flyout suppresses its deactivation-hide during the switch so the next
+   click lands on the same window.
+3. **Controls** — `E713` + one `FlyoutCard` (Padding `CardPadX/CardPadTop/CardPadX/CardPadBottom`),
+   one group per present monitor: name (`FlyoutMonitorNameTextStyle`, height `LabelRowH`),
+   then E706 Brightness / E793 Contrast / E767 Volume rows via `ClickableIconRow`. Only
+   rows the monitor reports are shown (built-in: brightness only; external H24G30F: B/C/V).
+   States: "Reading displays...", "No displays detected", "This display reports no
+   brightness, contrast or volume control."
+
+### Data layer (`MonitorService`)
+
+- Enumeration: `EnumDisplayMonitors`/`GetMonitorInfoW` → child device via
+  `EnumDisplayDevicesW(gdi, 0)` → id `MONITOR\<hwid>\{4d36e96e-...}\000N`; EDID name from
+  `HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY\<hw>\*\Device Parameters\EDID` (0xFC
+  descriptor, "H24G30F"); internal panel has no name descriptor → "Built-in display".
+- Built-in vs external: internal = WMI `root\WMI WmiMonitorBrightness` instance name
+  match (hardware id CMN1521, also persisted as `InternalHardwareId` so hot-plug keeps
+  classifying it). Built-in brightness via `WmiMonitorBrightnessMethods.WmiSetBrightness`
+  (Timeout 0); external brightness/contrast/volume via dxva2.dll DDC/CI
+  `GetVCPFeatureAndVCPFeatureReply` / `SetVCPFeature` (VCP 0x10 / 0x12 / 0x62, percent
+  over max, physical monitor opened per call, 3 retries).
+- Writer: one background thread, latest-value-wins coalescing per (monitor, control);
+  `HasPendingWrites` gates the 5 s external-change refresh so a poll never fights a drag.
+- Live refresh: 1 s cheap topology poll (hot-plug, Win+P, mode change) triggers
+  `RefreshAsync` + `Changed`; on the Monitors page a 5 s refresh picks up external
+  changes (e.g. the monitor's own buttons) unless a slider moved in the last 1.5 s.
+- Persistence: `state.ini [Monitors]` — `Linked`, `RestoreOnStartup`,
+  `InternalHardwareId`, `Count`, `M<i>.Id/Name/Brightness/Contrast/Volume` (last
+  brightness/contrast/volume written per monitor, debounced with the rest of state).
+- Boot restore: `MainWindow.StartMonitorStartupRestore()` runs in the `--background`
+  boot path (scheduled task `ClevoKbHelper`, ONLOGON): seed internal id → arm remembered
+  values → `RefreshAsync` → retry up to 5× (2 s, 4 s backoff) while a present monitor
+  still has a pending restore. `RefreshCore` applies pending brightness to every
+  present monitor with brightness capability; failed writes stay pending and re-arm.
+  Cold-boot DDC can lag (`caps=---` at 12:34:04 real boot), which is why the arming and
+  retry exist; the log lines `monitors: restore '<name>' brightness=N ok=…`,
+  `restore pass done, pending=…`, `startup restore armed=… pending=… retries=…` are
+  the evidence trail.
+- `DisplayMode` → `SDC_TOPOLOGY_INTERNAL/CLONE/EXTEND/EXTERNAL`; on this hybrid
+  iGPU+dGPU machine `Duplicate` is not supported by the display stack — Windows accepts
+  the call and lands on a single display (Win+P → Duplicate behaves identically); the
+  tiles reflect the resulting real mode and the log records
+  `monitors: Duplicate is not supported across these adapters; Windows fell back to …`.
+
+### Layout dialog
+
+`TrayLayoutDialog` gained "Show Monitors page" (state `TrayShowMonitorsPage`, default
+true); the empty-state warning now reads "All pages are off — the flyout will show an
+empty state." Reset re-enables all three pages.
+
+### Not ported from PowerDisplay (out of mockup scope / unsupported here)
+
+Colour temperature, rotation, input source (VCP 0x60), power state (VCP 0xD6), custom
+VCP features, named profiles, tray-icon mouse-wheel brightness, monitor hide/blacklist,
+light-sensor "LightSwitch", CLI (`PowerDisplay.Cli` + IPC pipe), telemetry, crash
+recovery. This panel reports `caps=BCV` only, so input source / power state / colour
+temperature would have nothing to drive anyway.

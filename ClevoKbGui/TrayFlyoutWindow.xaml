@@ -46,6 +46,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <Image Grid.Column="0"
@@ -75,11 +76,14 @@
                                    Text="..." />
                     </StackPanel>
 
+                    <!-- "System" was the Laptop tab: the persisted key stays
+                         "laptop" (state.ini LastPage / ShowLaptopPage) so old
+                         state files keep resolving to this page. -->
                     <ToggleButton Grid.Column="3"
                                   x:Name="LaptopTabButton"
                                   Style="{StaticResource FlyoutTabButtonStyle}"
                                   VerticalAlignment="Top"
-                                  Content="Laptop"
+                                  Content="System"
                                   Click="TabButton_Click" />
                     <ToggleButton Grid.Column="4"
                                   x:Name="KeyboardTabButton"
@@ -87,13 +91,19 @@
                                   VerticalAlignment="Top"
                                   Content="Keyboards"
                                   Click="TabButton_Click" />
+                    <ToggleButton Grid.Column="5"
+                                  x:Name="MonitorsTabButton"
+                                  Style="{StaticResource FlyoutTabButtonStyle}"
+                                  VerticalAlignment="Top"
+                                  Content="Monitors"
+                                  Click="TabButton_Click" />
                     <!-- Single selection pill under the active tab, animated
-                         between Laptop and Keyboards with the WinUI
+                         between System, Keyboards and Monitors with the WinUI
                          NavigationView top-mode indicator recipe (stretch to
                          bridge, then contract). Positioned by TrayFlyoutWindow
                          (Canvas.Left/Top + Width); composition transforms are
                          applied to its hand-off visual. -->
-                    <Canvas Grid.ColumnSpan="5"
+                    <Canvas Grid.ColumnSpan="6"
                             x:Name="TabPillCanvas"
                             IsHitTestVisible="False"
                             HorizontalAlignment="Stretch"
@@ -139,7 +149,7 @@
                                    FontSize="14"
                                    FontWeight="SemiBold"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Turn on Laptop or Keyboards in Settings &gt; Customization &gt; Tray flyout controls."
+                        <TextBlock Text="Turn on System, Keyboards or Monitors in Settings &gt; Customization &gt; Tray flyout controls."
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    MaxWidth="280"

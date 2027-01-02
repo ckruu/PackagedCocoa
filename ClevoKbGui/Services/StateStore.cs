@@ -50,9 +50,10 @@ public sealed class KbState
     // Tray flyout layout (Settings > Customization > Tray flyout controls).
     // Pages can be disabled, their sections reordered / hidden, and the shared
     // keyboard controls are toggled once for every device block.
-    public bool TrayShowLaptopPage { get; set; } = true;
+    public bool TrayShowLaptopPage { get; set; } = true;            // "System" tab (renamed from Laptop; key kept for back-compat)
     public bool TrayShowKeyboardPage { get; set; } = true;
-    public string TrayLastPage { get; set; } = "laptop";             // laptop | keyboard
+    public bool TrayShowMonitorsPage { get; set; } = true;
+    public string TrayLastPage { get; set; } = "laptop";             // laptop (System) | keyboard | monitors
     public string TrayLaptopOrder { get; set; } = "profile;fanmode;builtinkb;flexicharge;osd";
     public string TrayLaptopHidden { get; set; } = "";
     public string TrayKeyboardOrder { get; set; } = "builtinkb;external";
@@ -108,6 +109,32 @@ public sealed class KbState
     public bool OsdLockNum { get; set; } = true;
     public bool OsdLockScroll { get; set; } = true;
     public bool OsdLockInsert { get; set; } = true;
+
+    // Monitors tab (ported from PowerToys PowerDisplay): linked brightness and
+    // the remembered per-monitor levels re-applied at app startup (boot).
+    public bool MonitorLinked { get; set; }
+    public bool MonitorRestoreOnStartup { get; set; } = true;
+    public string MonitorInternalHardwareId { get; set; } = ""; // built-in panel id (EDID hardware id)
+    public List<MonitorMemory> MonitorMemory { get; } = new();
+}
+
+/// <summary>Last levels PackagedCocoa set on one monitor (0..100, -1 = never set).</summary>
+public sealed class MonitorMemory
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Brightness { get; set; } = -1;
+    public int Contrast { get; set; } = -1;
+    public int Volume { get; set; } = -1;
+
+    public MonitorMemory Clone() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Brightness = Brightness,
+        Contrast = Contrast,
+        Volume = Volume,
+    };
 }
 
 public static class StateStore
@@ -166,6 +193,7 @@ public static class StateStore
             bool? oldIntSpeed = null, oldExtSpeed = null;
             bool? oldIntRecent = null, oldExtRecent = null;
             bool? oldIntFav = null, oldExtFav = null;
+            var monitorMemory = new SortedDictionary<int, MonitorMemory>();
 
             foreach (var rawLine in File.ReadAllLines(FilePath))
             {
@@ -339,9 +367,14 @@ public static class StateStore
                     case ("Tray", "LastPage"):
                         state.TrayLastPage = value.ToLowerInvariant() switch
                         {
-                            "laptop" or "keyboard" => value.ToLowerInvariant(),
+                            "laptop" or "system" => "laptop",
+                            "keyboard" => "keyboard",
+                            "monitors" => "monitors",
                             _ => "laptop",
                         };
+                        break;
+                    case ("Tray", "ShowMonitorsPage"):
+                        state.TrayShowMonitorsPage = value == "1";
                         break;
                     case ("Tray", "LaptopOrder"):
                         state.TrayLaptopOrder = value;
@@ -441,7 +474,50 @@ public static class StateStore
                     case ("Osd", "LockInsert"):
                         state.OsdLockInsert = value == "1";
                         break;
+                    case ("Monitors", "Linked"):
+                        state.MonitorLinked = value == "1";
+                        break;
+                    case ("Monitors", "RestoreOnStartup"):
+                        state.MonitorRestoreOnStartup = value == "1";
+                        break;
+                    case ("Monitors", "InternalHardwareId"):
+                        state.MonitorInternalHardwareId = value;
+                        break;
                     default:
+                        if (section == "Monitors" && key.Length > 1 && key[0] == 'M')
+                        {
+                            var dot = key.IndexOf('.');
+                            if (dot > 1 && int.TryParse(key[1..dot], out var mIdx))
+                            {
+                                if (!monitorMemory.TryGetValue(mIdx, out var mem))
+                                {
+                                    mem = new MonitorMemory();
+                                    monitorMemory[mIdx] = mem;
+                                }
+
+                                var field = key[(dot + 1)..];
+                                switch (field)
+                                {
+                                    case "Id":
+                                        mem.Id = value;
+                                        break;
+                                    case "Name":
+                                        mem.Name = value;
+                                        break;
+                                    case "Brightness" when int.TryParse(value, out var mb):
+                                        mem.Brightness = Math.Clamp(mb, -1, 100);
+                                        break;
+                                    case "Contrast" when int.TryParse(value, out var mc):
+                                        mem.Contrast = Math.Clamp(mc, -1, 100);
+                                        break;
+                                    case "Volume" when int.TryParse(value, out var mv):
+                                        mem.Volume = Math.Clamp(mv, -1, 100);
+                                        break;
+                                }
+                            }
+                        }
+
+                        break;
                         if (section.StartsWith("Palette_") && key == "Colors")
                         {
                             palettes[section["Palette_".Length..]] = value;
@@ -497,6 +573,14 @@ public static class StateStore
             {
                 state.Mode = "dynamic";
                 state.SyncSource = "none";
+            }
+
+            foreach (var mem in monitorMemory.Values)
+            {
+                if (!string.IsNullOrEmpty(mem.Id))
+                {
+                    state.MonitorMemory.Add(mem);
+                }
             }
         }
         catch
@@ -595,6 +679,7 @@ public static class StateStore
                 sb.AppendLine("[Tray]");
                 sb.AppendLine($"ShowLaptopPage={(state.TrayShowLaptopPage ? 1 : 0)}");
                 sb.AppendLine($"ShowKeyboardPage={(state.TrayShowKeyboardPage ? 1 : 0)}");
+                sb.AppendLine($"ShowMonitorsPage={(state.TrayShowMonitorsPage ? 1 : 0)}");
                 sb.AppendLine($"LastPage={state.TrayLastPage}");
                 sb.AppendLine($"LaptopOrder={state.TrayLaptopOrder}");
                 sb.AppendLine($"LaptopHidden={state.TrayLaptopHidden}");
@@ -617,6 +702,21 @@ public static class StateStore
                 sb.AppendLine($"LockNum={(state.OsdLockNum ? 1 : 0)}");
                 sb.AppendLine($"LockScroll={(state.OsdLockScroll ? 1 : 0)}");
                 sb.AppendLine($"LockInsert={(state.OsdLockInsert ? 1 : 0)}");
+                sb.AppendLine();
+                sb.AppendLine("[Monitors]");
+                sb.AppendLine($"Linked={(state.MonitorLinked ? 1 : 0)}");
+                sb.AppendLine($"RestoreOnStartup={(state.MonitorRestoreOnStartup ? 1 : 0)}");
+                sb.AppendLine($"InternalHardwareId={state.MonitorInternalHardwareId}");
+                sb.AppendLine($"Count={state.MonitorMemory.Count}");
+                for (var i = 0; i < state.MonitorMemory.Count; i++)
+                {
+                    var mem = state.MonitorMemory[i];
+                    sb.AppendLine($"M{i}.Id={mem.Id}");
+                    sb.AppendLine($"M{i}.Name={mem.Name}");
+                    sb.AppendLine($"M{i}.Brightness={mem.Brightness}");
+                    sb.AppendLine($"M{i}.Contrast={mem.Contrast}");
+                    sb.AppendLine($"M{i}.Volume={mem.Volume}");
+                }
 
                 // Write to a temp file and move over the top so the helper never
                 // reads a half-written file.

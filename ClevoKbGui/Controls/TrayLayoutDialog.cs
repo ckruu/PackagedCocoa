@@ -69,21 +69,21 @@ internal static class TrayLayoutDialog
             stack.Children.Add(Header("Pages", first: true));
             var warning = new TextBlock
             {
-                Text = "Both pages are off — the flyout will show an empty state.",
+                Text = "All pages are off — the flyout will show an empty state.",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(12, 2, 12, 10),
                 Style = (Style)Application.Current.Resources["TrayCautionTextStyle"],
-                Visibility = state.TrayShowLaptopPage || state.TrayShowKeyboardPage
+                Visibility = state.TrayShowLaptopPage || state.TrayShowKeyboardPage || state.TrayShowMonitorsPage
                     ? Visibility.Collapsed
                     : Visibility.Visible,
             };
 
             void UpdateWarning() => warning.Visibility =
-                state.TrayShowLaptopPage || state.TrayShowKeyboardPage
+                state.TrayShowLaptopPage || state.TrayShowKeyboardPage || state.TrayShowMonitorsPage
                     ? Visibility.Collapsed
                     : Visibility.Visible;
 
-            AddToggle(stack, "Show Laptop page", state.TrayShowLaptopPage, v =>
+            AddToggle(stack, "Show System page", state.TrayShowLaptopPage, v =>
             {
                 state.TrayShowLaptopPage = v;
                 UpdateWarning();
@@ -95,9 +95,15 @@ internal static class TrayLayoutDialog
                 UpdateWarning();
                 Save();
             });
+            AddToggle(stack, "Show Monitors page", state.TrayShowMonitorsPage, v =>
+            {
+                state.TrayShowMonitorsPage = v;
+                UpdateWarning();
+                Save();
+            });
             stack.Children.Add(warning);
 
-            stack.Children.Add(Header("Laptop sections"));
+            stack.Children.Add(Header("System sections"));
             var laptop = new DragReorderPanel
             {
                 Margin = new Thickness(0, 4, 0, 6),
@@ -160,6 +166,7 @@ internal static class TrayLayoutDialog
             args.Cancel = true;
             state.TrayShowLaptopPage = true;
             state.TrayShowKeyboardPage = true;
+            state.TrayShowMonitorsPage = true;
             state.TrayLaptopOrder = DefaultLaptopOrder;
             state.TrayLaptopHidden = "";
             state.TrayKeyboardOrder = DefaultKeyboardOrder;

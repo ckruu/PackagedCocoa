@@ -559,6 +559,14 @@
         <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
 
+    <!-- Per-monitor name inside the Monitors Controls card (mockup: 12 px
+         Regular primary text, not the SemiBold section title weight). -->
+    <Style x:Key="FlyoutMonitorNameTextStyle" TargetType="TextBlock">
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
     <!-- Header text tab (Laptop / Keyboards): active tab SemiBold primary,
          inactive secondary. The selection underline is a single animated pill
          (TabPill in TrayFlyoutWindow.xaml) that slides between tabs with the

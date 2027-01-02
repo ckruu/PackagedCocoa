@@ -151,6 +151,8 @@ namespace ClevoKbGui
             public string ToggleStyle = "";
             public double FooterH, FooterBtn, FooterRightPad;
             public double TileH, PillH;
+
+            public FlyoutMetrics Clone() => (FlyoutMetrics)MemberwiseClone();
         }
 
         // Laptop mockup (790x1334 px) at 2x = 395x667 DIP. Values are the
@@ -202,7 +204,26 @@ namespace ClevoKbGui
             TileH = 54.7, PillH = 26.4,
         };
 
-        private FlyoutMetrics M => _onLaptopTab ? Lap : Kb;
+        // Monitors mockup (786x990 px) at 2x = 393x495 DIP: same panel scale,
+        // paddings and slider/toggle metrics as the System page (395 DIP wide
+        // here so switching tabs never resizes the window), Mode tiles 63 DIP
+        // tall (mockup y123..186), 18.5 DIP bottom padding so the 48 DIP
+        // footer lands on the mockup's y447 band, Controls card 9 DIP bottom
+        // padding (mockup card y228..428).
+        private static readonly FlyoutMetrics Mon = CreateMonitorMetrics();
+
+        private static FlyoutMetrics CreateMonitorMetrics()
+        {
+            var m = Lap.Clone();
+            m.PageBottomPad = 15.5;
+            m.SectionGap = 14.0;
+            m.TileH = 63.0;
+            m.TileIconFont = 14.0;
+            m.CardPadBottom = 9.0;
+            return m;
+        }
+
+        private FlyoutMetrics M => _onMonitorsTab ? Mon : (_onLaptopTab ? Lap : Kb);
 
         // Inner panel width (1 px border each side) minus page and card insets.
         private double ChipAreaWidth => M.Width - 2 - 2 * M.PagePad - 2 * (M.CardPadX + 1);
@@ -260,9 +281,32 @@ namespace ClevoKbGui
         // the new instance (the ExternalPage RegisterTab pattern).
         private TrayKeyboardTabPage? _keyboardTab;
         private TrayLaptopTabPage? _laptopTab;
-        private int _previousTabIndex = 1; // Keyboard is the default tab
-        private bool _onLaptopTab;
+        private TrayMonitorsTabPage? _monitorsTab;
+        private const int TabSystem = 0;
+        private const int TabKeyboards = 1;
+        private const int TabMonitors = 2;
+        private int _previousTabIndex = TabKeyboards; // Keyboard is the default tab
+        private int _tabIndex = TabKeyboards;
+        private bool _onLaptopTab => _tabIndex == TabSystem;
+        private bool _onMonitorsTab => _tabIndex == TabMonitors;
         private bool _suppressTabSelection;
+
+        // Monitors page (ported PowerToys PowerDisplay controls): link toggle,
+        // Mode tiles and per-monitor sliders rebuilt only when the monitor
+        // structure changes; values sync in place every poll tick.
+        private ToggleSwitch? _monitorLinkToggle;
+        private readonly List<ToggleButton> _monitorModeTiles = new();
+        private readonly List<(string Id, MonitorControl Control, Slider Slider)> _monitorSliders = new();
+        private string _monitorSignature = "";
+        private DisplayMode? _pendingMode;
+        private bool _monitorRefreshRequested;
+        // A display modeset (Mode tile click) can briefly deactivate the
+        // flyout while Windows rearranges the desktop; that must not dismiss
+        // the page mid-switch (outside clicks still close it via the hook).
+        private bool _modeSwitchInProgress;
+        private DateTime _ignoreDeactivateUntil = DateTime.MinValue;
+        private DateTime _lastMonitorRefreshUtc = DateTime.MinValue;
+        private DateTime _lastMonitorSliderChangeUtc = DateTime.MinValue;
         private readonly List<ToggleButton> _laptopProfileTiles = new();
         private readonly List<ToggleButton> _laptopFanTiles = new();
         private readonly List<ToggleButton> _laptopChargeTiles = new();
@@ -387,6 +431,13 @@ namespace ClevoKbGui
                         App.Log("flyout: deactivated by tray click; tray toggle owns it");
                         return;
                     }
+
+                    if (_modeSwitchInProgress || DateTime.UtcNow < _ignoreDeactivateUntil)
+                    {
+                        App.Log("flyout: deactivation ignored during display mode switch");
+                        return;
+                    }
+
                     Hide();
                 }
             };
@@ -456,6 +507,50 @@ namespace ClevoKbGui
             // or navigation needed).
             _shell.ViaHid.Connected += OnViaHidStateChanged;
             _shell.ViaHid.Disconnected += OnViaHidStateChanged;
+
+            // Display topology / brightness changes detected by the monitor
+            // service (hot-plug, Win+P, external changes) refresh the open page.
+            MonitorService.Instance.Changed += OnMonitorsChanged;
+        }
+
+        private void OnMonitorsChanged()
+        {
+            _dispatcher.TryEnqueue(() =>
+            {
+                if (!_shown || _closing)
+                {
+                    _monitorSignature = "";
+                    return;
+                }
+
+                if (_onMonitorsTab && _monitorsTab is not null)
+                {
+                    UpdateMonitorsUi(animate: true);
+                }
+            });
+        }
+
+        /// <summary>Rebuilds the Monitors page when its structure changed, else syncs values in place.</summary>
+        private void UpdateMonitorsUi(bool animate)
+        {
+            if (!_onMonitorsTab || _monitorsTab is null)
+            {
+                return;
+            }
+
+            var signature = MonitorService.Instance.Signature() + "|" + State.MonitorLinked;
+            if (signature != _monitorSignature)
+            {
+                RenderMonitors();
+                if (animate && _shown && !_closing)
+                {
+                    AnimateFlyoutHeight(MeasureContentHeightPx());
+                }
+            }
+            else
+            {
+                SyncMonitorValues();
+            }
         }
 
         private void OnViaHidStateChanged()
@@ -480,9 +575,19 @@ namespace ClevoKbGui
 
         private void TabButton_Click(object sender, RoutedEventArgs e)
         {
-            var index = ReferenceEquals(sender, LaptopTabButton) ? 0 : 1;
+            var index = ReferenceEquals(sender, LaptopTabButton) ? TabSystem
+                : ReferenceEquals(sender, MonitorsTabButton) ? TabMonitors
+                : TabKeyboards;
             SelectTab(index, userInitiated: true);
         }
+
+        private bool IsPageEnabled(int index) => index switch
+        {
+            TabSystem => State.TrayShowLaptopPage,
+            TabKeyboards => State.TrayShowKeyboardPage,
+            TabMonitors => State.TrayShowMonitorsPage,
+            _ => false,
+        };
 
         private void SelectTab(int index, bool userInitiated)
         {
@@ -492,7 +597,7 @@ namespace ClevoKbGui
             }
 
             // Disabled pages cannot be selected even if the tabs are visible.
-            if ((index == 0 && !State.TrayShowLaptopPage) || (index == 1 && !State.TrayShowKeyboardPage))
+            if (!IsPageEnabled(index))
             {
                 ApplyPageEnablement();
                 return;
@@ -500,7 +605,12 @@ namespace ClevoKbGui
 
             if (userInitiated)
             {
-                State.TrayLastPage = index == 0 ? "laptop" : "keyboard";
+                State.TrayLastPage = index switch
+                {
+                    TabSystem => "laptop",
+                    TabMonitors => "monitors",
+                    _ => "keyboard",
+                };
                 _shell.SaveState(applyLighting: false);
             }
 
@@ -510,36 +620,43 @@ namespace ClevoKbGui
 
         private void UpdateTabButtons(int index)
         {
-            LaptopTabButton.IsChecked = index == 0;
-            KeyboardTabButton.IsChecked = index == 1;
+            LaptopTabButton.IsChecked = index == TabSystem;
+            KeyboardTabButton.IsChecked = index == TabKeyboards;
+            MonitorsTabButton.IsChecked = index == TabMonitors;
         }
 
         /// <summary>Shows/hides the tabs from Settings and keeps the current page valid.</summary>
         private void ApplyPageEnablement()
         {
-            var laptop = State.TrayShowLaptopPage;
+            var system = State.TrayShowLaptopPage;
             var keyboard = State.TrayShowKeyboardPage;
-            var both = laptop && keyboard;
+            var monitors = State.TrayShowMonitorsPage;
+            var enabled = (system ? 1 : 0) + (keyboard ? 1 : 0) + (monitors ? 1 : 0);
+            var any = enabled > 0;
+            // Tabs only show when there is more than one page to switch between.
+            var tabsVisible = enabled > 1 ? Visibility.Visible : Visibility.Collapsed;
 
-            LaptopTabButton.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
-            KeyboardTabButton.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
-            TabFrame.Visibility = laptop || keyboard ? Visibility.Visible : Visibility.Collapsed;
-            EmptyState.Visibility = laptop || keyboard ? Visibility.Collapsed : Visibility.Visible;
+            LaptopTabButton.Visibility = tabsVisible;
+            KeyboardTabButton.Visibility = tabsVisible;
+            MonitorsTabButton.Visibility = tabsVisible;
+            TabFrame.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+            EmptyState.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
 
-            if (!laptop && !keyboard)
+            if (!any)
             {
                 UpdateFooter();
                 return;
             }
 
-            var index = State.TrayLastPage == "laptop" ? 0 : 1;
-            if (laptop && !keyboard)
+            var index = State.TrayLastPage switch
             {
-                index = 0;
-            }
-            else if (!laptop && keyboard)
+                "keyboard" => TabKeyboards,
+                "monitors" => TabMonitors,
+                _ => TabSystem,
+            };
+            if (!IsPageEnabled(index))
             {
-                index = 1;
+                index = system ? TabSystem : keyboard ? TabKeyboards : TabMonitors;
             }
 
             _suppressTabSelection = true;
@@ -569,7 +686,12 @@ namespace ClevoKbGui
         /// </summary>
         private void NavigateToTabIndex(int index, bool userInitiated = false)
         {
-            var target = index == 0 ? typeof(TrayLaptopTabPage) : typeof(TrayKeyboardTabPage);
+            var target = index switch
+            {
+                TabSystem => typeof(TrayLaptopTabPage),
+                TabMonitors => typeof(TrayMonitorsTabPage),
+                _ => typeof(TrayKeyboardTabPage),
+            };
             if (TabFrame.Content?.GetType() == target)
             {
                 _previousTabIndex = index;
@@ -607,7 +729,7 @@ namespace ClevoKbGui
         internal void AttachKeyboardTab(TrayKeyboardTabPage page)
         {
             _keyboardTab = page;
-            _onLaptopTab = false;
+            _tabIndex = TabKeyboards;
             ApplyChrome();
             RenderBlocks();
             UpdateHeader();
@@ -623,7 +745,7 @@ namespace ClevoKbGui
         internal void AttachLaptopTab(TrayLaptopTabPage page)
         {
             _laptopTab = page;
-            _onLaptopTab = true;
+            _tabIndex = TabSystem;
             ApplyChrome();
             RenderLaptop();
             UpdateHeader();
@@ -631,6 +753,51 @@ namespace ClevoKbGui
             UpdateFooter();
             _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
             QueueTabPillUpdate();
+        }
+
+        /// <summary>Called by TrayMonitorsTabPage.OnNavigatedTo on every show.</summary>
+        internal void AttachMonitorsTab(TrayMonitorsTabPage page)
+        {
+            _monitorsTab = page;
+            _tabIndex = TabMonitors;
+            ApplyChrome();
+            RenderMonitors();
+            UpdateHeader();
+            UpdateMenuStates();
+            UpdateFooter();
+            _blockSignature = ComputeSignature(HelperProcess.IsRunning(out _));
+            QueueTabPillUpdate();
+            RequestMonitorRefresh();
+        }
+
+        /// <summary>
+        /// Re-reads live monitor values/capabilities in the background (DDC/CI
+        /// + WMI); the service's Changed event re-renders the page when done.
+        /// </summary>
+        private void RequestMonitorRefresh()
+        {
+            if (_monitorRefreshRequested)
+            {
+                return;
+            }
+
+            _monitorRefreshRequested = true;
+            _lastMonitorRefreshUtc = DateTime.UtcNow;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await MonitorService.Instance.RefreshAsync();
+                }
+                catch (Exception ex)
+                {
+                    App.Log("flyout: monitor refresh failed: " + ex.Message);
+                }
+                finally
+                {
+                    _monitorRefreshRequested = false;
+                }
+            });
         }
 
         /// <summary>
@@ -661,14 +828,17 @@ namespace ClevoKbGui
             MugImage.Margin = new Thickness(0, m.MugTop, 0, 0);
             AppNamePanel.Margin = new Thickness(m.NameGap, m.NameTop, 0, 0);
             LaptopTabButton.Margin = new Thickness(0, m.TabTop, m.TabGap, 0);
-            KeyboardTabButton.Margin = new Thickness(0, m.TabTop, 0, 0);
+            KeyboardTabButton.Margin = new Thickness(0, m.TabTop, m.TabGap, 0);
+            MonitorsTabButton.Margin = new Thickness(0, m.TabTop, 0, 0);
             AppNameText.FontSize = m.AppFont;
             StatusText.FontSize = m.AppFont;
             var tabStyle = (Style)Application.Current.Resources[m.TabStyle];
             LaptopTabButton.Style = tabStyle;
             KeyboardTabButton.Style = tabStyle;
+            MonitorsTabButton.Style = tabStyle;
             LaptopTabButton.ApplyTemplate();
             KeyboardTabButton.ApplyTemplate();
+            MonitorsTabButton.ApplyTemplate();
             TabPill.Width = m.UnderlineWidth;
             TabPill.Height = m.UnderlineHeight;
             PillFill.CornerRadius = new CornerRadius(m.UnderlineHeight / 2);
@@ -693,6 +863,11 @@ namespace ClevoKbGui
                 _keyboardTab.DeviceHost.Margin = new Thickness(Kb.PagePad, 0, Kb.PagePad, Kb.PageBottomPad);
                 _keyboardTab.DeviceHost.Spacing = Kb.SectionGap;
             }
+            if (_monitorsTab is not null)
+            {
+                _monitorsTab.MonitorsHost.Margin = new Thickness(Mon.PagePad, 0, Mon.PagePad, Mon.PageBottomPad);
+                _monitorsTab.MonitorsHost.Spacing = Mon.SectionGap;
+            }
         }
 
         // ------------------------------------------------------- selection pill
@@ -709,7 +884,7 @@ namespace ClevoKbGui
         private void UpdateTabPill(bool animate)
         {
             var m = M;
-            var tab = _onLaptopTab ? LaptopTabButton : KeyboardTabButton;
+            var tab = ActiveTabButton();
             if (tab.Visibility != Visibility.Visible || (tab.Content is not string label) || string.IsNullOrEmpty(label))
             {
                 TabPill.Visibility = Visibility.Collapsed;
@@ -850,10 +1025,14 @@ namespace ClevoKbGui
             }
         }
 
+        private ToggleButton ActiveTabButton() => _onLaptopTab ? LaptopTabButton
+            : _onMonitorsTab ? MonitorsTabButton
+            : KeyboardTabButton;
+
         private void PlaceTabPillStatic()
         {
             var m = M;
-            var tab = _onLaptopTab ? LaptopTabButton : KeyboardTabButton;
+            var tab = ActiveTabButton();
             if (tab.Visibility != Visibility.Visible || !TryGetTabUnderlineRect(tab, m, out var x, out var y, out var w))
             {
                 return;
@@ -917,6 +1096,10 @@ namespace ClevoKbGui
             if (_onLaptopTab)
             {
                 RenderLaptop();
+            }
+            else if (_onMonitorsTab)
+            {
+                RenderMonitors();
             }
             else
             {
@@ -1276,6 +1459,10 @@ namespace ClevoKbGui
                 ComputeTrayAnchor();
                 ApplyPageEnablement();
                 RenderActiveTab();
+                if (_onMonitorsTab)
+                {
+                    RequestMonitorRefresh();
+                }
                 UpdateHeader();
                 UpdateMenuStates();
                 UpdateFooter();
@@ -1602,6 +1789,7 @@ namespace ClevoKbGui
         {
             TrayLaptopTabPage laptop => laptop.PageScroll,
             TrayKeyboardTabPage keyboard => keyboard.PageScroll,
+            TrayMonitorsTabPage monitors => monitors.PageScroll,
             _ => null,
         };
 
@@ -1795,7 +1983,7 @@ namespace ClevoKbGui
             if (signature != _blockSignature)
             {
                 _blockSignature = signature;
-                if (_onLaptopTab ? _laptopTab is not null : _keyboardTab is not null)
+                if (_onLaptopTab ? _laptopTab is not null : _onMonitorsTab ? _monitorsTab is not null : _keyboardTab is not null)
                 {
                     RenderActiveTab();
                     var measured = MeasureContentHeightPx();
@@ -1806,6 +1994,23 @@ namespace ClevoKbGui
             else
             {
                 SyncBlockValues();
+            }
+
+            // Live display topology (Win+P, hot-plug) + monitor values.
+            MonitorService.Instance.Poll();
+            if (_onMonitorsTab && _monitorsTab is not null)
+            {
+                UpdateMonitorsUi(animate: true);
+                // PowerDisplay re-reads monitor values every 5 s
+                // (monitor_refresh_delay); skip while a slider is being moved
+                // or a write is still in flight.
+                if (!_monitorRefreshRequested
+                    && !MonitorService.Instance.HasPendingWrites
+                    && (DateTime.UtcNow - _lastMonitorRefreshUtc).TotalSeconds >= 5
+                    && (DateTime.UtcNow - _lastMonitorSliderChangeUtc).TotalSeconds >= 1.5)
+                {
+                    RequestMonitorRefresh();
+                }
             }
         }
 
@@ -1864,7 +2069,7 @@ namespace ClevoKbGui
             + $"|{State.PinnedEffects}|{State.ExternalPinnedEffects}"
             + $"|{State.TrayShowBacklightSwitch}|{State.TrayShowBrightness}|{State.TrayShowSpeed}"
             + $"|{State.TrayShowRecent}|{State.TrayShowFavorite}"
-            + $"|{State.TrayShowLaptopPage}|{State.TrayShowKeyboardPage}"
+            + $"|{State.TrayShowLaptopPage}|{State.TrayShowKeyboardPage}|{State.TrayShowMonitorsPage}"
             + $"|{State.TrayLaptopOrder}|{State.TrayLaptopHidden}"
             + $"|{State.TrayKeyboardOrder}|{State.TrayKeyboardHidden}";
 
@@ -1934,6 +2139,457 @@ namespace ClevoKbGui
         }
 
         private bool _lastStartupCheck;
+
+        // ---------------------------------------------------------------- monitors page
+
+        /// <summary>
+        /// Monitors page (mockup): Link brightness toggle row, Mode section
+        /// with four topology tiles, Controls section with one card holding
+        /// each monitor's name and its supported sliders (DDC/CI brightness /
+        /// contrast / volume, WMI brightness for the built-in display).
+        /// </summary>
+        private void RenderMonitors()
+        {
+            if (_monitorsTab is null)
+            {
+                return;
+            }
+
+            _updatingUi = true;
+            _monitorsTab.MonitorsHost.Children.Clear();
+            _monitorSliders.Clear();
+            _monitorModeTiles.Clear();
+            _monitorLinkToggle = null;
+            try
+            {
+                _monitorsTab.MonitorsHost.Children.Add(BuildLinkBrightnessRow());
+                _monitorsTab.MonitorsHost.Children.Add(BuildModeSection());
+                _monitorsTab.MonitorsHost.Children.Add(BuildMonitorControlsSection());
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+
+            _monitorSignature = MonitorService.Instance.Signature() + "|" + State.MonitorLinked;
+            SyncMonitorValues();
+        }
+
+        private FrameworkElement BuildLinkBrightnessRow()
+        {
+            var m = M;
+            var grid = ToggleRowGrid(m);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = new FontIcon
+            {
+                Glyph = "\uE71B", // Link
+                FontSize = m.SectionIconFont,
+                Style = (Style)Application.Current.Resources["FlyoutSectionIcon"],
+            };
+            var label = new TextBlock
+            {
+                Text = "Link brightness",
+                FontSize = m.TitleFont,
+                Style = (Style)Application.Current.Resources["FlyoutTitleTextStyle"],
+            };
+            var toggle = CreateToggle(State.MonitorLinked, controlsEnabled: true);
+            toggle.Toggled += MonitorLink_Toggled;
+
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(label, 1);
+            Grid.SetColumn(toggle, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(label);
+            grid.Children.Add(toggle);
+            ToolTipService.SetToolTip(grid, "Move every display's brightness together");
+            _monitorLinkToggle = toggle;
+            return grid;
+        }
+
+        private FrameworkElement BuildModeSection()
+        {
+            var m = M;
+            var section = new StackPanel { Spacing = m.HeaderGap };
+            section.Children.Add(SectionHeader("\uE7F4", "Mode", out _));
+
+            var grid = new Grid { ColumnSpacing = 4 };
+            for (var i = 0; i < 4; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            // Composite E7F7 laptop + monitor glyph pairs, matching the mockup:
+            // PC screen = laptop + dimmed blank monitor (E7FB), Duplicate =
+            // laptop + E7F9, Extend = laptop + E7FA, 2nd screen = dimmed laptop
+            // + E7F9. Dimming is opacity on the inactive screen.
+            var modes = new (DisplayMode Mode, string Label, string Left, bool LeftDim, string Right, bool RightDim)[]
+            {
+                (DisplayMode.PcScreenOnly, "PC screen", "\uE7F7", false, "\uE7FB", true),
+                (DisplayMode.Duplicate, "Duplicate", "\uE7F7", false, "\uE7F9", false),
+                (DisplayMode.Extend, "Extend", "\uE7F7", false, "\uE7FA", false),
+                (DisplayMode.SecondScreenOnly, "2nd screen", "\uE7F7", true, "\uE7F9", false),
+            };
+
+            for (var i = 0; i < modes.Length; i++)
+            {
+                var (mode, label, left, leftDim, right, rightDim) = modes[i];
+                var icons = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 0,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                icons.Children.Add(new FontIcon
+                {
+                    Glyph = left,
+                    FontSize = m.TileIconFont,
+                    Opacity = leftDim ? 0.4 : 1.0,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                icons.Children.Add(new FontIcon
+                {
+                    Glyph = right,
+                    FontSize = m.TileIconFont,
+                    Opacity = rightDim ? 0.4 : 1.0,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, -2, 0, 0),
+                });
+
+                var tile = new ToggleButton
+                {
+                    Style = (Style)Application.Current.Resources["FlyoutTileStyle"],
+                    Tag = mode,
+                    Height = m.TileH,
+                    Padding = new Thickness(4, 4, 4, 4),
+                    Content = new StackPanel
+                    {
+                        Spacing = 4,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            icons,
+                            new TextBlock
+                            {
+                                Text = label,
+                                FontSize = m.LabelFont,
+                                Style = (Style)Application.Current.Resources["FlyoutTileTextStyle"],
+                            },
+                        },
+                    },
+                };
+                AutomationProperties.SetName(tile, label);
+                tile.Click += MonitorMode_Click;
+                Grid.SetColumn(tile, i);
+                grid.Children.Add(tile);
+                _monitorModeTiles.Add(tile);
+            }
+
+            section.Children.Add(grid);
+            return section;
+        }
+
+        private FrameworkElement BuildMonitorControlsSection()
+        {
+            var m = M;
+            var section = new StackPanel { Spacing = m.HeaderGap };
+            section.Children.Add(SectionHeader("\uE713", "Controls", out _));
+
+            var card = new Border
+            {
+                Style = (Style)Application.Current.Resources["FlyoutCard"],
+                Padding = new Thickness(m.CardPadX, m.CardPadTop, m.CardPadX, m.CardPadBottom),
+                CornerRadius = new CornerRadius(m.CardRadius),
+            };
+            var stack = new StackPanel { Spacing = m.SliderGap };
+            card.Child = stack;
+
+            var snap = MonitorService.Instance.GetSnapshot();
+            if (!snap.Initialized)
+            {
+                stack.Children.Add(MonitorCardMessage("Reading displays..."));
+            }
+            else if (snap.Monitors.Count == 0)
+            {
+                stack.Children.Add(MonitorCardMessage("No displays detected"));
+            }
+            else
+            {
+                foreach (var monitor in snap.Monitors)
+                {
+                    stack.Children.Add(BuildMonitorGroup(monitor));
+                }
+            }
+
+            section.Children.Add(card);
+            return section;
+        }
+
+        private FrameworkElement MonitorCardMessage(string text) => new TextBlock
+        {
+            Text = text,
+            FontSize = M.LabelFont,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 2),
+            Style = (Style)Application.Current.Resources["TraySecondaryTextStyle"],
+        };
+
+        private FrameworkElement BuildMonitorGroup(MonitorEntry monitor)
+        {
+            var m = M;
+            var group = new StackPanel { Spacing = m.HeaderGap };
+            group.Children.Add(new TextBlock
+            {
+                Text = monitor.Name,
+                FontSize = m.TitleFont,
+                Height = m.LabelRowH,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Style = (Style)Application.Current.Resources["FlyoutMonitorNameTextStyle"],
+            });
+
+            var rows = new StackPanel { Spacing = m.SliderGap };
+            if (monitor.HasBrightness)
+            {
+                rows.Children.Add(BuildMonitorSliderRow(monitor, MonitorControl.Brightness, "\uE706", "Brightness"));
+            }
+
+            if (monitor.HasContrast)
+            {
+                rows.Children.Add(BuildMonitorSliderRow(monitor, MonitorControl.Contrast, "\uE793", "Contrast"));
+            }
+
+            if (monitor.HasVolume)
+            {
+                rows.Children.Add(BuildMonitorSliderRow(monitor, MonitorControl.Volume, "\uE767", "Volume"));
+            }
+
+            if (rows.Children.Count == 0)
+            {
+                // PowerDisplay hides controls a monitor does not report; the
+                // card stays with the name and says so instead of dead sliders.
+                rows.Children.Add(MonitorCardMessage("This display reports no brightness, contrast or volume control."));
+            }
+
+            group.Children.Add(rows);
+            return group;
+        }
+
+        private FrameworkElement BuildMonitorSliderRow(MonitorEntry monitor, MonitorControl control, string glyph, string name)
+        {
+            var m = M;
+            var value = control switch
+            {
+                MonitorControl.Brightness => monitor.Brightness,
+                MonitorControl.Contrast => monitor.Contrast,
+                _ => monitor.Volume,
+            };
+            var slider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                StepFrequency = 1,
+                Value = value,
+                Style = (Style)Application.Current.Resources[m.SliderStyle],
+                Margin = new Thickness(0, 0, m.SliderRightMargin, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ThumbToolTipValueConverter = new TraySliderValueConverter { Format = "{0:0}%" },
+            };
+            slider.ValueChanged += (_, e) => MonitorSlider_ValueChanged(monitor.Id, control, e.NewValue);
+            FlyoutSliderThumbStates.Attach(slider);
+            _monitorSliders.Add((monitor.Id, control, slider));
+            return ClickableIconRow(glyph, slider, $"{monitor.Name} {name}");
+        }
+
+        private void MonitorSlider_ValueChanged(string id, MonitorControl control, double newValue)
+        {
+            if (_updatingUi)
+            {
+                return;
+            }
+
+            var percent = (int)Math.Clamp(Math.Round(newValue), 0, 100);
+            _lastMonitorSliderChangeUtc = DateTime.UtcNow;
+            var snap = MonitorService.Instance.GetSnapshot();
+            if (control == MonitorControl.Brightness && State.MonitorLinked)
+            {
+                // PowerDisplay linked levels: one brightness value broadcast
+                // to every brightness-capable monitor.
+                foreach (var monitor in snap.Monitors.Where(x => x.HasBrightness))
+                {
+                    MonitorService.Instance.SetValue(monitor.Id, MonitorControl.Brightness, percent);
+                    RememberMonitorValue(monitor.Id, monitor.Name, MonitorControl.Brightness, percent);
+                }
+
+                SyncMonitorValues();
+            }
+            else
+            {
+                var monitor = snap.Monitors.FirstOrDefault(x => x.Id == id);
+                if (monitor is null)
+                {
+                    return;
+                }
+
+                MonitorService.Instance.SetValue(id, control, percent);
+                RememberMonitorValue(id, monitor.Name, control, percent);
+            }
+
+            _shell.SaveState(applyLighting: false);
+        }
+
+        private void RememberMonitorValue(string id, string name, MonitorControl control, int percent)
+        {
+            lock (State)
+            {
+                var memory = State.MonitorMemory.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+                if (memory is null)
+                {
+                    memory = new MonitorMemory { Id = id };
+                    State.MonitorMemory.Add(memory);
+                }
+
+                memory.Name = name;
+                switch (control)
+                {
+                    case MonitorControl.Brightness:
+                        memory.Brightness = percent;
+                        break;
+                    case MonitorControl.Contrast:
+                        memory.Contrast = percent;
+                        break;
+                    default:
+                        memory.Volume = percent;
+                        break;
+                }
+            }
+        }
+
+        private void MonitorLink_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleSwitch toggle)
+            {
+                return;
+            }
+
+            State.MonitorLinked = toggle.IsOn;
+            _shell.SaveState(applyLighting: false);
+            var seed = MonitorService.Instance.LinkedSeedPercent();
+            App.Log($"monitors: link brightness -> {toggle.IsOn}" + (toggle.IsOn ? $" seed={seed}" : ""));
+            SyncMonitorValues();
+        }
+
+        private async void MonitorMode_Click(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || sender is not ToggleButton tile || tile.Tag is not DisplayMode mode || _pendingMode is not null)
+            {
+                SyncModeTiles();
+                return;
+            }
+
+            var live = MonitorService.Instance.CurrentMode;
+            if (mode == live)
+            {
+                SyncModeTiles();
+                return;
+            }
+
+            _pendingMode = mode;
+            _modeSwitchInProgress = true;
+            SyncModeTiles();
+            App.Log($"monitors: tile click {mode} (live {live})");
+            try
+            {
+                await MonitorService.Instance.SwitchModeAsync(mode);
+            }
+            catch (Exception ex)
+            {
+                App.Log("monitors: mode switch failed: " + ex.Message);
+            }
+            finally
+            {
+                _pendingMode = null;
+                _modeSwitchInProgress = false;
+                _ignoreDeactivateUntil = DateTime.UtcNow.AddMilliseconds(800);
+            }
+
+            if (_shown)
+            {
+                // A modeset can drop the flyout's foreground activation; take
+                // it back so the next tile click lands directly.
+                try
+                {
+                    Activate();
+                }
+                catch
+                {
+                    // Cosmetic-only.
+                }
+            }
+
+            if (_shown && _onMonitorsTab)
+            {
+                SyncMonitorValues();
+            }
+            else
+            {
+                _monitorSignature = "";
+            }
+        }
+
+        private void SyncModeTiles()
+        {
+            var shown = _pendingMode ?? MonitorService.Instance.CurrentMode;
+            foreach (var tile in _monitorModeTiles)
+            {
+                tile.IsChecked = tile.Tag is DisplayMode mode && mode == shown;
+            }
+        }
+
+        /// <summary>Keeps the Monitors page sliders/tiles in step with live state.</summary>
+        private void SyncMonitorValues()
+        {
+            _updatingUi = true;
+            try
+            {
+                if (_monitorLinkToggle is { } link && link.IsOn != State.MonitorLinked)
+                {
+                    link.IsOn = State.MonitorLinked;
+                }
+
+                SyncModeTiles();
+                if (_monitorSliders.Count == 0)
+                {
+                    return;
+                }
+
+                var snap = MonitorService.Instance.GetSnapshot();
+                foreach (var (id, control, slider) in _monitorSliders)
+                {
+                    var monitor = snap.Monitors.FirstOrDefault(x => x.Id == id);
+                    if (monitor is null)
+                    {
+                        continue;
+                    }
+
+                    var value = control switch
+                    {
+                        MonitorControl.Brightness => monitor.Brightness,
+                        MonitorControl.Contrast => monitor.Contrast,
+                        _ => monitor.Volume,
+                    };
+                    SetSlider(slider, value);
+                }
+            }
+            finally
+            {
+                _updatingUi = false;
+            }
+        }
 
         // ---------------------------------------------------------------- device blocks
 
@@ -3512,8 +4168,11 @@ namespace ClevoKbGui
             {
                 ShowRefreshingState();
                 await System.Threading.Tasks.Task.WhenAll(
-                    RefreshDataAsync(rebuildAfter: false), System.Threading.Tasks.Task.Delay(900));
+                    RefreshDataAsync(rebuildAfter: false),
+                    _onMonitorsTab ? MonitorService.Instance.RefreshAsync() : System.Threading.Tasks.Task.CompletedTask,
+                    System.Threading.Tasks.Task.Delay(900));
                 _blockSignature = ""; // force a rebuild with the fresh data
+                _monitorSignature = "";
                 PollTick();
             }
             finally
@@ -3528,7 +4187,9 @@ namespace ClevoKbGui
             // Works on whichever page is showing (the footer refresh button is
             // on both pages): clears the active host and shows the spinner row
             // until PollTick rebuilds the page after the re-query.
-            var host = _onLaptopTab ? _laptopTab?.LaptopHost : _keyboardTab?.DeviceHost;
+            var host = _onLaptopTab ? _laptopTab?.LaptopHost
+                : _onMonitorsTab ? _monitorsTab?.MonitorsHost
+                : _keyboardTab?.DeviceHost;
             if (host is null)
             {
                 return;
@@ -3536,6 +4197,14 @@ namespace ClevoKbGui
 
             host.Children.Clear();
             _blocks.Clear();
+            if (_onMonitorsTab)
+            {
+                _monitorSliders.Clear();
+                _monitorModeTiles.Clear();
+                _monitorLinkToggle = null;
+                _monitorSignature = "";
+            }
+
             _laptopProfileTiles.Clear();
             _laptopFanTiles.Clear();
             _laptopChargeTiles.Clear();
