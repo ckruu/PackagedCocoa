@@ -417,10 +417,24 @@ public sealed class OemCenterService
                     {
                         using var baseKey = OpenBase("HKLM", view);
                         using var key = baseKey.OpenSubKey(entry.RegistryPath, writable: false);
-                        entry.KeyExisted = key is not null;
-                        var prior = key?.GetValue("Debugger");
-                        entry.DebuggerExisted = prior is not null;
-                        entry.PreviousDebugger = prior as string;
+                        var prior = key?.GetValue("Debugger") as string;
+                        var ownLeftover = prior is not null
+                            && prior.Contains(StockBlockedArgument, StringComparison.OrdinalIgnoreCase)
+                            && prior.Contains(HelperExeName, StringComparison.OrdinalIgnoreCase);
+                        if (ownLeftover)
+                        {
+                            // Leftover blocker from a stash whose record was lost:
+                            // treat our own key/value as absent so Restore removes it.
+                            entry.KeyExisted = key is not null && (key.ValueCount > 1 || key.SubKeyCount > 0);
+                            entry.DebuggerExisted = false;
+                            entry.PreviousDebugger = null;
+                        }
+                        else
+                        {
+                            entry.KeyExisted = key is not null;
+                            entry.DebuggerExisted = prior is not null;
+                            entry.PreviousDebugger = prior;
+                        }
                     }
                     catch (Exception ex)
                     {
