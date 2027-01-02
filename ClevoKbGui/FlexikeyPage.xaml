@@ -207,15 +207,19 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <Grid x:Name="ExpressKeyPanel" ColumnSpacing="12">
+                                    <Grid x:Name="ExpressKeyPanel" ColumnSpacing="12" RowSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Target key"
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Target key"
                                                    Style="{StaticResource FlexiBodySecondaryTextStyle}"
                                                    VerticalAlignment="Center" />
-                                        <ComboBox Grid.Column="1"
+                                        <ComboBox Grid.Row="0" Grid.Column="1"
                                                   x:Name="TargetKeyCombo"
                                                   HorizontalAlignment="Left"
                                                   MinWidth="220"
@@ -223,22 +227,57 @@
                                                   DisplayMemberPath="Label"
                                                   SelectionChanged="TargetKeyCombo_SelectionChanged"
                                                   AutomationProperties.Name="Target key" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Key delay"
+                                                   Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                   VerticalAlignment="Center" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                            <CheckBox x:Name="KeyDelayCheck"
+                                                      Content="Enable delay"
+                                                      MinWidth="0"
+                                                      Checked="KeyDelay_Changed"
+                                                      Unchecked="KeyDelay_Changed"
+                                                      AutomationProperties.Name="Enable key delay" />
+                                            <TextBox x:Name="KeyDelayBox"
+                                                     Width="72"
+                                                     Text="50"
+                                                     MaxLength="4"
+                                                     IsEnabled="False"
+                                                     TextChanged="KeyDelayBox_TextChanged"
+                                                     AutomationProperties.Name="Key delay in milliseconds" />
+                                            <TextBlock Text="ms"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
                                     </Grid>
 
-                                    <Grid x:Name="ExpressTextPanel" ColumnSpacing="12" Visibility="Collapsed">
+                                    <Grid x:Name="ExpressTextPanel" ColumnSpacing="12" RowSpacing="10" Visibility="Collapsed">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="Text"
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Text"
                                                    Style="{StaticResource FlexiBodySecondaryTextStyle}"
                                                    VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="1"
+                                        <TextBox Grid.Row="0" Grid.Column="1"
                                                  x:Name="ExpressTextBox"
                                                  PlaceholderText="Text to type when this key is pressed"
                                                  MaxLength="128"
                                                  TextChanged="ExpressTextBox_TextChanged"
                                                  AutomationProperties.Name="Express text" />
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Send key"
+                                                   Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox Grid.Row="1" Grid.Column="1"
+                                                  x:Name="SendKeyCombo"
+                                                  HorizontalAlignment="Left"
+                                                  MinWidth="160"
+                                                  DisplayMemberPath="Label"
+                                                  SelectionChanged="SendKeyCombo_SelectionChanged"
+                                                  AutomationProperties.Name="Send key after text" />
                                     </Grid>
 
                                     <StackPanel x:Name="DisablePanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
@@ -296,7 +335,13 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Statistics" Style="{StaticResource SectionHeaderTextBlockStyle}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Statistics" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                                <TextBlock x:Name="StatisticsCaption"
+                                           Text="Key presses are counted while this view is open and Flexikey is enabled."
+                                           Style="{StaticResource FlexiCaptionTextStyle}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
                             <Button Grid.Column="1" x:Name="ResetStatisticsButton" Click="ResetStatistics_Click" VerticalAlignment="Center"
                                     AutomationProperties.Name="Reset statistics">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -349,18 +394,185 @@
                      Mouse Macro
                      ===================================================== -->
                 <StackPanel x:Name="MouseMacroView" Spacing="{StaticResource SectionSpacing}" Visibility="Collapsed">
+
+                    <!-- Mouse buttons: per-button actions applied through kb.dll *_Mouse -->
+                    <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                        <TextBlock Text="Mouse buttons" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                        <Border Style="{StaticResource SectionCard}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="Select a mouse button to assign an Express Key, Express Text, Disable or Launch App action. Applied while Flexikey is enabled."
+                                           Style="{StaticResource FlexiCaptionTextStyle}"
+                                           TextWrapping="Wrap" />
+                                <tk:WrapPanel x:Name="MouseButtonHost"
+                                              HorizontalSpacing="{StaticResource ChipGap}"
+                                              VerticalSpacing="{StaticResource ChipGap}" />
+                                <Grid>
+                                    <StackPanel x:Name="MouseEditorEmptyState" Spacing="4" Padding="4,8" HorizontalAlignment="Center">
+                                        <FontIcon Glyph="&#xE962;" FontSize="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
+                                        <TextBlock Text="No mouse button selected" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="MouseEditorPanel" Spacing="12" Visibility="Collapsed">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Style="{StaticResource KeyCap}" Height="32" Padding="12,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="MouseSelectedCap" Text="Left" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
+                                                <TextBlock x:Name="MouseSelectedTitle" Text="Button Left" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="MouseSelectedStatus" Text="Not assigned" Style="{StaticResource FlexiCaptionTextStyle}" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2"
+                                                    x:Name="MouseRemoveAssignmentButton"
+                                                    Style="{StaticResource GhostIconButton}"
+                                                    Click="MouseRemoveAssignment_Click"
+                                                    ToolTipService.ToolTip="Remove assignment"
+                                                    AutomationProperties.Name="Remove mouse button assignment"
+                                                    VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE74D;" Style="{StaticResource InlineIcon}" />
+                                            </Button>
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Action type"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                                <ToggleButton x:Name="MouseActionExpressKey" Style="{StaticResource HomeSegmentToggleStyle}"
+                                                              Padding="12,0" Content="Express Key" Click="MouseActionType_Click" Tag="ExpressKey" />
+                                                <ToggleButton x:Name="MouseActionExpressText" Style="{StaticResource HomeSegmentToggleStyle}"
+                                                              Padding="12,0" Content="Express Text" Click="MouseActionType_Click" Tag="ExpressText" />
+                                                <ToggleButton x:Name="MouseActionDisable" Style="{StaticResource HomeSegmentToggleStyle}"
+                                                              Padding="12,0" Content="Disable" Click="MouseActionType_Click" Tag="Disable" />
+                                                <ToggleButton x:Name="MouseActionLaunch" Style="{StaticResource HomeSegmentToggleStyle}"
+                                                              Padding="12,0" Content="Launch App" Click="MouseActionType_Click" Tag="LaunchApp" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid x:Name="MouseExpressKeyPanel" ColumnSpacing="12" RowSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Macro"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="0" Grid.Column="1"
+                                                      x:Name="MouseMacroCombo"
+                                                      HorizontalAlignment="Left"
+                                                      MinWidth="240"
+                                                      MaxWidth="360"
+                                                      DisplayMemberPath="Label"
+                                                      SelectionChanged="MouseMacroCombo_SelectionChanged"
+                                                      AutomationProperties.Name="Mouse macro action" />
+                                            <TextBlock Grid.Row="1" Grid.Column="0" x:Name="MouseTargetKeyLabel" Text="Target key"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="1" Grid.Column="1"
+                                                      x:Name="MouseTargetKeyCombo"
+                                                      HorizontalAlignment="Left"
+                                                      MinWidth="220"
+                                                      MaxWidth="340"
+                                                      DisplayMemberPath="Label"
+                                                      SelectionChanged="MouseTargetKeyCombo_SelectionChanged"
+                                                      AutomationProperties.Name="Mouse target key" />
+                                        </Grid>
+
+                                        <Grid x:Name="MouseExpressTextPanel" ColumnSpacing="12" RowSpacing="10" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Text"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1"
+                                                     x:Name="MouseExpressTextBox"
+                                                     PlaceholderText="Text to type when this button is pressed"
+                                                     MaxLength="128"
+                                                     TextChanged="MouseExpressTextBox_TextChanged"
+                                                     AutomationProperties.Name="Mouse express text" />
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Send key"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="1" Grid.Column="1"
+                                                      x:Name="MouseSendKeyCombo"
+                                                      HorizontalAlignment="Left"
+                                                      MinWidth="160"
+                                                      DisplayMemberPath="Label"
+                                                      SelectionChanged="MouseSendKeyCombo_SelectionChanged"
+                                                      AutomationProperties.Name="Mouse send key" />
+                                        </Grid>
+
+                                        <StackPanel x:Name="MouseDisablePanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                                            <FontIcon Glyph="&#xE711;" Style="{StaticResource InlineIcon}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="Pressing this button will do nothing."
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+
+                                        <Grid x:Name="MouseLaunchPanel" ColumnSpacing="12" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="App path"
+                                                       Style="{StaticResource FlexiBodySecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1"
+                                                     x:Name="MouseAppPathBox"
+                                                     PlaceholderText="C:\Path\to\app.exe"
+                                                     TextChanged="MouseAppPathBox_TextChanged"
+                                                     AutomationProperties.Name="Mouse launch app path" />
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                            <Button x:Name="MouseRevertButton" Content="Revert" Click="MouseRevert_Click" Visibility="Collapsed" />
+                                            <Button x:Name="MouseApplyButton" Content="Apply" Style="{StaticResource AccentButtonStyle}"
+                                                    Click="MouseApply_Click" IsEnabled="False" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Recorded mouse macros (WH_MOUSE_LL) -->
                     <StackPanel Spacing="{StaticResource SectionLabelGap}">
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Mouse macros" Style="{StaticResource SectionHeaderTextBlockStyle}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="Recorded macros" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                                <TextBlock x:Name="MouseRecordingHint"
+                                           Text="Press Record, click anywhere outside this window, then press Stop."
+                                           Style="{StaticResource FlexiCaptionTextStyle}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
                             <Button Grid.Column="1" x:Name="RecordMacroButton" Style="{StaticResource AccentButtonStyle}" Click="RecordMacro_Click" VerticalAlignment="Center"
                                     AutomationProperties.Name="Record mouse macro">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE7C8;" Style="{StaticResource InlineIcon}" />
-                                    <TextBlock Text="Record" />
+                                    <FontIcon x:Name="RecordMacroIcon" Glyph="&#xE7C8;" Style="{StaticResource InlineIcon}" />
+                                    <TextBlock x:Name="RecordMacroText" Text="Record" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -368,8 +580,8 @@
                             <Grid>
                                 <StackPanel x:Name="MouseEmptyState" Spacing="4" Padding="16,24" HorizontalAlignment="Center" Visibility="Collapsed">
                                     <FontIcon Glyph="&#xE962;" FontSize="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="No mouse macros yet" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
-                                    <TextBlock Text="Press Record to capture a sequence of mouse clicks and movements."
+                                    <TextBlock Text="No recorded mouse macros yet" Style="{ThemeResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Press Record to capture a sequence of mouse clicks, then play it back or bind it to a mouse button."
                                                Style="{StaticResource FlexiCaptionTextStyle}"
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"

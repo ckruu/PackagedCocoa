@@ -1074,6 +1074,68 @@ namespace Hardware
 		return ok;
 	}
 
+	// Flexikey enable bits: CC40 writes AppSettings(1,8) keyboard enable and
+	// (1,9) mouse enable (byte 0/1) and re-applies the kb.dll filters. The
+	// helper owns the elevated InsydeDCHU path; each written byte is read back.
+	bool Monitor::ApplyFlexikey(int kb, int mouse, std::wstring& detail)
+	{
+		if (!m_readAppSettings || !m_writeAppSettings)
+		{
+			detail = L"flexikey FAILED (dchu unavailable)";
+			return false;
+		}
+
+		auto writeBit = [this](int offset, int value) -> bool
+		{
+			const UINT8 byte = value != 0 ? 1 : 0;
+			if (m_writeAppSettings(1, static_cast<DWORD>(offset), 1, &byte) == 0)
+			{
+				return false;
+			}
+			UINT8 readback = 0xFF;
+			return m_readAppSettings(1, static_cast<DWORD>(offset), 1, &readback) != 0 && readback == byte;
+		};
+
+		bool ok = true;
+		if (kb >= 0)
+		{
+			ok = writeBit(8, kb) && ok;
+		}
+		if (mouse >= 0)
+		{
+			ok = writeBit(9, mouse) && ok;
+		}
+
+		UINT8 kbRb = 0xFF;
+		UINT8 mouseRb = 0xFF;
+		const bool kbRead = m_readAppSettings(1, 8, 1, &kbRb) != 0;
+		const bool mouseRead = m_readAppSettings(1, 9, 1, &mouseRb) != 0;
+		if (!kbRead || !mouseRead)
+		{
+			ok = false;
+		}
+		if (kb >= 0 && kbRead && (kbRb == 1 ? 1 : 0) != (kb != 0 ? 1 : 0))
+		{
+			ok = false;
+		}
+		if (mouse >= 0 && mouseRead && (mouseRb == 1 ? 1 : 0) != (mouse != 0 ? 1 : 0))
+		{
+			ok = false;
+		}
+
+		detail = std::wstring(ok ? L"flexikey kb=" : L"flexikey FAILED kb=")
+			+ std::to_wstring(kbRead ? static_cast<int>(kbRb) : -1)
+			+ L" mouse=" + std::to_wstring(mouseRead ? static_cast<int>(mouseRb) : -1);
+
+		HwLog((std::wstring(L"flexikey: target kb=") + std::to_wstring(kb)
+			+ L" mouse=" + std::to_wstring(mouse)
+			+ L" readback kb=" + std::to_wstring(kbRead ? static_cast<int>(kbRb) : -1)
+			+ L" mouse=" + std::to_wstring(mouseRead ? static_cast<int>(mouseRb) : -1)
+			+ L" verified=" + (ok ? L"1" : L"0")).c_str());
+		printf("[ClevoKb] hardware: flexikey kb=%d mouse=%d verified=%d\n", kb, mouse, ok ? 1 : 0);
+		return ok;
+	}
+
 	void Monitor::Poll()
 	{
 		Snapshot snapshot{};
@@ -1205,6 +1267,19 @@ namespace Hardware
 					seconds = 30;
 				}
 				snapshot.sleepTimerSeconds = seconds;
+			}
+
+			// Flexikey enable bits: CC40 reads/writes AppSettings (1,8) for the
+			// keyboard filter and (1,9) for the mouse filter (values 0/1).
+			UINT8 flexikeyKb = 0xFF;
+			if (m_readAppSettings(1, 8, 1, &flexikeyKb) != 0)
+			{
+				snapshot.flexikeyKb = flexikeyKb == 1 ? 1 : 0;
+			}
+			UINT8 flexikeyMouse = 0xFF;
+			if (m_readAppSettings(1, 9, 1, &flexikeyMouse) != 0)
+			{
+				snapshot.flexikeyMouse = flexikeyMouse == 1 ? 1 : 0;
 			}
 		}
 
@@ -1571,6 +1646,13 @@ namespace Hardware
 			const int seconds = GetPrivateProfileIntW(L"Command", L"Seconds", 30, m_cmdPath.c_str());
 			ApplySleepTimer(enabled != 0, seconds, detail);
 		}
+		else if (action == L"setflexikey")
+		{
+			// Flexikey enable bits: -1 leaves that byte untouched.
+			const int kb = GetPrivateProfileIntW(L"Command", L"Kb", -1, m_cmdPath.c_str());
+			const int mouse = GetPrivateProfileIntW(L"Command", L"Mouse", -1, m_cmdPath.c_str());
+			ApplyFlexikey(kb, mouse, detail);
+		}
 		else
 		{
 			detail = L"unknown action";
@@ -1640,6 +1722,7 @@ namespace Hardware
 			"FanOffset=%d\r\n"
 			"FnLock=%d\r\nWinKeyLock=%d\r\nSwapWinFn=%d\r\nTouchpad=%d\r\nCamera=%d\r\nAirplane=%d\r\n"
 			"OverrideBootEffect=%d\r\nSleepTimerEnabled=%d\r\nSleepTimerSeconds=%d\r\nBootEffectSupported=%d\r\n"
+			"FlexikeyKb=%d\r\nFlexikeyMouse=%d\r\n"
 			"FanMode=%d\r\nCurveEnabled=%d\r\nEcFanMode=%d\r\n"
 			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
 			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
@@ -1654,6 +1737,7 @@ namespace Hardware
 			m_snapshot.touchpad, m_snapshot.camera, m_snapshot.airplane,
 			m_snapshot.overrideBootEffect, m_snapshot.sleepTimerEnabled,
 			m_snapshot.sleepTimerSeconds, m_snapshot.bootEffectSupported,
+			m_snapshot.flexikeyKb, m_snapshot.flexikeyMouse,
 			m_fanMode, m_curveEnabled ? 1 : 0, m_snapshot.ecFanMode,
 			m_lastAckGeneration, m_lastAckDetail.c_str());
 

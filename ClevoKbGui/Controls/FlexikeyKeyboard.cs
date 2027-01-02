@@ -10,35 +10,105 @@ using Microsoft.UI.Xaml.Shapes;
 namespace ClevoKbGui.Controls;
 
 /// <summary>One physical key of the built-in keyboard as exposed to Flexikey.</summary>
-/// <param name="Id">Stable key id (placeholder: layout index "k0".."k101").</param>
+/// <param name="Id">Stable key id ("k0".."k101", layout order of Assets/keyboard-builtin.json).</param>
 /// <param name="Name">Human label used in lists, the target picker and UIA.</param>
 /// <param name="Legend">Text drawn on the keycap.</param>
 /// <param name="Def">Geometry from Assets/keyboard-builtin.json.</param>
-public sealed record FlexikeyKeyInfo(string Id, string Name, string Legend, KeyDef Def);
+/// <param name="ScanCode">Clevo filter key code: PS/2 set-1 scan code, extended keys
+/// encoded as 0xE000 | scan (57344 + scan), matching CC40's CB_keyCode_&lt;n&gt; ids
+/// and the driver's keyboard/statistics logs.</param>
+public sealed record FlexikeyKeyInfo(string Id, string Name, string Legend, KeyDef Def, int ScanCode);
 
 /// <summary>
 /// Flexikey's key catalog: wraps the shared built-in keyboard layout
-/// (Assets/keyboard-builtin.json, Controls/KeyboardLayouts.cs) with stable ids
-/// and the physical legends drawn on the Flexikey keycaps.
-/// TODO(Wave 2): align <see cref="FlexikeyKeyInfo.Id"/> with the real
-/// scancode/keycode table the perkeyhook engine uses.
+/// (Assets/keyboard-builtin.json, Controls/KeyboardLayouts.cs) with stable ids,
+/// the physical legends drawn on the Flexikey keycaps and the Clevo PS/2 scan
+/// codes the kb.dll filter uses (CB_keyCode_&lt;scanCode&gt; in CC40's schema).
 /// </summary>
 public static class FlexikeyKeyCatalog
 {
     private static IReadOnlyList<FlexikeyKeyInfo>? _builtIn;
+    private static Dictionary<string, FlexikeyKeyInfo>? _byId;
+    private static Dictionary<int, FlexikeyKeyInfo>? _byScan;
 
     public static IReadOnlyList<FlexikeyKeyInfo> BuiltIn => _builtIn ??= Build(KeyboardLayoutData.BuiltIn);
+
+    // Layout order of Assets/keyboard-builtin.json (102 keys: 15.6" US ANSI with
+    // numpad). Codes match CC40's keyboard checkboxes (keycodes.txt): set-1 scan
+    // codes, extended keys as 57344 + scan, Fn as 162 (0xA2), left Win as 57435
+    // and the Copilot-position key as 57437 (CC40's Menu key — stock CC40 has no
+    // separate Copilot code; the firmware reports the Copilot chord, not a key).
+    private static readonly int[] ScanCodes =
+    {
+        // Row 0: Esc, F1..F12, PrtSc, Ins, Del, Home, End, PgUp, PgDn
+        1, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88, 57399, 57426, 57427, 57415, 57423, 57417, 57425,
+        // Row 1: ` 1..0 - = Backspace, NumLk / * -
+        41, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 69, 57397, 55, 74,
+        // Row 2: Tab Q..P [ ] \, numpad 7 8 9 +
+        15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 43, 71, 72, 73, 78,
+        // Row 3: Caps A..L ; ' Enter, numpad 4 5 6
+        58, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 28, 75, 76, 77,
+        // Row 4: LShift Z..M , . / RShift Up, numpad 1 2 3
+        42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 57416, 79, 80, 81,
+        // Row 5: LCtrl Fn LWin LAlt Space RAlt Copilot RCtrl Left Down Right, numpad 0 . Enter
+        29, 162, 57435, 56, 57, 57400, 57437, 57373, 57419, 57424, 57421, 82, 83, 57372,
+    };
 
     private static IReadOnlyList<FlexikeyKeyInfo> Build(KeyboardLayoutData layout)
     {
         var list = new List<FlexikeyKeyInfo>(layout.Keys.Count);
+        _byId = new Dictionary<string, FlexikeyKeyInfo>(StringComparer.Ordinal);
+        _byScan = new Dictionary<int, FlexikeyKeyInfo>();
         for (var i = 0; i < layout.Keys.Count; i++)
         {
             var def = layout.Keys[i];
             var label = ResolveLabel(def);
-            list.Add(new FlexikeyKeyInfo($"k{i}", label, label, def));
+            var scan = i < ScanCodes.Length ? ScanCodes[i] : 0;
+            var info = new FlexikeyKeyInfo($"k{i}", label, label, def, scan);
+            list.Add(info);
+            _byId[info.Id] = info;
+            if (scan != 0 && !_byScan.ContainsKey(scan))
+            {
+                _byScan[scan] = info;
+            }
         }
         return list;
+    }
+
+    /// <summary>Looks up a catalog key by its stable id ("k0".."k101").</summary>
+    public static FlexikeyKeyInfo? FindById(string? id)
+    {
+        if (id is null || BuiltIn.Count == 0 || _byId is null)
+        {
+            return null;
+        }
+        return _byId.TryGetValue(id, out var info) ? info : null;
+    }
+
+    /// <summary>Looks up a catalog key by the driver's scan code (statistics / XML import).</summary>
+    public static FlexikeyKeyInfo? FindByScanCode(int scanCode)
+    {
+        if (BuiltIn.Count == 0 || _byScan is null)
+        {
+            return null;
+        }
+        return _byScan.TryGetValue(scanCode, out var info) ? info : null;
+    }
+
+    /// <summary>Display label for a scan code; falls back to CC40's "Key 0xNN" style.</summary>
+    public static string LabelForScanCode(int scanCode)
+    {
+        var info = FindByScanCode(scanCode);
+        if (info is not null) return info.Name;
+        return scanCode > 255 ? $"Key 0x{scanCode:X4}" : $"Key {scanCode}";
+    }
+
+    /// <summary>Catalog id for a scan code (null when the key is not on the built-in keyboard).</summary>
+    public static string? KeyIdForScanCode(int scanCode)
+    {
+        var info = FindByScanCode(scanCode);
+        if (info is not null) return info.Id;
+        return scanCode > 0 ? "s" + scanCode : null;
     }
 
     /// <summary>Physical key label: base legend of shifted pairs ("!" -> "1",

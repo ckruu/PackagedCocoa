@@ -1244,26 +1244,46 @@ light-sensor "LightSwitch", CLI (`PowerDisplay.Cli` + IPC pipe), telemetry, cras
 recovery. This panel reports `caps=BCV` only, so input source / power state / colour
 temperature would have nothing to drive anyway.
 
-## 17. Flexikey page (Jan 2) — CC40 Flexikey port, Wave 1 UI shell
+## 17. Flexikey page (Jan 2) — CC40 Flexikey port, Wave 2 engine wired
 
 New top-level page (`FlexikeyPage.xaml/.cs`) reachable from the NavigationView item
 **Flexikey** (tag `flexikey`, `FlexikeyNavItem`, glyph **E92E** keyboard-with-keys)
 between Power and the External devices group. PageIndex: home 0, effects 1, battery 2,
 flexikey 3, external 4, settings 5. Built from `PageShell` + `SectionCard` + the shared
-Chips.xaml styles only; no per-page Style definitions. Data comes from the Wave 1
-placeholder `Services/FlexikeyModels.cs` (`FlexikeyService`); every mutator carries a
-`TODO(Wave 2)` hook and the page renders only from `FlexikeyService.State`, so Wave 2
-swaps the service bodies for the real engine without touching the layout.
+Chips.xaml styles only; no per-page Style definitions. The page renders only from
+`FlexikeyService.Instance.State` and mutates through the service, which owns storage,
+the kb.dll/HKFltrLib driver apply, DCHU enable bits, mouse macro recording/playback and
+filter-log statistics.
 
 ### Files
 
-- `FlexikeyPage.xaml` / `FlexikeyPage.xaml.cs` — the page (views, editor, lists).
+- `FlexikeyPage.xaml` / `FlexikeyPage.xaml.cs` — the page (views, editors, lists).
 - `Controls/FlexikeyKeyboard.cs` — `FlexikeyKeyCatalog` (built-in layout → stable key
-  ids `k0..k101`, human labels) + `FlexikeyKeyboard` interactive key grid.
-- `Services/FlexikeyModels.cs` — `FlexikeyActionType` (None/ExpressKey/ExpressText/
-  Disable), `FlexikeyAssignment`, `FlexikeyProfile`, `FlexikeyKeyStat`,
-  `FlexikeyMouseMacro`, `FlexikeyState`, `FlexikeyService` (placeholder state:
-  Profile1/Profile0 with sample assignments, 12 key stats, 2 mouse macros).
+  ids `k0..k101`, human labels, PS/2 set-1 scancodes with `57344` extended prefix;
+  Fn/Menu/Copilot follow CC40's table) + `FlexikeyKeyboard` interactive key grid.
+- `Services/FlexikeyModels.cs` — `FlexikeyActionType` (None/ExpressKey/LaunchApp/
+  ExpressText/Disable), `FlexikeyDeviceType`, `FlexikeyMakeBreak`, `FlexikeyMacroStep`,
+  `FlexikeyAssignment`, `FlexikeyProfile`, `FlexikeyKeyStat` (heat level 1..5),
+  `FlexikeyMouseStep`/`FlexikeyMouseMacro`, `FlexikeyState`, `FlexikeyMouse` button
+  table (Left/Right/Middle/Backward/Forward, CC40 masks 1/4/16/64/256).
+- `Services/FlexikeyService.cs` — singleton engine facade: own store
+  `%LOCALAPPDATA%\ClevoKb\flexikey.xml` (CC40 XML schema) + `flexikey-macros.xml`,
+  profile/assignment/mouse mutators, `SetEnabledAsync`, DCHU readback + OutLog
+  `clevofnkey^205` (Fn+Backspace) sync, statistics log pump, import/export.
+- `Services/FlexikeyXml.cs` — CC40-compatible `<root Active>`/`Profile_n`/`Set_n`/
+  `Index_n`/`StartKey`/`Text`/`SendKey` reader/writer, sidecar macro store, stock
+  messages (`The format is not correct in this profile!`, max 12 profiles).
+- `Services/FlexikeyEngine.cs` — driver apply: `ClearFilterMacro`(+`_Mouse`),
+  `EnableFilter`/`DisableFilter`, keyboard triple registration (`[key]`,
+  `[57463,key]`, `[57464,key]` via `CreateMacroKeyEx`/`CreateStringKey`/
+  `CreateMacroKey`/`CreateFilterSysEvent`), mouse `*_Mouse` variants, recorded mouse
+  macros via HKFltrLib MOUSE nodes, `StartLog`/`StopLog`/`ReadLog`, `ClearAndDisable`.
+- `Services/FlexikeyInput.cs` — `FlexikeyMouseRecorder` (WH_MOUSE_LL on a dedicated
+  message-loop thread; ignores clicks on PackagedCocoa windows) and
+  `FlexikeyMousePlayer` (SendInput replay).
+- `Services/FlexikeyNative.cs` — kb.dll (20 exports + ClevoKB/ClevoKeyEx structs),
+  HKFltrLib subset, InsydeDCHU P/Invoke. `Assets/Flexikey/kb.dll` and `HKFltrLib.dll`
+  are copied to the output root beside `PackagedCocoa.exe`.
 - `Themes/Chips.xaml` — "Flexikey (Jan 2)" block: `FlexiKeycapToggleStyle`,
   `FlexiKeyDotStyle`, `FlexiBodySecondaryTextStyle` (14 Regular secondary),
   `FlexiCaptionTextStyle` (12 Regular secondary), `FlexiIconStyle` (16 secondary),
@@ -1273,32 +1293,55 @@ swaps the service bodies for the real engine without touching the layout.
 
 | Block | Recipe |
 |---|---|
-| Enable card | `SectionCard` row: `CardIcon` E92E · title "Enable Flexikey" `TileTitleTextBlockStyle` 16 Regular · caption 12 `FlexiCaptionTextStyle` "Use Fn+Backspace to enable or disable Flexikey" · `ToggleSwitch` right (OnContent/OffContent empty) |
-| Views | `SelectorBar` `ViewSelector`: Keyboard Macro · Statistics · Mouse Macro (`SelectorBarItem`; `KeyboardMacroView`/`StatisticsView`/`MouseMacroView` StackPanels toggle Visibility; switching views calls `PageShell.ScrollToTop()`) |
-| Profile card | `SectionCard` Grid [Auto "Profile" 14 secondary · `tk:WrapPanel` of pills · toolbar]: pills are `HomeSegmentToggleStyle` ToggleButtons Padding 16,0 MinWidth 88, 14px label, checked = accent; toolbar = `GhostIconButton` + `InlineIcon`: E710 new, E70F rename, E74D delete (disabled at 1 profile), 1×20 divider, E8B5 import, E8C5 export. Add/rename use a `ContentDialog` with a `TextBox`; delete confirms with a `ContentDialog`. |
+| Enable card | `SectionCard` row: `CardIcon` E92E · title "Enable Flexikey" `TileTitleTextBlockStyle` 16 Regular · caption 12 `FlexiCaptionTextStyle` "Use Fn+Backspace to enable or disable Flexikey" · `ToggleSwitch` right (OnContent/OffContent empty). Toggling calls `FlexikeyService.SetEnabledAsync` (profile flags + DCHU (1,8)/(1,9) + registry + driver apply). |
+| Views | `SelectorBar` `ViewSelector`: Keyboard Macro · Statistics · Mouse Macro (`SelectorBarItem`; `KeyboardMacroView`/`StatisticsView`/`MouseMacroView` StackPanels toggle Visibility; switching views calls `PageShell.ScrollToTop()`; statistics view starts/stops the filter log + 1s refresh timer). |
+| Profile card | `SectionCard` Grid [Auto "Profile" 14 secondary · `tk:WrapPanel` of pills · toolbar]: pills are `HomeSegmentToggleStyle` ToggleButtons Padding 16,0 MinWidth 88, 14px label, checked = accent; toolbar = `GhostIconButton` + `InlineIcon`: E710 new, E70F rename, E74D delete (disabled at 1 profile; new disabled at 12), 1×20 divider, E8B5 import, E8C5 export. Add/rename use a `ContentDialog` with a `TextBox`; delete confirms with a `ContentDialog`. Import/export use `FileDialogService` (XML filter) with CC40's schema. |
 | Keyboard section | header 16 SemiBold "Keyboard" + `SectionCard`: caption row ("Select a key to edit its Flexikey assignment" + accent-dot "Assigned" legend; second caption "Scroll sideways to see all keys" appears only while `FlexikeyKeyboard.IsOverflowing`) + `FlexikeyKeyboard` |
 | `FlexikeyKeyboard` | Built-in layout (`Assets/keyboard-builtin.json`, 102 keys, 18.84u × 5.57u) drawn on a Canvas at Unit 53.5 (1008×298 + 4 pad) inside a `Viewbox`. Each key = `ToggleButton` with `FlexiKeycapToggleStyle` (radius 4, `ControlFillColorSecondaryBrush` resting, hover Tertiary, pressed Default, checked = accent fill + on-accent legend); legend 12px (base legend of shifted pairs, "Caps Lock"/"Num Lock" wrap, Win/Copilot/Space labels). Assigned keys carry a 6px accent dot top-right (`FlexiKeyDotStyle`); the selected key is accent-filled and hides its dot. Viewbox width = max(860, card inner width) inside a horizontal `ScrollViewer`: fits 1:1 at ≥860, scrolls sideways (scrollbar visible + hint) below — 1002 window fits (874), 880 (752) and 700 (572) scroll; vertical wheel bubbles to the page scroller. `SetSelectedKey` / `SetAssignedKeys` / `KeyClicked` / `OverflowChanged`. |
-| Key assignment editor | header 16 SemiBold + `SectionCard`. Empty state: E92E 24, "No key selected" 14 SemiBold, caption 12. Editor: `KeyCap` chip (Height 32, 14 SemiBold) + "Key X" 14 SemiBold + status caption ("Not assigned" / "Assigned · Express Key → Y" / "Assigned · Express Text" / "Assigned · Disable") + remove `GhostIconButton` E74D (enabled only when assigned). Row "Action type" 14 secondary + `HomeSegmentToggleStyle` segments Express Key / Express Text / Disable (Padding 14,0). Type panels: Express Key → `ComboBox` "Target key" (MinWidth 220, MaxWidth 340, all 102 keys); Express Text → `TextBox` MaxLength 128; Disable → E711 + "Pressing this key will do nothing." Bottom-right: Revert (visible when dirty) + Apply (`AccentButtonStyle`, enabled when the draft is valid and dirty). |
+| Key assignment editor | header 16 SemiBold + `SectionCard`. Empty state: E92E 24, "No key selected" 14 SemiBold, caption 12. Editor: `KeyCap` chip (Height 32, 14 SemiBold) + "Key X" 14 SemiBold + status caption ("Not assigned" / "Assigned · Express Key → Y" / "Assigned · Express Text" / "Assigned · Disable" / "Assigned · Launch App") + remove `GhostIconButton` E74D (enabled only when assigned). Row "Action type" 14 secondary + `HomeSegmentToggleStyle` segments Express Key / Express Text / Disable (Padding 14,0). Type panels: Express Key → `ComboBox` "Target key" (MinWidth 220, MaxWidth 340, all 102 keys) + second row `CheckBox` "Enable delay" + `TextBox KeyDelayBox` (width 72, default "50", 1–2000 ms) mapped to `IsKeypressDelay`/break-step `DelayMs`; Express Text → `TextBox` MaxLength 128 + "Send key" `ComboBox SendKeyCombo` (None/Enter/Tab/Space/Backspace/Esc → SendKey make+break steps); Disable → E711 + "Pressing this key will do nothing." Bottom-right: Revert (visible when dirty) + Apply (`AccentButtonStyle`, enabled when the draft is valid and dirty). |
 | Assigned keys | header 16 SemiBold + count caption ("4 keys"); `SectionCard` Padding 0 with rows Padding 16,10 ColumnSpacing 12: key chip column 112 (`KeyCap` Height 26 MinWidth 44, 12px) · value 14 SemiBold + type caption 12 · edit E70F / delete E74D `GhostIconButton`; 1px `FlexiRowDividerStyle` between rows; sorted by keyboard order; empty state E71D "No keys assigned in this profile". |
-| Statistics | header 16 SemiBold + Reset button (E777, `AutomationId ResetStatisticsButton`); summary `SectionCard` 3 columns (caption 12 + `SubtitleTextBlockStyle` 20 SemiBold): Total presses / Keys tracked / Most used key; list card Padding 0 rows: key chip column 96 (`KeyCap` MinWidth 44) · `Controls/MetricBar` (Value = count / max × 100) · count 14 SemiBold right; empty state E9D9 when total = 0 (Reset disabled). |
-| Mouse Macro | header 16 SemiBold + Record (`AccentButtonStyle`, E7C8, `AutomationId RecordMacroButton`); list card Padding 0 rows: E962 16 (`FlexiIconStyle`) · name 14 SemiBold + summary caption 12 · duration 14 secondary · play E768 / delete E74D `GhostIconButton`; empty state E962 "No mouse macros yet". Record adds a placeholder macro row; play/import/export show the InfoBar "Flexikey engine not connected". |
+| Statistics | header 16 SemiBold + Reset button (E777, `AutomationId ResetStatisticsButton`); summary `SectionCard` 3 columns (caption 12 + `SubtitleTextBlockStyle` 20 SemiBold): Total presses / Keys tracked / Most used key; list card Padding 0 rows: key chip column 96 (`KeyCap` MinWidth 44) · `Controls/MetricBar` (Value = count / max × 100) · right stack: count 14 SemiBold + "Heat N" caption 12 (level 1..5 from CC40 thresholds ≤4/≤8/≤12/≤16/>16), tooltip "N presses · heat level H/5"; empty state E9D9 when total = 0. |
+| Mouse Macro | header 16 SemiBold. "Mouse buttons" `SectionCard`: `tk:WrapPanel MouseButtonHost` of `HomeSegmentToggleStyle` pills (Left/Right/Middle/Backward/Forward; accent dot when assigned) + editor (`MouseEditorPanel`: `KeyCap` chip + "Button X" + status caption + remove E74D; segments Express Key / Express Text / Disable / Launch App; Express Key → `MouseMacroCombo` (Key press → target key, or a recorded macro) + `MouseTargetKeyCombo` (only for key press); Express Text → `MouseExpressTextBox` + `MouseSendKeyCombo`; Disable → note; Launch App → `MouseAppPathBox` path text box; Revert/Apply). "Recorded macros" `SectionCard`: hint caption + Record button (`AccentButtonStyle`, E7C8/Stop E71A, `AutomationId RecordMacroButton`) + list rows: E962 16 (`FlexiIconStyle`) · name 14 SemiBold + summary caption 12 (+ " · bound to <button>") · duration 14 secondary · play E768 / delete E74D `GhostIconButton`; empty state E962 "No mouse macros yet". |
+
+### Engine behaviour
+
+- **Storage & ownership**: PackagedCocoa writes its own `%LOCALAPPDATA%\ClevoKb\flexikey.xml`
+  and `flexikey-macros.xml`; CC40's `C:\ComboKey\profile.xml` is never touched.
+  Export writes all profiles in CC40's schema; import replaces the profile list
+  (stock parity, error `The format is not correct in this profile!`).
+- **Enable**: toggle writes the active profile's `IsKbEnable`/`IsMouseEnable`, mirrors
+  DCHU AppSettings `(1,8)`/`(1,9)` (helper `setflexikey` action with readback, direct
+  InsydeDCHU fallback), writes `HKCU\Software\ControlCenter2.0\FlexiKey`, then applies
+  or clears the filter. `FlexikeyService.Initialize()` runs at app startup and
+  subscribes read-only to EventLog `OutLog`/`PowerBIOSServer_Out`; `clevofnkey^205`
+  (Fn+Backspace from FnKey.exe) re-reads both DCHU bits and applies/clears after 300 ms.
+- **Driver apply**: `ClearFilterMacro` + `ClearFilterMacro_Mouse`, enable/disable per
+  device flag, keyboard triple registration (`[key]`, `[57463,key]`, `[57464,key]`),
+  mouse button actions through kb.dll's `*_Mouse` exports, recorded mouse macros through
+  HKFltrLib MOUSE nodes (`AddKeyCode` type 1 + `AddFilterMacro`). Launch App uses
+  CC40's `CreateFilterSysEvent` AppEventId (256+); the SYSEVENT consumer is still
+  unknown (open question from the native spec).
+- **Mouse macros**: Record starts a WH_MOUSE_LL hook on its own message-loop thread
+  (clicks on PackagedCocoa windows are ignored); Stop saves a macro with make/break
+  steps + delays into `flexikey-macros.xml`. Play replays through SendInput. Binding a
+  macro to a mouse button registers it as a MOUSE-node macro in the driver.
+- **Statistics**: shown view starts the kb.dll filter log and polls `GetFilterLog`
+  once per second; Reset stops/starts the log and clears counts; leaving the view
+  stops logging. Counts only populate while Flexikey is enabled (the driver logs keys
+  through the enabled filter).
+- **Helper**: `HardwareMonitor.h/.cpp` adds `flexikeyKb`/`flexikeyMouse` to the
+  snapshot telemetry (`FlexikeyKb=`/`FlexikeyMouse=`) and a `setflexikey` command
+  action writing DCHU `(1,8)`/`(1,9)` with readback verify.
 
 ### Icons (Segoe Fluent Icons [S6])
 
 Nav/page **E92E**; enable/toolbar **E710** add, **E70F** edit, **E74D** delete, **E8B5** import,
 **E8C5** export; editor **E711** disable note; statistics **E777** reset, **E9D9** empty;
-mouse **E962** mouse/empty, **E7C8** record, **E768** play; assigned empty **E71D**.
-
-### Placeholder behaviour / Wave 2 hooks
-
-`FlexikeyService`: `SetEnabled`, `SaveAssignment`, `RemoveAssignment`, `AddProfile`,
-`RenameProfile`, `RemoveProfile`, `ResetStatistics`, `AddPlaceholderMouseMacro`,
-`DeleteMouseMacro`, `ExportProfileJson` — each marked `TODO(Wave 2)`. Key ids are
-placeholder layout indices (`k0..k101`) until the scancode table lands
-(`FlexikeyKeyCatalog` TODO). Page logs `flexikey: ...` lines to `gui.log`.
+mouse **E962** mouse/empty, **E7C8** record, **E71A** stop, **E768** play; assigned empty **E71D**.
 
 ### Verification
 
-Renders in `renders/CLEV-35/`: 30 view renders (5 sizes × 3 views × dark/light), 12
-editor-state renders (dark/light), empty states (statistics/mouse/assigned). Alignment
-gate: `Tools/Verify-PageAlignment.ps1` now includes `Flexikey` in `$pages`/`$pageTitles`.
+Wave 1 renders remain in `renders/CLEV-35/` (30 view renders + 12 editor states).
+Wave 2 live renders (real engine, assignments/statistics/mouse macros, dark + light)
+are in `renders/CLEV-36/`. Alignment gate: `Tools/Verify-PageAlignment.ps1` includes
+`Flexikey` in `$pages`/`$pageTitles`.

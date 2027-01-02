@@ -46,6 +46,8 @@ namespace Hardware
 		int sleepTimerEnabled = -1;  // EC AppSettings(2,36) Keyboard Sleep timer status 0/1 (-1 unknown)
 		int sleepTimerSeconds = -1;  // EC AppSettings(2,37) H/M/S seconds, <5 reads as 30 like CC40 (-1 unknown)
 		int bootEffectSupported = -1; // DCHU 13 byte 43 bit 0: Override Boot Effect supported 0/1 (-1 unknown)
+		int flexikeyKb = -1;       // EC AppSettings(1,8) Flexikey keyboard enable 0/1 (-1 unknown)
+		int flexikeyMouse = -1;    // EC AppSettings(1,9) Flexikey mouse enable 0/1 (-1 unknown)
 		uint64_t tick = 0;
 	};
 
@@ -88,6 +90,7 @@ namespace Hardware
 		bool ApplyAirplane(bool enabled, std::wstring& detail);
 		bool ApplyOverrideBootEffect(bool enabled, std::wstring& detail);
 		bool ApplySleepTimer(bool enabled, int seconds, std::wstring& detail);
+		bool ApplyFlexikey(int kb, int mouse, std::wstring& detail);
 		void HwLog(const wchar_t* text);
 
 		Snapshot m_snapshot{};

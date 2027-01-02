@@ -40,6 +40,8 @@ public sealed class HardwareBridge
         int SleepTimerEnabled,    // EC AppSettings 2,36 Keyboard Sleep timer status, 0/1, -1 unknown
         int SleepTimerSeconds,    // EC AppSettings 2,37 H/M/S seconds (<5 reads as 30), -1 unknown
         int BootEffectSupported,  // DCHU 13 byte 43 bit 0, 0/1, -1 unknown
+        int FlexikeyKbEnable,     // EC AppSettings 1,8 Flexikey keyboard enable, 0/1, -1 unknown
+        int FlexikeyMouseEnable,  // EC AppSettings 1,9 Flexikey mouse enable, 0/1, -1 unknown
         long Tick,
         long AckGeneration,
         string AckDetail);
@@ -56,7 +58,7 @@ public sealed class HardwareBridge
         var path = Path.Combine(StateStore.Directory, TelemetryFileName);
         if (!File.Exists(path))
         {
-            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
         }
 
         ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
@@ -93,6 +95,8 @@ public sealed class HardwareBridge
             IniInt(path, "Hardware", "SleepTimerEnabled"),
             IniInt(path, "Hardware", "SleepTimerSeconds"),
             IniInt(path, "Hardware", "BootEffectSupported"),
+            IniInt(path, "Hardware", "FlexikeyKb"),
+            IniInt(path, "Hardware", "FlexikeyMouse"),
             IniLong(path, "Hardware", "Tick"),
             // The helper's ack generation survives in [Last] Generation; the
             // [Ack] section is only present in the write that acks a command.
@@ -255,6 +259,23 @@ public sealed class HardwareBridge
             ["Enabled"] = enabled ? "1" : "0",
             ["Seconds"] = seconds.ToString(),
         });
+
+    /// <summary>Flexikey enable bits via the helper's InsydeDCHU wrapper:
+    /// AppSettings (1,8) keyboard enable and (1,9) mouse enable (CC40 writes
+    /// the same bytes). A null argument leaves that byte untouched.</summary>
+    public static int SendFlexikey(bool? kb, bool? mouse)
+    {
+        var args = new Dictionary<string, string>();
+        if (kb is { } kbValue)
+        {
+            args["Kb"] = kbValue ? "1" : "0";
+        }
+        if (mouse is { } mouseValue)
+        {
+            args["Mouse"] = mouseValue ? "1" : "0";
+        }
+        return Send("setflexikey", args);
+    }
 
     private static string? Ini(string file, string section, string key)
     {

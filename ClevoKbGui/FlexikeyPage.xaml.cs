@@ -4,21 +4,26 @@ using System.Linq;
 using System.Threading.Tasks;
 using ClevoKbGui.Controls;
 using ClevoKbGui.Services;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.UI;
 
 namespace ClevoKbGui;
 
 /// <summary>
-/// Flexikey page (CC40 Flexikey port). Wave 1 UI shell: Keyboard Macro
-/// (profiles, action type, interactive keyboard, assignment editor, assigned
-/// keys list, toolbar), Statistics and Mouse Macro views, all rendered from the
-/// placeholder <see cref="FlexikeyService"/>. Wave 2 swaps the service bodies
-/// for the real Flexikey backend without touching this layout.
+/// Flexikey page (CC40 Flexikey port). Wave 2 wires the shell to the real
+/// engine: <see cref="FlexikeyService"/> loads PackagedCocoa's own store
+/// (%LOCALAPPDATA%\ClevoKb\flexikey.xml in CC40's XML schema), applies the
+/// active profile through kb.dll/HKFltrLib, mirrors the DCHU enable bits
+/// (1,8)/(1,9) with Fn+Backspace, records mouse macros with WH_MOUSE_LL and
+/// reads per-key statistics from the filter log.
 /// </summary>
 public sealed partial class FlexikeyPage : Page
 {
@@ -28,17 +33,51 @@ public sealed partial class FlexikeyPage : Page
         public string Label { get; init; } = "";
     }
 
-    private readonly FlexikeyService _service = new();
+    private sealed class SendKeyOption
+    {
+        public int ScanCode { get; init; }
+        public string Label { get; init; } = "";
+    }
+
+    private sealed class MouseMacroOption
+    {
+        public string Id { get; init; } = "";
+        public string Label { get; init; } = "";
+    }
+
+    private const string KeyPressMacroId = "__key";
+
+    private readonly FlexikeyService _service = FlexikeyService.Instance;
     private readonly Dictionary<string, FlexikeyKeyInfo> _keyById = new();
     private readonly List<TargetKeyOption> _targetOptions = new();
+    private readonly List<SendKeyOption> _sendKeyOptions = new();
+    private readonly List<MouseMacroOption> _mouseMacroOptions = new();
+    private readonly DispatcherQueueTimer? _statsTimer;
     private MainWindow? _shell;
     private bool _loaded;
     private bool _suppress;
+    private bool _statsViewActive;
+    private string _currentView = "keyboard";
+
+    // Keyboard editor draft
     private string? _selectedKeyId;
     private FlexikeyActionType _draftType = FlexikeyActionType.ExpressKey;
     private FlexikeyActionType _lastActionType = FlexikeyActionType.ExpressKey;
     private string? _draftTargetId;
     private string _draftText = "";
+    private bool _draftDelayEnabled;
+    private int _draftDelayMs = 50;
+    private int _draftSendKey;
+
+    // Mouse button editor draft
+    private int _selectedMouseButton = FlexikeyMouse.Left;
+    private FlexikeyActionType _mouseDraftType = FlexikeyActionType.ExpressKey;
+    private FlexikeyActionType _mouseLastType = FlexikeyActionType.ExpressKey;
+    private string _mouseDraftMacroId = KeyPressMacroId;
+    private string? _mouseDraftTargetId;
+    private string _mouseDraftText = "";
+    private int _mouseDraftSendKey;
+    private string _mouseDraftAppPath = "";
 
     public FlexikeyPage()
     {
@@ -48,9 +87,35 @@ public sealed partial class FlexikeyPage : Page
             _keyById[key.Id] = key;
             _targetOptions.Add(new TargetKeyOption { Id = key.Id, Label = key.Name });
         }
+        _sendKeyOptions.AddRange(new[]
+        {
+            new SendKeyOption { ScanCode = 0, Label = "None" },
+            new SendKeyOption { ScanCode = 28, Label = "Enter" },
+            new SendKeyOption { ScanCode = 15, Label = "Tab" },
+            new SendKeyOption { ScanCode = 57, Label = "Space" },
+            new SendKeyOption { ScanCode = 14, Label = "Backspace" },
+            new SendKeyOption { ScanCode = 1, Label = "Esc" },
+        });
         TargetKeyCombo.ItemsSource = _targetOptions;
+        MouseTargetKeyCombo.ItemsSource = _targetOptions;
+        SendKeyCombo.ItemsSource = _sendKeyOptions;
+        MouseSendKeyCombo.ItemsSource = _sendKeyOptions;
         Keyboard.OverflowChanged += overflow =>
             KeyboardScrollHint.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
+
+        _service.StateChanged += OnServiceStateChanged;
+        _service.StatisticsChanged += OnServiceStatisticsChanged;
+        _service.Error += OnServiceError;
+
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        if (dispatcher is not null)
+        {
+            _statsTimer = dispatcher.CreateTimer();
+            _statsTimer.Interval = TimeSpan.FromSeconds(1);
+            _statsTimer.IsRepeating = true;
+            _statsTimer.Tick += (_, _) => _service.RefreshStatistics();
+        }
+
         Loaded += (_, _) => EnsureLoaded();
     }
 
@@ -58,7 +123,30 @@ public sealed partial class FlexikeyPage : Page
     {
         _shell = e.Parameter as MainWindow ?? App.Window;
         EnsureLoaded();
-        App.Log($"flexikey: navigated (placeholder data, enabled={_service.State.Enabled}, profile={ActiveProfile?.Name})");
+        SyncToggle();
+        RenderAll();
+        if (_currentView == "statistics")
+        {
+            StartStatisticsView();
+        }
+        App.Log($"flexikey: navigated (enabled={_service.State.Enabled}, profile='{ActiveProfile?.Name}', profiles={_service.State.Profiles.Count}, macros={_service.State.MouseMacros.Count})");
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        if (_statsViewActive)
+        {
+            StopStatisticsView();
+        }
+        if (_service.IsRecordingMouseMacro)
+        {
+            var macro = _service.StopMouseMacroRecording();
+            UpdateRecordButton();
+            if (macro is not null)
+            {
+                App.Log($"flexikey: recording auto-stopped on navigation '{macro.Name}'");
+            }
+        }
     }
 
     private FlexikeyProfile? ActiveProfile => _service.State.ActiveProfile;
@@ -70,11 +158,61 @@ public sealed partial class FlexikeyPage : Page
             return;
         }
         _loaded = true;
+        _service.Initialize();
         _suppress = true;
         EnableToggle.IsOn = _service.State.Enabled;
         _suppress = false;
         RenderAll();
         ShowView("keyboard");
+        if (!string.IsNullOrEmpty(_service.LastError))
+        {
+            ShowNotice("Flexikey", _service.LastError, InfoBarSeverity.Warning);
+        }
+    }
+
+    private void Dispatch(Action action)
+    {
+        if (DispatcherQueue.HasThreadAccess)
+        {
+            action();
+        }
+        else
+        {
+            DispatcherQueue.TryEnqueue(() => action());
+        }
+    }
+
+    private void OnServiceStateChanged() => Dispatch(() =>
+    {
+        if (!_loaded)
+        {
+            return;
+        }
+        SyncToggle();
+        RenderAll();
+    });
+
+    private void OnServiceStatisticsChanged() => Dispatch(() =>
+    {
+        if (_loaded)
+        {
+            RenderStatistics();
+        }
+    });
+
+    private void OnServiceError(string title, string message) => Dispatch(() =>
+    {
+        if (_loaded)
+        {
+            ShowNotice(title, message, InfoBarSeverity.Error);
+        }
+    });
+
+    private void SyncToggle()
+    {
+        _suppress = true;
+        EnableToggle.IsOn = _service.State.Enabled;
+        _suppress = false;
     }
 
     private void RenderAll()
@@ -84,20 +222,33 @@ public sealed partial class FlexikeyPage : Page
         RenderAssignedList();
         LoadEditorForSelectedKey();
         RenderStatistics();
+        RenderMouseButtons();
+        LoadMouseEditor();
         RenderMouseMacros();
+        UpdateRecordButton();
     }
 
     // ---------------------------------------------------------------- enable
 
-    private void EnableToggle_Toggled(object sender, RoutedEventArgs e)
+    private async void EnableToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_suppress)
         {
             return;
         }
         var enabled = EnableToggle.IsOn;
-        _service.SetEnabled(enabled); // TODO(Wave 2): send EC + perkeyhook enable/disable command
-        App.Log($"flexikey: enable toggle -> {enabled} (placeholder)");
+        App.Log($"flexikey: enable toggle -> {enabled}");
+        var report = await _service.SetEnabledAsync(enabled);
+        SyncToggle();
+        RenderAll();
+        if (report is not null && !report.Success)
+        {
+            ShowNotice("Flexikey driver error", string.Join("; ", report.Errors), InfoBarSeverity.Error);
+        }
+        else
+        {
+            App.Log($"flexikey: toggle applied (enabled={_service.State.Enabled}, kb={_service.State.KeyboardEnabled}, mouse={_service.State.MouseEnabled})");
+        }
     }
 
     // ---------------------------------------------------------------- views
@@ -119,14 +270,42 @@ public sealed partial class FlexikeyPage : Page
 
     private void ShowView(string view)
     {
+        _currentView = view;
         KeyboardMacroView.Visibility = view == "keyboard" ? Visibility.Visible : Visibility.Collapsed;
         StatisticsView.Visibility = view == "statistics" ? Visibility.Visible : Visibility.Collapsed;
         MouseMacroView.Visibility = view == "mouse" ? Visibility.Visible : Visibility.Collapsed;
+        if (view == "statistics")
+        {
+            StartStatisticsView();
+        }
+        else
+        {
+            StopStatisticsView();
+        }
         // Switching views behaves like a tab change: start the new view at the top.
         if (Content is Controls.PageShell shell)
         {
             shell.ScrollToTop();
         }
+    }
+
+    private void StartStatisticsView()
+    {
+        _service.StartStatistics();
+        _statsViewActive = true;
+        _statsTimer?.Start();
+        _service.RefreshStatistics();
+    }
+
+    private void StopStatisticsView()
+    {
+        if (!_statsViewActive)
+        {
+            return;
+        }
+        _statsViewActive = false;
+        _statsTimer?.Stop();
+        _service.StopStatistics();
     }
 
     // ---------------------------------------------------------------- profiles
@@ -159,6 +338,7 @@ public sealed partial class FlexikeyPage : Page
         }
         DeleteProfileButton.IsEnabled = _service.State.Profiles.Count > 1;
         RenameProfileButton.IsEnabled = ActiveProfile is not null;
+        AddProfileButton.IsEnabled = _service.State.Profiles.Count < FlexikeyXml.MaxProfiles;
     }
 
     private void SelectProfile(string profileId)
@@ -169,27 +349,40 @@ public sealed partial class FlexikeyPage : Page
             RenderProfiles();
             return;
         }
-        _service.State.ActiveProfileId = profileId;
-        App.Log($"flexikey: select profile {ActiveProfile?.Name} (placeholder)");
-        RenderProfiles();
-        RenderKeyboardAssigned();
-        RenderAssignedList();
-        LoadEditorForSelectedKey();
+        _service.SelectProfile(profileId);
+        App.Log($"flexikey: select profile '{ActiveProfile?.Name}'");
+    }
+
+    private static string NextProfileName(FlexikeyState state)
+    {
+        for (var i = 0; i < FlexikeyXml.MaxProfiles; i++)
+        {
+            var candidate = "Profile" + i;
+            if (state.Profiles.All(p => p.Name != candidate))
+            {
+                return candidate;
+            }
+        }
+        return "Profile" + state.Profiles.Count;
     }
 
     private async void AddProfile_Click(object sender, RoutedEventArgs e)
     {
-        var name = await PromptProfileNameAsync("New profile", "Create", "Profile" + _service.State.Profiles.Count);
+        if (_service.State.Profiles.Count >= FlexikeyXml.MaxProfiles)
+        {
+            ShowNotice("Profile", FlexikeyXml.MaxProfilesMessage, InfoBarSeverity.Warning);
+            return;
+        }
+        var name = await PromptProfileNameAsync("New profile", "Create", NextProfileName(_service.State));
         if (name is null)
         {
             return;
         }
-        var profile = _service.AddProfile(name); // TODO(Wave 2): real Flexikey profile store
-        App.Log($"flexikey: add profile '{profile.Name}' (placeholder)");
-        RenderProfiles();
-        RenderKeyboardAssigned();
-        RenderAssignedList();
-        LoadEditorForSelectedKey();
+        var profile = _service.AddProfile(name);
+        if (profile is not null)
+        {
+            App.Log($"flexikey: add profile '{profile.Name}'");
+        }
     }
 
     private async void RenameProfile_Click(object sender, RoutedEventArgs e)
@@ -204,9 +397,8 @@ public sealed partial class FlexikeyPage : Page
         {
             return;
         }
-        _service.RenameProfile(profile.Id, name); // TODO(Wave 2): real Flexikey profile store
-        App.Log($"flexikey: rename profile -> '{name}' (placeholder)");
-        RenderProfiles();
+        _service.RenameProfile(profile.Id, name);
+        App.Log($"flexikey: rename profile -> '{name}'");
     }
 
     private async void DeleteProfile_Click(object sender, RoutedEventArgs e)
@@ -220,29 +412,62 @@ public sealed partial class FlexikeyPage : Page
         {
             return;
         }
-        _service.RemoveProfile(profile.Id); // TODO(Wave 2): real Flexikey profile store
-        App.Log($"flexikey: delete profile '{profile.Name}' (placeholder)");
-        RenderProfiles();
-        RenderKeyboardAssigned();
-        RenderAssignedList();
-        LoadEditorForSelectedKey();
+        _service.RemoveProfile(profile.Id);
+        App.Log($"flexikey: delete profile '{profile.Name}'");
     }
 
     private void Import_Click(object sender, RoutedEventArgs e)
     {
-        ShowNotice("Flexikey engine not connected",
-            "Profile import and export become active once the Flexikey backend is wired in Wave 2.");
+        try
+        {
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Window);
+            var file = FileDialogService.OpenFile(hwnd, "Import Flexikey profiles", FileDialogService.XmlProfileFilter);
+            if (file is null)
+            {
+                return;
+            }
+            var error = _service.ImportProfilesXml(file);
+            if (error.Length > 0)
+            {
+                ShowNotice("Import failed", error, InfoBarSeverity.Error);
+            }
+            else
+            {
+                ShowNotice("Profiles imported", $"Imported {_service.State.Profiles.Count} profile(s) from {System.IO.Path.GetFileName(file)}.", InfoBarSeverity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("flexikey: import FAILED: " + ex.Message);
+            ShowNotice("Import failed", ex.Message, InfoBarSeverity.Error);
+        }
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
-        var profile = ActiveProfile;
-        if (profile is not null)
+        try
         {
-            App.Log($"flexikey: export placeholder json ({_service.ExportProfileJson(profile.Id).Length} chars)");
+            var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Window);
+            var file = FileDialogService.SaveFile(hwnd, "flexikey-profiles.xml", "Export Flexikey profiles", "xml", FileDialogService.XmlProfileFilter);
+            if (file is null)
+            {
+                return;
+            }
+            var error = _service.ExportProfilesXml(file);
+            if (error.Length > 0)
+            {
+                ShowNotice("Export failed", error, InfoBarSeverity.Error);
+            }
+            else
+            {
+                ShowNotice("Profiles exported", $"Exported {_service.State.Profiles.Count} profile(s) to {System.IO.Path.GetFileName(file)}.", InfoBarSeverity.Success);
+            }
         }
-        ShowNotice("Flexikey engine not connected",
-            "Profile import and export become active once the Flexikey backend is wired in Wave 2.");
+        catch (Exception ex)
+        {
+            App.Log("flexikey: export FAILED: " + ex.Message);
+            ShowNotice("Export failed", ex.Message, InfoBarSeverity.Error);
+        }
     }
 
     private void NoticeBar_CloseButtonClick(InfoBar sender, object args)
@@ -251,10 +476,11 @@ public sealed partial class FlexikeyPage : Page
         NoticeBar.Visibility = Visibility.Collapsed;
     }
 
-    private void ShowNotice(string title, string message)
+    private void ShowNotice(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
     {
         NoticeBar.Title = title;
         NoticeBar.Message = message;
+        NoticeBar.Severity = severity;
         NoticeBar.IsOpen = true;
         NoticeBar.Visibility = Visibility.Visible;
     }
@@ -317,13 +543,13 @@ public sealed partial class FlexikeyPage : Page
     private void Keyboard_KeyClicked(FlexikeyKeyInfo info)
     {
         _selectedKeyId = info.Id;
-        App.Log($"flexikey: select key {info.Name} (placeholder)");
+        App.Log($"flexikey: select key {info.Name}");
         LoadEditorForSelectedKey();
     }
 
     private void RenderKeyboardAssigned()
     {
-        var ids = ActiveProfile?.Assignments.Select(a => a.KeyId) ?? Enumerable.Empty<string>();
+        var ids = ActiveProfile?.KeyboardAssignments.Select(a => a.KeyId) ?? Enumerable.Empty<string>();
         Keyboard.SetAssignedKeys(ids);
     }
 
@@ -341,14 +567,27 @@ public sealed partial class FlexikeyPage : Page
             return;
         }
 
-        var existing = ActiveProfile?.Find(info.Id);
+        var existing = ActiveProfile?.FindKeyboard(info.Id);
         _draftType = existing?.ActionType ?? _lastActionType;
-        if (_draftType == FlexikeyActionType.None)
+        if (_draftType == FlexikeyActionType.None || _draftType == FlexikeyActionType.LaunchApp)
         {
-            _draftType = FlexikeyActionType.ExpressKey;
+            _draftType = _lastActionType == FlexikeyActionType.LaunchApp ? FlexikeyActionType.ExpressKey : _lastActionType;
+            if (_draftType == FlexikeyActionType.None || _draftType == FlexikeyActionType.LaunchApp)
+            {
+                _draftType = FlexikeyActionType.ExpressKey;
+            }
         }
         _draftTargetId = existing?.ActionType == FlexikeyActionType.ExpressKey ? existing.TargetKeyId : null;
+        if (string.IsNullOrEmpty(_draftTargetId))
+        {
+            _draftTargetId = null;
+        }
         _draftText = existing?.ActionType == FlexikeyActionType.ExpressText ? existing.Text : "";
+        _draftDelayEnabled = existing?.ActionType == FlexikeyActionType.ExpressKey && existing.IsKeypressDelay;
+        _draftDelayMs = existing?.ActionType == FlexikeyActionType.ExpressKey && existing.MacroKey.Count > 1
+            ? Math.Clamp(existing.MacroKey[1].DelayMs, 1, 2000)
+            : 50;
+        _draftSendKey = existing?.ActionType == FlexikeyActionType.ExpressText ? SendKeyScanFromSteps(existing.SendKey) : 0;
 
         _suppress = true;
         SelectedKeyCap.Text = info.Legend;
@@ -357,11 +596,25 @@ public sealed partial class FlexikeyPage : Page
         TargetKeyCombo.SelectedItem = _draftTargetId is null
             ? null
             : _targetOptions.FirstOrDefault(o => o.Id == _draftTargetId);
+        KeyDelayCheck.IsChecked = _draftDelayEnabled;
+        KeyDelayBox.IsEnabled = _draftDelayEnabled;
+        KeyDelayBox.Text = _draftDelayMs.ToString();
+        SendKeyCombo.SelectedItem = _sendKeyOptions.FirstOrDefault(o => o.ScanCode == _draftSendKey) ?? _sendKeyOptions[0];
         _suppress = false;
 
         EditorEmptyState.Visibility = Visibility.Collapsed;
         EditorPanel.Visibility = Visibility.Visible;
         UpdateEditorState();
+    }
+
+    private int SendKeyScanFromSteps(List<FlexikeyMacroStep> steps)
+    {
+        var make = steps.FirstOrDefault(s => s.MakeBreak == FlexikeyMakeBreak.KeyMake);
+        if (make is null)
+        {
+            return 0;
+        }
+        return _sendKeyOptions.Any(o => o.ScanCode == make.ScanCode) ? make.ScanCode : 0;
     }
 
     private bool DraftHasContent => _draftType switch
@@ -384,15 +637,17 @@ public sealed partial class FlexikeyPage : Page
         }
         return _draftType switch
         {
-            FlexikeyActionType.ExpressKey => existing.TargetKeyId != (_draftTargetId ?? ""),
-            FlexikeyActionType.ExpressText => existing.Text != _draftText,
+            FlexikeyActionType.ExpressKey => existing.TargetKeyId != (_draftTargetId ?? "")
+                || existing.IsKeypressDelay != _draftDelayEnabled
+                || (_draftDelayEnabled && existing.MacroKey.Count > 1 && existing.MacroKey[1].DelayMs != Math.Clamp(_draftDelayMs, 1, 2000)),
+            FlexikeyActionType.ExpressText => existing.Text != _draftText || SendKeyScanFromSteps(existing.SendKey) != _draftSendKey,
             _ => false,
         };
     }
 
     private void UpdateEditorState()
     {
-        var existing = _selectedKeyId is null ? null : ActiveProfile?.Find(_selectedKeyId);
+        var existing = _selectedKeyId is null ? null : ActiveProfile?.FindKeyboard(_selectedKeyId);
         var type = _draftType;
 
         _suppress = true;
@@ -416,13 +671,26 @@ public sealed partial class FlexikeyPage : Page
         RevertButton.IsEnabled = dirty;
     }
 
-    private static string DescribeStatus(FlexikeyAssignment assignment) => assignment.ActionType switch
+    private string DescribeStatus(FlexikeyAssignment assignment) => assignment.ActionType switch
     {
-        FlexikeyActionType.ExpressKey => "Express Key \u2192 " + (string.IsNullOrEmpty(assignment.TargetKeyLabel) ? "\u2014" : assignment.TargetKeyLabel),
+        FlexikeyActionType.ExpressKey => "Express Key \u2192 " + DescribeExpressKeyTarget(assignment),
         FlexikeyActionType.ExpressText => "Express Text",
         FlexikeyActionType.Disable => "Disable",
+        FlexikeyActionType.LaunchApp => "Launch App",
         _ => "Unassigned",
     };
+
+    private string DescribeExpressKeyTarget(FlexikeyAssignment assignment)
+    {
+        if (!string.IsNullOrEmpty(assignment.RecordedMacroId))
+        {
+            var name = !string.IsNullOrEmpty(assignment.RecordedMacroName)
+                ? assignment.RecordedMacroName
+                : _service.GetRecordedMacroName(assignment.RecordedMacroId);
+            return name.Length > 0 ? name : "recorded macro";
+        }
+        return string.IsNullOrEmpty(assignment.TargetKeyLabel) ? "\u2014" : assignment.TargetKeyLabel;
+    }
 
     private void ActionType_Click(object sender, RoutedEventArgs e)
     {
@@ -458,28 +726,126 @@ public sealed partial class FlexikeyPage : Page
         UpdateEditorState();
     }
 
+    private void KeyDelay_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _draftDelayEnabled = KeyDelayCheck.IsChecked == true;
+        KeyDelayBox.IsEnabled = _draftDelayEnabled;
+        if (_draftDelayEnabled && int.TryParse(KeyDelayBox.Text, out var ms))
+        {
+            _draftDelayMs = Math.Clamp(ms, 1, 2000);
+        }
+        UpdateEditorState();
+    }
+
+    private void KeyDelayBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        if (int.TryParse(KeyDelayBox.Text, out var ms))
+        {
+            _draftDelayMs = Math.Clamp(ms, 1, 2000);
+        }
+        UpdateEditorState();
+    }
+
+    private void SendKeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _draftSendKey = (SendKeyCombo.SelectedItem as SendKeyOption)?.ScanCode ?? 0;
+        UpdateEditorState();
+    }
+
     private void Apply_Click(object sender, RoutedEventArgs e)
     {
         if (FindKey(_selectedKeyId) is not { } info || ActiveProfile is not { } profile || !DraftHasContent)
         {
             return;
         }
-        var target = _draftType == FlexikeyActionType.ExpressKey ? FindKey(_draftTargetId) : null;
-        var assignment = new FlexikeyAssignment
+        var existing = profile.FindKeyboard(info.Id);
+        var assignment = existing?.Clone() ?? new FlexikeyAssignment();
+        assignment.KeyId = info.Id;
+        assignment.KeyLabel = info.Name;
+        assignment.KeyDisplay = info.Legend;
+        assignment.Tip = info.Name;
+        assignment.CheckBoxName = "CB_keyCode_" + info.ScanCode;
+        assignment.Device = FlexikeyDeviceType.Keyboard;
+        assignment.KeyCode = info.ScanCode;
+        assignment.ActionType = _draftType;
+        assignment.MacroKey.Clear();
+        assignment.StartKey.Clear();
+        assignment.SendKey.Clear();
+        assignment.RecordedMacroId = "";
+        assignment.RecordedMacroName = "";
+        assignment.TargetKeyId = "";
+        assignment.TargetKeyLabel = "";
+        assignment.Text = "";
+        assignment.AppPath = "";
+        assignment.IsKeypressDelay = false;
+
+        switch (_draftType)
         {
-            KeyId = info.Id,
-            KeyLabel = info.Name,
-            ActionType = _draftType,
-            TargetKeyId = target?.Id ?? "",
-            TargetKeyLabel = target?.Name ?? "",
-            Text = _draftType == FlexikeyActionType.ExpressText ? _draftText.Trim() : "",
-        };
-        _service.SaveAssignment(profile.Id, assignment); // TODO(Wave 2): persist + push to the hook engine
+            case FlexikeyActionType.ExpressKey:
+            {
+                var target = FindKey(_draftTargetId);
+                if (target is null)
+                {
+                    return;
+                }
+                var delay = _draftDelayEnabled ? Math.Clamp(_draftDelayMs, 1, 2000) : 0;
+                assignment.TargetKeyId = target.Id;
+                assignment.TargetKeyLabel = target.Name;
+                assignment.IsKeypressDelay = _draftDelayEnabled;
+                assignment.MacroKey.Add(new FlexikeyMacroStep
+                {
+                    ScanCode = target.ScanCode,
+                    MakeBreak = FlexikeyMakeBreak.KeyMake,
+                    DelayMs = 0,
+                    KeyDisplay = target.Name,
+                });
+                assignment.MacroKey.Add(new FlexikeyMacroStep
+                {
+                    ScanCode = target.ScanCode,
+                    MakeBreak = FlexikeyMakeBreak.KeyBreak,
+                    DelayMs = delay,
+                    KeyDisplay = target.Name,
+                });
+                break;
+            }
+
+            case FlexikeyActionType.ExpressText:
+            {
+                assignment.Text = _draftText.Trim();
+                AppendSendKeySteps(assignment.SendKey, _draftSendKey);
+                break;
+            }
+        }
+
+        _service.SaveAssignment(profile.Id, assignment);
         _lastActionType = _draftType;
-        App.Log($"flexikey: apply (placeholder) key={info.Name} type={assignment.ActionType} target={assignment.TargetKeyLabel} profile={profile.Name}");
+        App.Log($"flexikey: apply key={info.Name} type={assignment.ActionType} target={assignment.TargetKeyLabel} delay={assignment.IsKeypressDelay}/{_draftDelayMs} profile='{profile.Name}'");
         RenderKeyboardAssigned();
         RenderAssignedList();
         LoadEditorForSelectedKey();
+    }
+
+    private void AppendSendKeySteps(List<FlexikeyMacroStep> steps, int scanCode)
+    {
+        if (scanCode == 0)
+        {
+            return;
+        }
+        var label = _sendKeyOptions.FirstOrDefault(o => o.ScanCode == scanCode)?.Label ?? FlexikeyKeyCatalog.LabelForScanCode(scanCode);
+        steps.Add(new FlexikeyMacroStep { ScanCode = scanCode, MakeBreak = FlexikeyMakeBreak.KeyMake, DelayMs = 0, KeyDisplay = label });
+        steps.Add(new FlexikeyMacroStep { ScanCode = scanCode, MakeBreak = FlexikeyMakeBreak.KeyBreak, DelayMs = 0, KeyDisplay = label });
     }
 
     private void Revert_Click(object sender, RoutedEventArgs e)
@@ -498,11 +864,11 @@ public sealed partial class FlexikeyPage : Page
         {
             return;
         }
-        if (!_service.RemoveAssignment(profile.Id, keyId)) // TODO(Wave 2): remove from the hook engine too
+        if (!_service.RemoveAssignment(profile.Id, keyId))
         {
             return;
         }
-        App.Log($"flexikey: remove assignment key={info.Name} profile={profile.Name} (placeholder)");
+        App.Log($"flexikey: remove assignment key={info.Name} profile='{profile.Name}'");
         RenderKeyboardAssigned();
         RenderAssignedList();
         LoadEditorForSelectedKey();
@@ -513,7 +879,7 @@ public sealed partial class FlexikeyPage : Page
     private void RenderAssignedList()
     {
         AssignedListHost.Children.Clear();
-        var items = (ActiveProfile?.Assignments ?? new List<FlexikeyAssignment>())
+        var items = (ActiveProfile?.KeyboardAssignments ?? Enumerable.Empty<FlexikeyAssignment>())
             .OrderBy(a => KeyOrder(a.KeyId))
             .ToList();
 
@@ -668,7 +1034,7 @@ public sealed partial class FlexikeyPage : Page
         StatTotalText.Text = total.ToString("N0");
         StatTrackedText.Text = stats.Count.ToString();
         StatTopKeyText.Text = stats.Count > 0 ? stats[0].KeyLabel : "\u2014";
-        ResetStatisticsButton.IsEnabled = total > 0;
+        ResetStatisticsButton.IsEnabled = total > 0 || _statsViewActive;
 
         StatsEmptyState.Visibility = stats.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         StatsListHost.Visibility = stats.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -676,6 +1042,7 @@ public sealed partial class FlexikeyPage : Page
 
         var dividerStyle = (Style)Application.Current.Resources["FlexiRowDividerStyle"];
         var keyCapStyle = (Style)Application.Current.Resources["KeyCap"];
+        var captionStyle = (Style)Application.Current.Resources["FlexiCaptionTextStyle"];
 
         for (var i = 0; i < stats.Count; i++)
         {
@@ -692,7 +1059,8 @@ public sealed partial class FlexikeyPage : Page
             };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+            ToolTipService.SetToolTip(row, $"{stat.PressCount} presses \u00B7 heat level {stat.HeatLevel}/5");
 
             var chip = new Border
             {
@@ -723,16 +1091,22 @@ public sealed partial class FlexikeyPage : Page
             Grid.SetColumn(bar, 1);
             row.Children.Add(bar);
 
-            var count = new TextBlock
+            var countPanel = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
+            countPanel.Children.Add(new TextBlock
             {
                 Text = stat.PressCount.ToString("N0"),
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            Grid.SetColumn(count, 2);
-            row.Children.Add(count);
+            });
+            countPanel.Children.Add(new TextBlock
+            {
+                Text = "Heat " + stat.HeatLevel,
+                Style = captionStyle,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            });
+            Grid.SetColumn(countPanel, 2);
+            row.Children.Add(countPanel);
 
             StatsListHost.Children.Add(row);
         }
@@ -740,9 +1114,347 @@ public sealed partial class FlexikeyPage : Page
 
     private void ResetStatistics_Click(object sender, RoutedEventArgs e)
     {
-        _service.ResetStatistics(); // TODO(Wave 2): reset the real per-key counters
-        App.Log("flexikey: reset statistics (placeholder)");
+        _service.ResetStatistics();
+        App.Log("flexikey: reset statistics");
         RenderStatistics();
+    }
+
+    // ---------------------------------------------------------------- mouse buttons
+
+    private void RenderMouseButtons()
+    {
+        MouseButtonHost.Children.Clear();
+        var pillStyle = (Style)Application.Current.Resources["HomeSegmentToggleStyle"];
+        var profile = ActiveProfile;
+        foreach (var (code, _, name, _) in FlexikeyMouse.Buttons)
+        {
+            var existing = profile?.FindMouse(code);
+            var content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            content.Children.Add(new TextBlock
+            {
+                Text = name,
+                FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            if (existing is not null)
+            {
+                content.Children.Add(new Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Fill = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"],
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            }
+            var pill = new ToggleButton
+            {
+                Style = pillStyle,
+                Padding = new Thickness(14, 0, 14, 0),
+                MinWidth = 84,
+                IsChecked = _selectedMouseButton == code,
+                Content = content,
+            };
+            ToolTipService.SetToolTip(pill, existing is null ? name : $"{name} \u00B7 {existing.TypeLabel}");
+            AutomationProperties.SetName(pill, existing is null ? name : name + ", assigned");
+            var buttonCode = code;
+            pill.Click += (_, _) => SelectMouseButton(buttonCode);
+            MouseButtonHost.Children.Add(pill);
+        }
+    }
+
+    private void SelectMouseButton(int code)
+    {
+        _selectedMouseButton = code;
+        App.Log($"flexikey: select mouse button {FlexikeyMouse.NameFor(code)}");
+        RenderMouseButtons();
+        LoadMouseEditor();
+    }
+
+    private void LoadMouseEditor()
+    {
+        var buttonName = FlexikeyMouse.NameFor(_selectedMouseButton);
+        var existing = ActiveProfile?.FindMouse(_selectedMouseButton);
+        _mouseDraftType = existing?.ActionType ?? _mouseLastType;
+        if (_mouseDraftType == FlexikeyActionType.None)
+        {
+            _mouseDraftType = FlexikeyActionType.ExpressKey;
+        }
+        _mouseDraftMacroId = existing?.ActionType == FlexikeyActionType.ExpressKey && !string.IsNullOrEmpty(existing.RecordedMacroId)
+            ? existing.RecordedMacroId
+            : KeyPressMacroId;
+        _mouseDraftTargetId = existing?.ActionType == FlexikeyActionType.ExpressKey && !string.IsNullOrEmpty(existing.TargetKeyId)
+            ? existing.TargetKeyId
+            : null;
+        _mouseDraftText = existing?.ActionType == FlexikeyActionType.ExpressText ? existing.Text : "";
+        _mouseDraftSendKey = existing?.ActionType == FlexikeyActionType.ExpressText ? SendKeyScanFromSteps(existing.SendKey) : 0;
+        _mouseDraftAppPath = existing?.ActionType == FlexikeyActionType.LaunchApp ? existing.AppPath : "";
+
+        _mouseMacroOptions.Clear();
+        _mouseMacroOptions.Add(new MouseMacroOption { Id = KeyPressMacroId, Label = "Key press \u2192 target key" });
+        foreach (var macro in _service.State.MouseMacros)
+        {
+            _mouseMacroOptions.Add(new MouseMacroOption { Id = macro.Id, Label = macro.Name + " \u00B7 " + macro.Summary });
+        }
+        if (_mouseMacroOptions.All(o => o.Id != _mouseDraftMacroId))
+        {
+            _mouseDraftMacroId = KeyPressMacroId;
+        }
+        var macroId = _mouseDraftMacroId;
+        _suppress = true;
+        MouseMacroCombo.ItemsSource = null;
+        MouseMacroCombo.ItemsSource = _mouseMacroOptions;
+        MouseSelectedCap.Text = buttonName;
+        MouseSelectedTitle.Text = "Button " + buttonName;
+        MouseExpressTextBox.Text = _mouseDraftText;
+        MouseAppPathBox.Text = _mouseDraftAppPath;
+        MouseMacroCombo.SelectedItem = _mouseMacroOptions.FirstOrDefault(o => o.Id == macroId);
+        MouseTargetKeyCombo.SelectedItem = _mouseDraftTargetId is null
+            ? null
+            : _targetOptions.FirstOrDefault(o => o.Id == _mouseDraftTargetId);
+        MouseSendKeyCombo.SelectedItem = _sendKeyOptions.FirstOrDefault(o => o.ScanCode == _mouseDraftSendKey) ?? _sendKeyOptions[0];
+        _suppress = false;
+
+        MouseEditorEmptyState.Visibility = Visibility.Collapsed;
+        MouseEditorPanel.Visibility = Visibility.Visible;
+        UpdateMouseEditorState();
+    }
+
+    private bool MouseDraftHasContent => _mouseDraftType switch
+    {
+        FlexikeyActionType.ExpressKey => _mouseDraftMacroId != KeyPressMacroId
+            ? _service.State.FindMacro(_mouseDraftMacroId) is not null
+            : !string.IsNullOrEmpty(_mouseDraftTargetId),
+        FlexikeyActionType.ExpressText => !string.IsNullOrWhiteSpace(_mouseDraftText),
+        FlexikeyActionType.Disable => true,
+        FlexikeyActionType.LaunchApp => !string.IsNullOrWhiteSpace(_mouseDraftAppPath),
+        _ => false,
+    };
+
+    private bool MouseDraftIsDirty(FlexikeyAssignment? existing)
+    {
+        if (existing is null)
+        {
+            return MouseDraftHasContent || _mouseDraftType != _mouseLastType;
+        }
+        if (existing.ActionType != _mouseDraftType)
+        {
+            return true;
+        }
+        return _mouseDraftType switch
+        {
+            FlexikeyActionType.ExpressKey => _mouseDraftMacroId == KeyPressMacroId
+                ? existing.RecordedMacroId.Length > 0 || existing.TargetKeyId != (_mouseDraftTargetId ?? "")
+                : existing.RecordedMacroId != _mouseDraftMacroId,
+            FlexikeyActionType.ExpressText => existing.Text != _mouseDraftText || SendKeyScanFromSteps(existing.SendKey) != _mouseDraftSendKey,
+            FlexikeyActionType.LaunchApp => existing.AppPath != _mouseDraftAppPath,
+            _ => false,
+        };
+    }
+
+    private void UpdateMouseEditorState()
+    {
+        var existing = ActiveProfile?.FindMouse(_selectedMouseButton);
+        var type = _mouseDraftType;
+
+        _suppress = true;
+        MouseActionExpressKey.IsChecked = type == FlexikeyActionType.ExpressKey;
+        MouseActionExpressText.IsChecked = type == FlexikeyActionType.ExpressText;
+        MouseActionDisable.IsChecked = type == FlexikeyActionType.Disable;
+        MouseActionLaunch.IsChecked = type == FlexikeyActionType.LaunchApp;
+        _suppress = false;
+
+        MouseExpressKeyPanel.Visibility = type == FlexikeyActionType.ExpressKey ? Visibility.Visible : Visibility.Collapsed;
+        MouseExpressTextPanel.Visibility = type == FlexikeyActionType.ExpressText ? Visibility.Visible : Visibility.Collapsed;
+        MouseDisablePanel.Visibility = type == FlexikeyActionType.Disable ? Visibility.Visible : Visibility.Collapsed;
+        MouseLaunchPanel.Visibility = type == FlexikeyActionType.LaunchApp ? Visibility.Visible : Visibility.Collapsed;
+
+        var keyPressTarget = _mouseDraftMacroId == KeyPressMacroId;
+        MouseTargetKeyLabel.Visibility = keyPressTarget ? Visibility.Visible : Visibility.Collapsed;
+        MouseTargetKeyCombo.Visibility = keyPressTarget ? Visibility.Visible : Visibility.Collapsed;
+
+        MouseSelectedStatus.Text = existing is null
+            ? "Not assigned"
+            : "Assigned \u00B7 " + DescribeStatus(existing);
+        MouseRemoveAssignmentButton.IsEnabled = existing is not null;
+
+        var dirty = MouseDraftIsDirty(existing);
+        MouseApplyButton.IsEnabled = MouseDraftHasContent && dirty;
+        MouseRevertButton.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+        MouseRevertButton.IsEnabled = dirty;
+    }
+
+    private void MouseActionType_Click(object sender, RoutedEventArgs e)
+    {
+        if (_suppress || sender is not ToggleButton { Tag: string tag })
+        {
+            return;
+        }
+        if (!Enum.TryParse<FlexikeyActionType>(tag, out var type))
+        {
+            return;
+        }
+        _mouseDraftType = type;
+        UpdateMouseEditorState();
+    }
+
+    private void MouseMacroCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _mouseDraftMacroId = (MouseMacroCombo.SelectedItem as MouseMacroOption)?.Id ?? KeyPressMacroId;
+        UpdateMouseEditorState();
+    }
+
+    private void MouseTargetKeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _mouseDraftTargetId = (MouseTargetKeyCombo.SelectedItem as TargetKeyOption)?.Id;
+        UpdateMouseEditorState();
+    }
+
+    private void MouseExpressTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _mouseDraftText = MouseExpressTextBox.Text ?? "";
+        UpdateMouseEditorState();
+    }
+
+    private void MouseSendKeyCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _mouseDraftSendKey = (MouseSendKeyCombo.SelectedItem as SendKeyOption)?.ScanCode ?? 0;
+        UpdateMouseEditorState();
+    }
+
+    private void MouseAppPathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppress)
+        {
+            return;
+        }
+        _mouseDraftAppPath = MouseAppPathBox.Text ?? "";
+        UpdateMouseEditorState();
+    }
+
+    private void MouseApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActiveProfile is not { } profile || !MouseDraftHasContent)
+        {
+            return;
+        }
+        var button = _selectedMouseButton;
+        var existing = profile.FindMouse(button);
+        var assignment = existing?.Clone() ?? new FlexikeyAssignment();
+        assignment.Device = FlexikeyDeviceType.Mouse;
+        assignment.KeyId = FlexikeyMouse.KeyIdFor(button);
+        assignment.KeyLabel = FlexikeyMouse.NameFor(button);
+        assignment.KeyDisplay = assignment.KeyLabel;
+        assignment.Tip = assignment.KeyLabel;
+        assignment.CheckBoxName = FlexikeyMouse.CheckBoxFor(button);
+        assignment.KeyCode = button;
+        assignment.ActionType = _mouseDraftType;
+        assignment.MacroKey.Clear();
+        assignment.StartKey.Clear();
+        assignment.SendKey.Clear();
+        assignment.RecordedMacroId = "";
+        assignment.RecordedMacroName = "";
+        assignment.TargetKeyId = "";
+        assignment.TargetKeyLabel = "";
+        assignment.Text = "";
+        assignment.AppPath = "";
+        assignment.IsKeypressDelay = false;
+
+        switch (_mouseDraftType)
+        {
+            case FlexikeyActionType.ExpressKey:
+            {
+                if (_mouseDraftMacroId != KeyPressMacroId)
+                {
+                    var macro = _service.State.FindMacro(_mouseDraftMacroId);
+                    if (macro is null)
+                    {
+                        return;
+                    }
+                    assignment.RecordedMacroId = macro.Id;
+                    assignment.RecordedMacroName = macro.Name;
+                }
+                else
+                {
+                    var target = FindKey(_mouseDraftTargetId);
+                    if (target is null)
+                    {
+                        return;
+                    }
+                    assignment.TargetKeyId = target.Id;
+                    assignment.TargetKeyLabel = target.Name;
+                    assignment.MacroKey.Add(new FlexikeyMacroStep
+                    {
+                        ScanCode = target.ScanCode,
+                        MakeBreak = FlexikeyMakeBreak.KeyMake,
+                        DelayMs = 0,
+                        KeyDisplay = target.Name,
+                    });
+                    assignment.MacroKey.Add(new FlexikeyMacroStep
+                    {
+                        ScanCode = target.ScanCode,
+                        MakeBreak = FlexikeyMakeBreak.KeyBreak,
+                        DelayMs = 0,
+                        KeyDisplay = target.Name,
+                    });
+                }
+                break;
+            }
+
+            case FlexikeyActionType.ExpressText:
+            {
+                assignment.Text = _mouseDraftText.Trim();
+                AppendSendKeySteps(assignment.SendKey, _mouseDraftSendKey);
+                break;
+            }
+
+            case FlexikeyActionType.LaunchApp:
+            {
+                assignment.AppPath = _mouseDraftAppPath.Trim();
+                break;
+            }
+        }
+
+        _service.SaveMouseAssignment(button, assignment);
+        _mouseLastType = _mouseDraftType;
+        App.Log($"flexikey: apply mouse button={assignment.KeyLabel} type={assignment.ActionType} target={assignment.TargetKeyLabel} macro='{assignment.RecordedMacroId}' profile='{profile.Name}'");
+    }
+
+    private void MouseRevert_Click(object sender, RoutedEventArgs e)
+    {
+        LoadMouseEditor();
+    }
+
+    private void MouseRemoveAssignment_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActiveProfile is not { } profile)
+        {
+            return;
+        }
+        if (_service.RemoveMouseAssignment(_selectedMouseButton))
+        {
+            App.Log($"flexikey: remove mouse button={FlexikeyMouse.NameFor(_selectedMouseButton)} profile='{profile.Name}'");
+        }
     }
 
     // ---------------------------------------------------------------- mouse macros
@@ -760,6 +1472,7 @@ public sealed partial class FlexikeyPage : Page
         var bodySecondaryStyle = (Style)Application.Current.Resources["FlexiBodySecondaryTextStyle"];
         var ghostStyle = (Style)Application.Current.Resources["GhostIconButton"];
         var inlineIconStyle = (Style)Application.Current.Resources["InlineIcon"];
+        var profile = ActiveProfile;
 
         for (var i = 0; i < macros.Count; i++)
         {
@@ -768,6 +1481,9 @@ public sealed partial class FlexikeyPage : Page
             {
                 MouseMacroListHost.Children.Add(new Border { Style = dividerStyle });
             }
+
+            var bound = profile?.MouseAssignments.FirstOrDefault(a => a.RecordedMacroId == macro.Id);
+            var summary = macro.Summary + (bound is null ? "" : " \u00B7 bound to " + bound.KeyLabel);
 
             var row = new Grid
             {
@@ -794,7 +1510,7 @@ public sealed partial class FlexikeyPage : Page
             });
             text.Children.Add(new TextBlock
             {
-                Text = macro.Summary,
+                Text = summary,
                 Style = captionStyle,
                 TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -844,28 +1560,59 @@ public sealed partial class FlexikeyPage : Page
         }
     }
 
+    private void UpdateRecordButton()
+    {
+        var recording = _service.IsRecordingMouseMacro;
+        RecordMacroText.Text = recording ? "Stop" : "Record";
+        RecordMacroIcon.Glyph = recording ? "\uE71A" : "\uE7C8";
+        MouseRecordingHint.Text = recording
+            ? "Recording\u2026 click anywhere outside this window, then press Stop."
+            : "Press Record, click anywhere outside this window, then press Stop.";
+        AutomationProperties.SetName(RecordMacroButton, recording ? "Stop mouse macro recording" : "Record mouse macro");
+    }
+
     private void RecordMacro_Click(object sender, RoutedEventArgs e)
     {
-        var macro = _service.AddPlaceholderMouseMacro(); // TODO(Wave 2): start real mouse capture
-        App.Log($"flexikey: record mouse macro placeholder '{macro.Name}'");
+        if (_service.IsRecordingMouseMacro)
+        {
+            var macro = _service.StopMouseMacroRecording();
+            UpdateRecordButton();
+            if (macro is null)
+            {
+                ShowNotice("Mouse macro", "No mouse clicks were captured. Press Record, click outside this window, then press Stop.", InfoBarSeverity.Warning);
+            }
+            else
+            {
+                App.Log($"flexikey: recorded mouse macro '{macro.Name}' ({macro.Summary}, {macro.Duration})");
+                ShowNotice("Mouse macro recorded", $"{macro.Name} \u00B7 {macro.Summary} \u00B7 {macro.Duration}", InfoBarSeverity.Success);
+            }
+        }
+        else if (_service.StartMouseMacroRecording())
+        {
+            UpdateRecordButton();
+        }
         RenderMouseMacros();
+        RenderMouseButtons();
+        LoadMouseEditor();
     }
 
     private void PlayMacro_Click(object sender, RoutedEventArgs e)
     {
-        var name = (sender as Button)?.Tag is string id
-            ? _service.State.MouseMacros.FirstOrDefault(m => m.Id == id)?.Name
-            : null;
-        App.Log($"flexikey: play mouse macro placeholder '{name}'");
-        ShowNotice("Flexikey engine not connected",
-            "Mouse macro playback becomes active once the Flexikey backend is wired in Wave 2.");
+        if (sender is Button { Tag: string id })
+        {
+            if (_service.PlayMouseMacro(id))
+            {
+                var name = _service.State.FindMacro(id)?.Name;
+                App.Log($"flexikey: play mouse macro '{name}'");
+            }
+        }
     }
 
     private void DeleteMacro_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string id } && _service.DeleteMouseMacro(id)) // TODO(Wave 2): real macro store
+        if (sender is Button { Tag: string id } && _service.DeleteMouseMacro(id))
         {
-            App.Log($"flexikey: delete mouse macro '{id}' (placeholder)");
+            App.Log($"flexikey: delete mouse macro '{id}'");
             RenderMouseMacros();
         }
     }

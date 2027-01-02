@@ -400,6 +400,20 @@ namespace ClevoKbGui
                 App.Log("raw-hid monitor init FAILED: " + ex);
             }
 
+            // Flexikey engine: load PackagedCocoa's own profile store, subscribe
+            // the read-only OutLog watcher (Fn+Backspace clevofnkey^205) and sync
+            // the DCHU enable bits. Runs at startup so Fn+Backspace stays in sync
+            // even before the Flexikey page is opened; when DCHU is 0/0 the
+            // driver is not touched.
+            try
+            {
+                Services.FlexikeyService.Instance.Initialize();
+            }
+            catch (Exception ex)
+            {
+                App.Log("flexikey service init FAILED: " + ex);
+            }
+
             // Page transitions: every top-level navigation (forward and back)
             // plays WinUI's built-in page-refresh entrance
             // (EntranceNavigationTransitionInfo, the Windows 11 Settings page

@@ -16,14 +16,17 @@ namespace ClevoKbGui.Services;
 /// </summary>
 public static class FileDialogService
 {
-    public static string? SaveFile(nint ownerHwnd, string defaultName)
+    public const string JsonFilter = "JSON layout (*.json)\0*.json\0All files (*.*)\0*.*\0\0";
+    public const string XmlProfileFilter = "Flexikey profiles (*.xml)\0*.xml\0All files (*.*)\0*.*\0\0";
+
+    public static string? SaveFile(nint ownerHwnd, string defaultName, string title = "Save layout", string defExt = "json", string filter = JsonFilter)
     {
-        return OnStaThread(() => SaveFileCore(ownerHwnd, defaultName));
+        return OnStaThread(() => SaveFileCore(ownerHwnd, defaultName, title, defExt, filter));
     }
 
-    public static string? OpenFile(nint ownerHwnd, string? title = null)
+    public static string? OpenFile(nint ownerHwnd, string? title = null, string? filter = null)
     {
-        return OnStaThread(() => OpenFileCore(ownerHwnd, title));
+        return OnStaThread(() => OpenFileCore(ownerHwnd, title, filter ?? "All files (*.*)\0*.*\0\0"));
     }
 
     /// <summary>
@@ -53,7 +56,7 @@ public static class FileDialogService
         return result!;
     }
 
-    private static string? SaveFileCore(nint ownerHwnd, string defaultName)
+    private static string? SaveFileCore(nint ownerHwnd, string defaultName, string title, string defExt, string filterSpec)
     {
         try
         {
@@ -61,8 +64,8 @@ public static class FileDialogService
             {
                 lStructSize = (uint)Marshal.SizeOf<OPENFILENAMEW>(),
                 hwndOwner = ownerHwnd,
-                lpstrTitle = "Save layout",
-                lpstrDefExt = "json",
+                lpstrTitle = title,
+                lpstrDefExt = defExt,
                 Flags = OFN.OFN_PATHMUSTEXIST | OFN.OFN_NOCHANGEDIR | OFN.OFN_OVERWRITEPROMPT,
             };
 
@@ -70,7 +73,7 @@ public static class FileDialogService
             var initial = (defaultName ?? "") + "\0";
             // The filter must be a double-null-terminated list of pairs; marshalling
             // a managed string would truncate at the first embedded NUL.
-            var filter = Marshal.StringToHGlobalUni("JSON layout (*.json)\0*.json\0All files (*.*)\0*.*\0\0");
+            var filter = Marshal.StringToHGlobalUni(filterSpec);
             ofn.lpstrFile = Marshal.AllocHGlobal(buffer.Length * sizeof(char));
             try
             {
@@ -104,7 +107,7 @@ public static class FileDialogService
     /// <summary>
     /// Classic open dialog. Returns the chosen path or null. Never throws.
     /// </summary>
-    private static string? OpenFileCore(nint ownerHwnd, string? title)
+    private static string? OpenFileCore(nint ownerHwnd, string? title, string filterSpec)
     {
         try
         {
@@ -119,7 +122,7 @@ public static class FileDialogService
             var buffer = new char[1024];
             // The filter must be a double-null-terminated list of pairs; marshalling
             // a managed string would truncate at the first embedded NUL.
-            var spec = Marshal.StringToHGlobalUni("All files (*.*)\0*.*\0\0");
+            var spec = Marshal.StringToHGlobalUni(filterSpec);
             ofn.lpstrFile = Marshal.AllocHGlobal(buffer.Length * sizeof(char));
             try
             {

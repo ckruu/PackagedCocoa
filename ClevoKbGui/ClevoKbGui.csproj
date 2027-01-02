@@ -113,6 +113,16 @@
     <None Include="..\GetCurrentCpuSpeed.dll" Link="GetCurrentCpuSpeed.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Flexikey native layer: Clevo's kb.dll HotKey filter wrapper and the
+         HKFltrLib.dll it imports by name, copied from the stock CC40/FnKey
+         package into the repo assets (ClevoKbGui/Assets/Flexikey) and shipped
+         beside PackagedCocoa.exe so the engine never loads from WindowsApps. -->
+    <None Include="Assets\Flexikey\kb.dll" Link="kb.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Assets\Flexikey\HKFltrLib.dll" Link="HKFltrLib.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <!-- GPU telemetry worker. The GUI never links it and nothing of it goes into
        this folder's root: the app spawns <output>\GpuWorker\GpuWorker.exe and
