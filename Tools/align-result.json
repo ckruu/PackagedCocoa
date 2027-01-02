@@ -1,70 +1,90 @@
-[
-  {
-    "WindowWidth": 1315,
-    "WindowHeight": 642,
-    "LeftSpread": 0.0,
-    "WidthSpread": 0.0,
-    "Pass": true,
-    "Rows": [
-      {
-        "Page": "Home",
-        "X": 208.0,
-        "W": 1080.0
-      },
-      {
-        "Page": "Built-in Keyboard",
-        "X": 208.0,
-        "W": 1080.0
-      },
-      {
-        "Page": "Power",
-        "X": 208.0,
-        "W": 1080.0
-      },
-      {
-        "Page": "External Keyboard",
-        "X": 208.0,
-        "W": 1080.0
-      },
-      {
-        "Page": "Settings",
-        "X": 208.0,
-        "W": 1080.0
-      }
-    ]
-  },
-  {
-    "WindowWidth": 1600,
-    "WindowHeight": 900,
-    "LeftSpread": 0.0,
-    "WidthSpread": 0.0,
-    "Pass": true,
-    "Rows": [
-      {
-        "Page": "Home",
-        "X": 350.5,
-        "W": 1080.0
-      },
-      {
-        "Page": "Built-in Keyboard",
-        "X": 350.5,
-        "W": 1080.0
-      },
-      {
-        "Page": "Power",
-        "X": 350.5,
-        "W": 1080.0
-      },
-      {
-        "Page": "External Keyboard",
-        "X": 350.5,
-        "W": 1080.0
-      },
-      {
-        "Page": "Settings",
-        "X": 350.5,
-        "W": 1080.0
-      }
-    ]
-  }
+﻿[
+    {
+        "WindowWidth":  1315,
+        "WindowHeight":  642,
+        "LeftSpread":  0,
+        "WidthSpread":  0,
+        "Pass":  true,
+        "Rows":  [
+                     {
+                         "Page":  "Home",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Built-in Keyboard",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Power",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Flexikey",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Fn Key",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "External Keyboard",
+                         "X":  208,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Settings",
+                         "X":  208,
+                         "W":  1080
+                     }
+                 ]
+    },
+    {
+        "WindowWidth":  1600,
+        "WindowHeight":  900,
+        "LeftSpread":  0,
+        "WidthSpread":  0,
+        "Pass":  true,
+        "Rows":  [
+                     {
+                         "Page":  "Home",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Built-in Keyboard",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Power",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Flexikey",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Fn Key",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "External Keyboard",
+                         "X":  350.5,
+                         "W":  1080
+                     },
+                     {
+                         "Page":  "Settings",
+                         "X":  350.5,
+                         "W":  1080
+                     }
+                 ]
+    }
 ]

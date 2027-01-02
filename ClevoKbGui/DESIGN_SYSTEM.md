@@ -1345,3 +1345,86 @@ Wave 1 renders remain in `renders/CLEV-35/` (30 view renders + 12 editor states)
 Wave 2 live renders (real engine, assignments/statistics/mouse macros, dark + light)
 are in `renders/CLEV-36/`. Alignment gate: `Tools/Verify-PageAlignment.ps1` includes
 `Flexikey` in `$pages`/`$pageTitles`.
+
+## 18. Fn Key page (Jan 2) — stock FnKey.exe feature surface, tray parity, dialogs
+
+New top-level page (`FnKeyPage.xaml/.cs`) reachable from the NavigationView item
+**Fn Key** (tag `fnkey`, `FnKeyNavItem`, user `fn-lock.svg` as a 17×14 `PathIcon`,
+same normalized geometry as Home) right after Flexikey. PageIndex: home 0, effects 1,
+battery 2, flexikey 3, fnkey 4, external 5, settings 6. Built from `PageShell` +
+`SectionCard` + shared Chips.xaml styles; the only new styles are the four Fn Key
+styles in `Themes/Chips.xaml` ("Fn Key (Jan 2)" block). The page renders the stock
+`FnKey.exe` feature surface from `Services/FnKeyCatalog.cs` (labels, triggers, OSD
+texts, glyphs, 18 locales, 5 power modes, 4 GPU modes) and mutates only through
+existing PackagedCocoa paths (`Services/FnKeyActions.cs`).
+
+### Files
+
+- `FnKeyPage.xaml` / `FnKeyPage.xaml.cs` — the page: wired tiles, fan-mode segments,
+  State-only list, tray-menu parity (power modes + OSD), GPU Switch list, tray
+  State-only rows, language chips, dialog previews, InfoBar notice, 1 s state echo.
+- `Services/FnKeyModels.cs` — `FnKeyPowerMode` (Quiet 0, PowerSaving 1, Performance 2,
+  Entertainment 3, QuietPlus 4), `FnKeyPowerModeInfo`, `FnKeyLocale`, `FnKeyGpuMode`,
+  `FnKeyFunctionInfo`, `FnKeyTrayItemInfo`, `FnKeyDgpuDialogResult`.
+- `Services/FnKeyCatalog.cs` — single source of truth: `PowerModes` (5), `Locales`
+  (18, `ja_ep` hidden), `GpuModes` (4), `Functions` (23; 16 wired + 7 state-only),
+  `TrayStateOnly` (Battery Save, Open ControlCenter 3.0 = N/A, System Update).
+- `Services/FnKeyActions.cs` — `IsLockOn`, `ToggleLockKey` (CC40 `keybd_event` scan 69,
+  extended flag), `ApplyPowerModeAsync` (profile + optional dGPU detach through one
+  `HardwareBridge.SendProfile` call; Power Saving / Quiet+ ask first when
+  `DgpuAskBeforeSwitch`), `CyclePowerModeAsync` (0→1→2→3→0), `SetFanMode`
+  (`SendConfigure`), `ToggleBacklight` (`State.Mode` off / `LastEffectMode`),
+  `StepBacklight` (±64 on `State.Brightness` 0..255), `OpenControlCenter`
+  (`ShowFromTray`).
+- `Services/FnKeyDialogs.cs` — stock `ContentDialog`s with stock texts (title
+  "Control Center"): `ShowGpuSwitchRestartAsync` (OK/Cancel; `RestartComputer()` runs
+  `shutdown.exe -f -r -t 0` only for an explicit caller OK), `ShowPowerSavingConfirmAsync`,
+  `ShowTurnOffNvAsync` (Quiet+; "Run the NVIDIA GPU" / "Close the NVIDIA GPU", Close
+  checked by default, "Don't remind me again" checkbox), `ShowFlexiChargerReminderAsync`
+  (Enable / No, Thanks.), `ShowReminderPermanentlyAsync`, `ShowBatteryTempWarningAsync`
+  (stock Japanese literal + English translation line). Stock typo "NVIDA" corrected to
+  "NVIDIA".
+- `Themes/Chips.xaml` — "Fn Key (Jan 2)" block: `FnKeyTileToggleStyle` (BasedOn
+  `HomeKbTileToggleStyle`, Width 116), `FnKeyActionTileStyle` (Button 116×64, same
+  chrome, hover/pressed, no checked state), `FnKeyStateBadgeStyle` (rounded badge),
+  `FnKeyRowIconStyle` (FontIcon 20 secondary).
+- `MainWindow.xaml` / `.xaml.cs` — `FnKeyNavItem`, PageIndex/PageType mapping.
+- `Tools/Verify-PageAlignment.ps1` — `Fn Key` added to `$pages` / `$pageTitles`.
+
+### Page structure
+
+| Block | Recipe |
+|---|---|
+| Fn Key functions | Section header 16 SemiBold + caption. Card 1 (`SectionCard`): `tk:WrapPanel` of 16 wired tiles, 8 per row at 1080 content width (116px each, gap 8). Toggle tiles (`FnKeyTileToggleStyle`, checked = accent): Fan speed (Fn+F1, Maximum ↔ Automatic), Touchpad, Camera, Airplane, Backlight, Flexikey, Fn-key Lock, Win-key lock, Swap Win-Fn, Caps Lock, Num Lock, Scr Lock — each shows live state from `HardwareBridge.Read()` or `GetKeyState` and calls its existing action (`SendTouchpad`, `SendCamera`, `SendAirplane`, `SendKeySettings`, `FlexikeyService.SetEnabledAsync`, `keybd_event`, `State.Mode`). Action tiles (`FnKeyActionTileStyle`): Power mode (Fn+3 cycle), Control Center, Backlight down (Fn+-), Backlight up (Fn++). Icons: six user SVGs as `PathIcon` (Fn-key Lock, Win-key lock, Swap Win-Fn, Caps Lock, Num Lock, Scr Lock — same geometry as HomePage) and verified Segoe Fluent glyphs for the rest (Fan speed F42F, Touchpad EFA5, Camera E722, Airplane E709, Power mode E9E9, Control Center E80F, Backlight ED39, Backlight down ED3A, Backlight up ED39, Flexikey E92E). Fan mode row: 22px glyph · "Fan mode" 14 + stock OSD caption 12 · `HomeSegmentToggleStyle` pills Automatic / Maximum / Custom / IQST (`SendConfigure`). Card 2: "State only" header + caption + `StateOnlyHost` rows. |
+| State-only row | `AddStateRow`: 24px icon box (Fluent glyph 20 secondary; icon-less for Insert per icons.md) · label 14 + trigger/OSD caption 12 + wiring caption 12 (0.8 opacity) · right badge `FnKeyStateBadgeStyle` ("State only" / "N/A"); rows separated by `FlexiRowDividerStyle`. Seven rows: Camera mic, Insert, Mic mute, GPU OC, Docking, Silent mode, FlexiAccess. |
+| Tray menu | Section header + caption. "Power modes" card: description + 5 equal-width `HomeSegmentToggleStyle` pills (Quiet E708, Power Saving E8BE, Performance EC4A, Entertainment E9E9, Quiet+ E708; Tags 0..4). Pills call `FnKeyActions.ApplyPowerModeAsync`; Power Saving / Quiet+ open the dGPU confirmation when `DgpuAskBeforeSwitch` is on; checked pill follows `State.PowerProfile`. "OSD" card: `CardIcon` E7F4 · "OSD" 14 + caption · `ToggleSwitch OsdToggle` right (`State.OsdEnabled`, `SaveState`, `SyncPageState`, `OsdMasterToggled`). "GPU Switch" card: 4 state-only rows (iGPU E950, dGPU E7F4, MSHybrid / Dynamic E7F8). `TrayStateOnlyHost`: Battery Save (F432, State only), Open ControlCenter 3.0 (E8A7, N/A), System Update (E777, State only). |
+| Language | Section header "Language" + caption + card with `tk:WrapPanel LocaleHost`: 18 `KeyCap` chips (stock labels, `ja_ep` at 0.55 opacity, tooltip = locale tag). |
+| Dialogs | Section header "Dialogs" + caption ("Stock FnKey prompts as WinUI ContentDialogs … previews never apply a change"). Card rows (icon 20 · title 14 + stock text caption 12 · right button(s)): GPU switch restart → Show; NVIDIA GPU confirmation → Power Saving… / Quiet+…; FlexiCharger reminder → Show; Battery temperature reminder → Show. Previews open `FnKeyDialogs` and, when OK is chosen, show an InfoBar notice stating nothing was applied; they never restart or change state. `NoticeBar` InfoBar (`IsClosable`) at the top of the page. |
+
+### Wiring vs state only
+
+- **Wired (existing PackagedCocoa paths only)**: Fan speed / fan mode segments
+  (`SendConfigure`), Touchpad (`SendTouchpad`), Camera (`SendCamera`), Airplane
+  (`SendAirplane`), Fn-key Lock / Win-key lock / Swap Win-Fn (`SendKeySettings`),
+  Caps / Num / Scr Lock (`keybd_event` scan 69), Flexikey (`FlexikeyService.SetEnabledAsync`),
+  Backlight on/off (`State.Mode` + `LastEffectMode`), Backlight up/down
+  (`State.Brightness` ±64), Power mode cycle (0→1→2→3→0) and tray power modes 0..4
+  (`SendProfile`), OSD toggle (`State.OsdEnabled`), Control Center tile
+  (`ShowFromTray`). No new EC / DCHU / IOCTL writes were added.
+- **State only (reserved for the Fn-event engine)**: Camera mic, Insert, Mic mute,
+  GPU OC, Docking, Silent mode, FlexiAccess; tray Battery Save, System Update; GPU
+  Switch iGPU / dGPU / MSHybrid / Dynamic; language selection (English-only app).
+  Open ControlCenter 3.0 is N/A (PackagedCocoa replaces Control Center).
+- **Dialogs** are reusable by the engine: `ShowGpuSwitchRestartAsync` returns true only
+  on explicit OK; `RestartComputer()` is a separate call. `ShowTurnOffNvAsync` /
+  `ShowPowerSavingConfirmAsync` return `(Confirmed, CloseGpu, DontAsk)`.
+
+### Verification
+
+Renders (dark + light, 1440×753) are in `renders/CLEV-42/`: `01_functions_top`,
+`02_state_only`, `03_tray_menu`, `04_gpu_switch`, `05_language_dialogs`,
+`06_dialog_restart`, `07_dialog_powersaving`, `08_dialog_quietplus`,
+`09_dialog_flexicharger`, `10_dialog_batterytemp`, `11_notice_bar` (each `dark_`/`light_`).
+Alignment gate: `Tools/Verify-PageAlignment.ps1` includes `Fn Key` in
+`$pages`/`$pageTitles` (PASS at 1315×642 and 1600×900, spread 0). Live UIA/readback
+results are in `reports/CLEV-42.md`.

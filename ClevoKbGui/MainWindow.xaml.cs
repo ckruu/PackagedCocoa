@@ -1555,8 +1555,9 @@ namespace ClevoKbGui
             "effects" => 1,
             "battery" => 2,
             "flexikey" => 3,
-            "external" => 4,
-            "settings" => 5,
+            "fnkey" => 4,
+            "external" => 5,
+            "settings" => 6,
             _ => 0,
         };
 
@@ -1566,6 +1567,7 @@ namespace ClevoKbGui
             "external" => typeof(ExternalPage),
             "battery" => typeof(BatteryPage),
             "flexikey" => typeof(FlexikeyPage),
+            "fnkey" => typeof(FnKeyPage),
             "settings" => typeof(SettingsPage),
             _ => typeof(EffectsPage),
         };

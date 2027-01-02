@@ -1950,4 +1950,83 @@
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
     </Style>
+
+    <!-- ======================= Fn Key (Jan 2) ======================= -->
+    <!-- FnKey page function tiles: Home's 24px icon + 12px label tile
+         (HomeKbTileToggleStyle) in a WrapPanel. Fixed 116px width so the grid
+         wraps; Home's 9-tile row keeps star columns. Wired toggles use
+         FnKeyTileToggleStyle; action tiles (backlight steps, Fn+3 cycle,
+         Control Center) use FnKeyActionTileStyle — same chrome, Button
+         hover/pressed, no checked state. -->
+    <Style x:Key="FnKeyTileToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource HomeKbTileToggleStyle}">
+        <Setter Property="Width" Value="116" />
+    </Style>
+    <Style x:Key="FnKeyActionTileStyle" TargetType="Button">
+        <Setter Property="Height" Value="64" />
+        <Setter Property="Width" Value="116" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid x:Name="RootGrid"
+                          CornerRadius="4"
+                          Padding="{TemplateBinding Padding}"
+                          Background="{ThemeResource HomeTileBackgroundBrush}"
+                          BorderBrush="{ThemeResource HomeTileBorderBrush}"
+                          BorderThickness="1">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Background" Value="{ThemeResource ControlFillColorTertiaryBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="RootGrid.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="TileContent"
+                                          Content="{TemplateBinding Content}"
+                                          Foreground="{ThemeResource HomeTileIdleForegroundBrush}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- "State only" / "N/A" badge on FnKey state-only rows (stock function
+         with no PackagedCocoa write path): 22px chip, secondary fill + border. -->
+    <Style x:Key="FnKeyStateBadgeStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="11" />
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 20px secondary icon inside an FnKey state-only row's 24px icon box
+         (optical size matches the icons.md row glyphs; user SVGs stay PathIcons). -->
+    <Style x:Key="FnKeyRowIconStyle" TargetType="FontIcon">
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
 </ResourceDictionary>
