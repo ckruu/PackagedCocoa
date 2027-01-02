@@ -19,7 +19,7 @@ public sealed class HardwareBridge
         int Fan1Temp,
         int Fan2Duty,
         int Fan2Temp,
-        int Rpm1,
+        int Rpm1,             // calibrated fan RPM (DCHU 12, CC40 formula)
         int Rpm2,
         int Profile,          // 0-4, -1 unknown
         int ChargeStatus,     // 0/1
@@ -36,6 +36,10 @@ public sealed class HardwareBridge
         int FanMode,          // 0 auto / 1 max / 2 custom / 3 iqst
         int CurveEnabled,
         int EcFanMode,        // EC AppSettings 4,5 fan-mode byte (0 auto / 1 max / 6 custom / 9 IQST), -1 unknown
+        int OverrideBootEffect,   // EC AppSettings 2,7 Override Boot Effect, 0/1, -1 unknown
+        int SleepTimerEnabled,    // EC AppSettings 2,36 Keyboard Sleep timer status, 0/1, -1 unknown
+        int SleepTimerSeconds,    // EC AppSettings 2,37 H/M/S seconds (<5 reads as 30), -1 unknown
+        int BootEffectSupported,  // DCHU 13 byte 43 bit 0, 0/1, -1 unknown
         long Tick,
         long AckGeneration,
         string AckDetail);
@@ -52,7 +56,7 @@ public sealed class HardwareBridge
         var path = Path.Combine(StateStore.Directory, TelemetryFileName);
         if (!File.Exists(path))
         {
-            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
+            return new HardwareSnapshot(false, "none", false, false, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, "");
         }
 
         ElevatedHint = Ini(path, "Hardware", "Elevated") == "1";
@@ -85,6 +89,10 @@ public sealed class HardwareBridge
             IniInt(path, "Hardware", "FanMode"),
             IniInt(path, "Hardware", "CurveEnabled"),
             IniInt(path, "Hardware", "EcFanMode"),
+            IniInt(path, "Hardware", "OverrideBootEffect"),
+            IniInt(path, "Hardware", "SleepTimerEnabled"),
+            IniInt(path, "Hardware", "SleepTimerSeconds"),
+            IniInt(path, "Hardware", "BootEffectSupported"),
             IniLong(path, "Hardware", "Tick"),
             // The helper's ack generation survives in [Last] Generation; the
             // [Ack] section is only present in the write that acks a command.
@@ -235,6 +243,18 @@ public sealed class HardwareBridge
     /// <summary>Airplane mode via CC40's DCHU 121/26 + SetAirplaneMode + DCHU 109.</summary>
     public static int SendAirplane(bool enabled) =>
         Send("setairplane", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Override Boot Effect via CC40's DCHU 121/30 + AppSettings 2,7.</summary>
+    public static int SendBootEffect(bool enabled) =>
+        Send("setbooteffect", new Dictionary<string, string> { ["Enabled"] = enabled ? "1" : "0" });
+
+    /// <summary>Keyboard Sleep timer via CC40's DCHU 121/24 + AppSettings 2,37/2,36 + 103/244 brightness re-apply.</summary>
+    public static int SendSleepTimer(bool enabled, int seconds) =>
+        Send("setsleeptimer", new Dictionary<string, string>
+        {
+            ["Enabled"] = enabled ? "1" : "0",
+            ["Seconds"] = seconds.ToString(),
+        });
 
     private static string? Ini(string file, string section, string key)
     {

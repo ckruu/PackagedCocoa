@@ -34,9 +34,10 @@ public sealed partial class HomePage : Page
 
     private MainWindow? _shell;
     // GPU telemetry runs in the GpuWorker child process (nvml.dll must never
-    // load here): RequestSample asks, Sample reads the last answer.
-    private readonly GpuTelemetryClient _gpu = new();
-    private readonly CpuPerfMonitor _cpu = new();
+    // load here): RequestSample asks, Sample reads the last answer. Shared with
+    // the tray flyout through SystemTelemetry (one worker process).
+    private static GpuTelemetryClient Gpu => SystemTelemetry.Gpu;
+    private static CpuPerfMonitor Cpu => SystemTelemetry.Cpu;
     private DispatcherQueueTimer? _timer;
     private bool _updatingUi;
     private bool _monitorsStarted;
@@ -87,8 +88,6 @@ public sealed partial class HomePage : Page
         if (!_monitorsStarted)
         {
             _monitorsStarted = true;
-            _gpu.Start();
-            _cpu.Start();
             WallpaperService.StartPolling(Shell.UiDispatcher);
             WallpaperService.Changed += OnWallpaperChanged;
             RenderWallpaper();
@@ -116,11 +115,11 @@ public sealed partial class HomePage : Page
     {
         get
         {
-            if (_cpu.Sample() is null)
+            if (Cpu.Sample() is null)
             {
                 return false;
             }
-            return !State.DgpuEnabled || _gpu.Sample(DateTime.UtcNow) is not null;
+            return !State.DgpuEnabled || Gpu.Sample(DateTime.UtcNow) is not null;
         }
     }
 
@@ -853,8 +852,8 @@ public sealed partial class HomePage : Page
 
             // Ask for a fresh sample and show the previous answer (one tick
             // behind) - never a block, and "-" whenever no answer is fresh.
-            _gpu.RequestSample();
-            if (_gpu.Sample(DateTime.UtcNow) is { } gpuSample)
+            Gpu.RequestSample();
+            if (Gpu.Sample(DateTime.UtcNow) is { } gpuSample)
             {
                 if (!_badgesFilled)
                 {
@@ -882,8 +881,8 @@ public sealed partial class HomePage : Page
             }
         }
 
-        // CPU: temperature from the EC fan sensor, speed/load from PDH.
-        if (_cpu.Sample() is { } cpu)
+        // CPU: temperature from the EC fan sensor, speed/load from CC40's sources.
+        if (Cpu.Sample() is { } cpu)
         {
             CpuFreqText.Text = $"{cpu.AvgClockMhz:0} MHz";
             // % of the 5000 MHz reference (see the GPU note above).
@@ -901,13 +900,14 @@ public sealed partial class HomePage : Page
 
         CpuTempText.Text = hw.Fan1Temp > 0 ? $"{hw.Fan1Temp}°C" : "-";
 
-        // Fans: duty is the live EC level (the raw tach words are not RPM).
+        // Fans: duty is the live EC level; RPM is the calibrated DCHU 12 value
+        // scaled with CC40's formula (the WMI tach words were not RPM).
         var fan1Pct = Math.Round(hw.Fan1Duty * 100.0 / 255.0);
         var fan2Pct = Math.Round(hw.Fan2Duty * 100.0 / 255.0);
         Fan1Bar.Value = hw.Fan1Duty >= 0 ? fan1Pct : 0;
         Fan2Bar.Value = hw.Fan2Duty >= 0 ? fan2Pct : 0;
-        Fan1Text.Text = hw.Fan1Duty >= 0 ? $"{fan1Pct:0}%" : "-";
-        Fan2Text.Text = hw.Fan2Duty >= 0 ? $"{fan2Pct:0}%" : "-";
+        Fan1Text.Text = hw.Fan1Duty >= 0 ? FormatFanValue(fan1Pct, hw.Rpm1) : "-";
+        Fan2Text.Text = hw.Fan2Duty >= 0 ? FormatFanValue(fan2Pct, hw.Rpm2) : "-";
 
         var offsetPct = hw.FanOffset >= 0 ? hw.FanOffset : State.FanOffset;
         FanOffsetText.Text = $"{offsetPct}%";
@@ -971,6 +971,11 @@ public sealed partial class HomePage : Page
         "iqst" => "IQST",
         _ => mode,
     };
+
+    // Duty % plus CC40's calibrated fan RPM; RPM is omitted while the DCHU 12
+    // read is unavailable (0).
+    private static string FormatFanValue(double percent, int rpm) =>
+        rpm > 0 ? $"{percent:0}% \u00b7 {rpm} RPM" : $"{percent:0}%";
 
     // ------------------------------------------------------------- fan curve
 

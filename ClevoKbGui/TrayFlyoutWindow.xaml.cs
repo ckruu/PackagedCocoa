@@ -2023,13 +2023,26 @@ namespace ClevoKbGui
         private void UpdateStatusTexts()
         {
             var hw = HardwareBridge.Read();
-            if (_profileStatus is not null)
+            if (_profileStatus is not null || _fanStatus is not null)
             {
-                _profileStatus.Text = $"CPU {FormatTemp(hw.Fan1Temp)} / GPU {FormatTemp(hw.Fan2Temp)}";
-            }
-            if (_fanStatus is not null)
-            {
-                _fanStatus.Text = $"CPU {FormatDuty(hw.Fan1Duty)} / GPU {FormatDuty(hw.Fan2Duty)}";
+                // CPU clock from CC40's GetCurrentCpuSpeed source; GPU clock from
+                // the NVML graphics clock (same source as CC40's NVGPU DLL).
+                var cpuClock = SystemTelemetry.Cpu.Sample()?.AvgClockMhz;
+                double? gpuClock = null;
+                if (State.DgpuEnabled)
+                {
+                    SystemTelemetry.Gpu.RequestSample();
+                    gpuClock = SystemTelemetry.Gpu.Sample(DateTime.UtcNow)?.CoreClockMhz;
+                }
+
+                if (_profileStatus is not null)
+                {
+                    _profileStatus.Text = $"CPU {FormatTemp(hw.Fan1Temp)} {FormatClock(cpuClock)} / GPU {FormatTemp(hw.Fan2Temp)} {FormatClock(gpuClock)}";
+                }
+                if (_fanStatus is not null)
+                {
+                    _fanStatus.Text = $"CPU {FormatDuty(hw.Fan1Duty)} {FormatRpm(hw.Rpm1)} / GPU {FormatDuty(hw.Fan2Duty)} {FormatRpm(hw.Rpm2)}";
+                }
             }
             if (_chargeStatus is not null)
             {
@@ -2041,6 +2054,10 @@ namespace ClevoKbGui
 
         private static string FormatDuty(int duty) =>
             duty >= 0 ? $"{Math.Round(duty * 100.0 / 255.0):0}%" : "—";
+
+        private static string FormatRpm(int rpm) => rpm > 0 ? $"{rpm} RPM" : "—";
+
+        private static string FormatClock(double? mhz) => mhz is > 0 ? $"{mhz.Value:0} MHz" : "—";
 
         private static string ChargeStatusText()
         {

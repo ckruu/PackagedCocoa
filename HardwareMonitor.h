@@ -27,7 +27,7 @@ namespace Hardware
 		int fan1Temp = -1;         // degrees C (fan info byte 2)
 		uint32_t fan2Duty = 0;     // fan2 = GPU
 		int fan2Temp = -1;
-		uint32_t rpm1 = 0;         // raw EC tach words - NOT calibrated RPM
+		uint32_t rpm1 = 0;         // calibrated fan RPM from DCHU 12 (CC40 formula), 0 when unavailable
 		uint32_t rpm2 = 0;
 		int profile = -1;          // AppSettings page 1 offset 1 (0-4, -1 unknown)
 		int chargeStatus = -1;     // Flexicharger enabled bit
@@ -42,6 +42,10 @@ namespace Hardware
 		int touchpad = -1;         // EC AppSettings(1,10) == 1 (-1 unknown)
 		int camera = -1;           // EC AppSettings(1,6) != 0 (-1 unknown)
 		int airplane = -1;         // HKLM RadioManagement\SystemRadioState 0/1 (-1 unknown)
+		int overrideBootEffect = -1; // EC AppSettings(2,7) Override Boot Effect 0/1 (-1 unknown)
+		int sleepTimerEnabled = -1;  // EC AppSettings(2,36) Keyboard Sleep timer status 0/1 (-1 unknown)
+		int sleepTimerSeconds = -1;  // EC AppSettings(2,37) H/M/S seconds, <5 reads as 30 like CC40 (-1 unknown)
+		int bootEffectSupported = -1; // DCHU 13 byte 43 bit 0: Override Boot Effect supported 0/1 (-1 unknown)
 		uint64_t tick = 0;
 	};
 
@@ -82,6 +86,8 @@ namespace Hardware
 		bool ApplyTouchpad(bool enabled, std::wstring& detail);
 		bool ApplyCamera(bool enabled, std::wstring& detail);
 		bool ApplyAirplane(bool enabled, std::wstring& detail);
+		bool ApplyOverrideBootEffect(bool enabled, std::wstring& detail);
+		bool ApplySleepTimer(bool enabled, int seconds, std::wstring& detail);
 		void HwLog(const wchar_t* text);
 
 		Snapshot m_snapshot{};
@@ -106,6 +112,12 @@ namespace Hardware
 		DWORD(__stdcall* m_readAppSettings)(DWORD, DWORD, DWORD, UINT8*) = nullptr;
 		DWORD(__stdcall* m_setDchuData)(DWORD, const UINT8*, DWORD) = nullptr;
 		DWORD(__stdcall* m_setDchuDataEx)(DWORD, const UINT8*, DWORD, UINT8*) = nullptr;
+		DWORD(__stdcall* m_getDchuDataBuffer)(DWORD, UINT8*, DWORD) = nullptr;
+
+		// DCHU 13 capability block (read once at Start): keyboard type (byte 15)
+		// and Override Boot Effect support (byte 43 bit 0).
+		int m_kbType = -1;
+		int m_bootEffectSupported = -1;
 
 		// Command file bookkeeping.
 		std::wstring m_cmdPath;

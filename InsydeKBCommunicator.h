@@ -121,8 +121,10 @@ public:
 			return false;
 		}
 
-		UINT8 block[8] = {};
-		const DWORD result = m_pfnGetDCHU_Data_Buffer(103, block, static_cast<DWORD>(sizeof(block)));
+		// GetDCHU_Data_Buffer writes length + 1 bytes (same trailing-byte
+		// behavior CLEV-29 found on SetDCHU_DataEx): keep slack past 8.
+		UINT8 block[16] = {};
+		const DWORD result = m_pfnGetDCHU_Data_Buffer(103, block, 8);
 		m_lastGetResult = result;
 		m_lastGetFlag = block[3];
 		raw = block[0];

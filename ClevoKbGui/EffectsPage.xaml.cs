@@ -247,6 +247,10 @@ namespace ClevoKbGui
         private DispatcherQueueTimer? _recentDebounce;
         private Color? _pendingRecent;
         private readonly SolidColorBrush _hexSwatchBrush = new(Colors.Transparent);
+        private DispatcherQueueTimer? _hwTimer;
+        private bool _bootEffectBusy;
+        private bool _sleepTimerBusy;
+        private bool _sleepDraftDirty;
 
         public EffectsPage()
         {
@@ -263,7 +267,17 @@ namespace ClevoKbGui
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             _shell = e.Parameter as MainWindow ?? App.Window;
+            // Reload the live EC keyboard settings on every visit; a draft typed
+            // while the sleep timer was off does not survive navigation.
+            _sleepDraftDirty = false;
             RenderState();
+            StartHardwareTimer();
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            _hwTimer?.Stop();
         }
 
         private KbState State => _shell?.State ?? new KbState();
@@ -425,6 +439,8 @@ namespace ClevoKbGui
                 {
                     RebuildSwatches();
                 }
+
+                RefreshKeyboardBehavior();
             }
             finally
             {
@@ -797,6 +813,179 @@ namespace ClevoKbGui
             RenderState();
             Shell.SaveState();
             Shell.UpdateStatusText();
+        }
+
+        // ---------------------------------------------------------------- keyboard behavior
+
+        private void StartHardwareTimer()
+        {
+            if (_hwTimer is null)
+            {
+                _hwTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+                _hwTimer.Interval = TimeSpan.FromSeconds(1);
+                _hwTimer.IsRepeating = true;
+                _hwTimer.Tick += (_, _) => RefreshKeyboardBehavior();
+            }
+
+            _hwTimer.Start();
+        }
+
+        /// <summary>
+        /// Reads the helper's hardware feed and mirrors the live EC keyboard
+        /// state (Override Boot Effect, sleep timer status/duration) into the
+        /// controls. Runs once on navigation and once per second while visible.
+        /// </summary>
+        private void RefreshKeyboardBehavior()
+        {
+            ApplyKeyboardBehaviorUi(HardwareBridge.Read());
+        }
+
+        private void ApplyKeyboardBehaviorUi(HardwareBridge.HardwareSnapshot hw)
+        {
+            var wasUpdating = _updatingUi;
+            _updatingUi = true;
+            try
+            {
+                // CC40 hides the checkbox when DCHU 13 byte 43 bit 0 is clear.
+                var supported = hw.BootEffectSupported;
+                BootEffectCard.Visibility = supported == 0 ? Visibility.Collapsed : Visibility.Visible;
+                BootEffectCard.IsEnabled = supported != 0;
+                if (!_bootEffectBusy && hw.OverrideBootEffect >= 0)
+                {
+                    BootEffectToggle.IsOn = hw.OverrideBootEffect == 1;
+                }
+
+                if (!_sleepTimerBusy)
+                {
+                    if (hw.SleepTimerEnabled >= 0)
+                    {
+                        SleepTimerToggle.IsOn = hw.SleepTimerEnabled == 1;
+                    }
+
+                    if (!_sleepDraftDirty && hw.SleepTimerSeconds >= 0)
+                    {
+                        var seconds = Math.Clamp(hw.SleepTimerSeconds, 0, 7199);
+                        SetSleepBoxes(seconds / 3600, (seconds / 60) % 60, seconds % 60);
+                    }
+                }
+
+                // CC40 dims the H/M/S row while the timer is off but keeps it
+                // editable so a duration can be picked before enabling.
+                SleepTimerDurationCard.Opacity = SleepTimerToggle.IsOn ? 1.0 : 0.5;
+            }
+            finally
+            {
+                _updatingUi = wasUpdating;
+            }
+        }
+
+        private void SetSleepBoxes(int hours, int minutes, int seconds)
+        {
+            SleepHoursBox.Value = hours;
+            SleepMinutesBox.Value = minutes;
+            SleepSecondsBox.Value = seconds;
+        }
+
+        private (int Hours, int Minutes, int Seconds) ReadSleepBoxes()
+        {
+            static int Read(double value, int max) =>
+                double.IsNaN(value) ? 0 : Math.Clamp((int)Math.Round(value), 0, max);
+
+            return (
+                Read(SleepHoursBox.Value, 1),
+                Read(SleepMinutesBox.Value, 59),
+                Read(SleepSecondsBox.Value, 59));
+        }
+
+        private async void BootEffect_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || _bootEffectBusy)
+            {
+                return;
+            }
+
+            _bootEffectBusy = true;
+            try
+            {
+                var generation = HardwareBridge.SendBootEffect(BootEffectToggle.IsOn);
+                await HardwareBridge.WaitForAckAsync(generation, 2500);
+            }
+            finally
+            {
+                _bootEffectBusy = false;
+            }
+
+            RefreshKeyboardBehavior();
+        }
+
+        private async void SleepTimer_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_updatingUi || _sleepTimerBusy)
+            {
+                return;
+            }
+
+            await ApplySleepTimerAsync(SleepTimerToggle.IsOn);
+        }
+
+        private async void SleepTimerBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+        {
+            if (_updatingUi || _sleepTimerBusy)
+            {
+                return;
+            }
+
+            if (SleepTimerToggle.IsOn)
+            {
+                // CC40 re-applies the timer whenever H/M/S changes while enabled.
+                await ApplySleepTimerAsync(true);
+            }
+            else
+            {
+                // Keep the user's chosen duration until they enable the timer;
+                // the 1 Hz EC readback must not overwrite the draft.
+                _sleepDraftDirty = true;
+            }
+        }
+
+        private async Task ApplySleepTimerAsync(bool enabled)
+        {
+            if (_sleepTimerBusy)
+            {
+                return;
+            }
+
+            _sleepTimerBusy = true;
+            try
+            {
+                var (hours, minutes, seconds) = ReadSleepBoxes();
+                if (enabled && hours == 0 && minutes == 0 && seconds < 5)
+                {
+                    // CC40 clamps H=0/M=0/S<5 to 5 seconds when enabling.
+                    seconds = 5;
+                    var wasUpdating = _updatingUi;
+                    _updatingUi = true;
+                    try
+                    {
+                        SetSleepBoxes(0, 0, 5);
+                    }
+                    finally
+                    {
+                        _updatingUi = wasUpdating;
+                    }
+                }
+
+                var total = hours * 3600 + minutes * 60 + seconds;
+                var generation = HardwareBridge.SendSleepTimer(enabled, total);
+                await HardwareBridge.WaitForAckAsync(generation, 3000);
+                _sleepDraftDirty = false;
+            }
+            finally
+            {
+                _sleepTimerBusy = false;
+            }
+
+            RefreshKeyboardBehavior();
         }
 
         // ---------------------------------------------------------------- palette

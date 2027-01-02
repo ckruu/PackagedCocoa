@@ -82,6 +82,63 @@
                 </tk:SettingsExpander>
                 </StackPanel>
 
+                <!-- Keyboard behavior: the two LED Keyboard page controls CC40
+                     drives through its keyboard state class - Override Boot Effect
+                     (DCHU 121/30 + AppSettings 2,7) and Keyboard Sleep timer
+                     (DCHU 121/24 + AppSettings 2,37/2,36 + 103/244 brightness
+                     re-apply). The helper performs the EC writes; the toggle and
+                     duration fields mirror the EC readback. -->
+                <StackPanel Spacing="{StaticResource SectionLabelGap}">
+                    <TextBlock Text="Keyboard behavior" Style="{StaticResource SectionHeaderTextBlockStyle}" />
+                    <StackPanel Spacing="{StaticResource CardGap}">
+                        <tk:SettingsCard x:Name="BootEffectCard" Header="Override Boot Effect"
+                                         Description="Keep the current backlight effect when the keyboard wakes from sleep">
+                            <tk:SettingsCard.HeaderIcon>
+                                <FontIcon Glyph="&#xE945;" />
+                            </tk:SettingsCard.HeaderIcon>
+                            <ToggleSwitch x:Name="BootEffectToggle" OnContent="" OffContent="" Toggled="BootEffect_Toggled" />
+                        </tk:SettingsCard>
+                        <tk:SettingsExpander x:Name="SleepTimerExpander" IsExpanded="True"
+                                             Header="Keyboard Sleep timer"
+                                             Description="Turn off the backlight after the keyboard is idle">
+                            <tk:SettingsExpander.HeaderIcon>
+                                <FontIcon Glyph="&#xE823;" />
+                            </tk:SettingsExpander.HeaderIcon>
+                            <tk:SettingsExpander.Content>
+                                <ToggleSwitch x:Name="SleepTimerToggle" OnContent="" OffContent="" Toggled="SleepTimer_Toggled" />
+                            </tk:SettingsExpander.Content>
+                            <tk:SettingsExpander.Items>
+                                <tk:SettingsCard x:Name="SleepTimerDurationCard" Header="Sleep timer duration"
+                                                 Description="Minimum 5 seconds">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <NumberBox x:Name="SleepHoursBox" Width="84" Minimum="0" Maximum="1"
+                                                   SpinButtonPlacementMode="Compact"
+                                                   AutomationProperties.Name="Hours"
+                                                   ValueChanged="SleepTimerBox_ValueChanged" />
+                                        <TextBlock Text="H" VerticalAlignment="Center"
+                                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <NumberBox x:Name="SleepMinutesBox" Width="84" Minimum="0" Maximum="59"
+                                                   SpinButtonPlacementMode="Compact"
+                                                   AutomationProperties.Name="Minutes"
+                                                   ValueChanged="SleepTimerBox_ValueChanged" />
+                                        <TextBlock Text="M" VerticalAlignment="Center"
+                                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <NumberBox x:Name="SleepSecondsBox" Width="84" Minimum="0" Maximum="59"
+                                                   SpinButtonPlacementMode="Compact"
+                                                   AutomationProperties.Name="Seconds"
+                                                   ValueChanged="SleepTimerBox_ValueChanged" />
+                                        <TextBlock Text="S" VerticalAlignment="Center"
+                                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </tk:SettingsCard>
+                            </tk:SettingsExpander.Items>
+                        </tk:SettingsExpander>
+                    </StackPanel>
+                </StackPanel>
+
                 <!-- Effects -->
                 <StackPanel Spacing="{StaticResource SectionLabelGap}">
                     <TextBlock Text="Effects" Style="{StaticResource SectionHeaderTextBlockStyle}" />

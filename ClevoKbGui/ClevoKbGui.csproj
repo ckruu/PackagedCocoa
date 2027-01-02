@@ -107,6 +107,12 @@
     <None Include="..\KBInsydeColours.exe" Link="KBInsydeColours.exe">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- CC40's CPU clock DLL (GetProcessorPerformance / GetBaseSpeed), shipped
+         beside the app exactly as CC40 loads it so the Home/Flyout MHz value
+         uses the same PDH counter + WMI MaxClockSpeed source. -->
+    <None Include="..\GetCurrentCpuSpeed.dll" Link="GetCurrentCpuSpeed.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <!-- GPU telemetry worker. The GUI never links it and nothing of it goes into
        this folder's root: the app spawns <output>\GpuWorker\GpuWorker.exe and

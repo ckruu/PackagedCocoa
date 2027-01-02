@@ -74,6 +74,22 @@ namespace
 		return raw;
 	}
 
+	// CC40's fan RPM formula (System page + fan status classes): the DCHU 12
+	// buffer carries raw tach half-periods; RPM = round(60 / (5.565217391304348e-5
+	// * raw) * 2). .NET Math.Round defaults to banker's rounding, hence nearbyint.
+	uint32_t HardwareTachToRpm(uint32_t raw)
+	{
+		if (raw == 0)
+		{
+			return 0;
+		}
+
+		double rpm = 60.0 / (5.565217391304348e-5 * static_cast<double>(raw));
+		rpm *= 2.0;
+		const double rounded = std::nearbyint(rpm);
+		return rounded > 0.0 ? static_cast<uint32_t>(rounded) : 0u;
+	}
+
 	// CC40's airplane state (state manager method 6) reads HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState
 	// (default value, default 0) for the airplane tile state.
 	int HardwareReadAirplaneState()
@@ -214,6 +230,30 @@ namespace Hardware
 				GetProcAddress(m_hDchu, "SetDCHU_Data"));
 			m_setDchuDataEx = reinterpret_cast<DWORD(__stdcall*)(DWORD, const UINT8*, DWORD, UINT8*)>(
 				GetProcAddress(m_hDchu, "SetDCHU_DataEx"));
+			m_getDchuDataBuffer = reinterpret_cast<DWORD(__stdcall*)(DWORD, UINT8*, DWORD)>(
+				GetProcAddress(m_hDchu, "GetDCHU_Data_Buffer"));
+		}
+
+		// DCHU 13 capability block: byte 15 keyboard type, byte 43 bit 0
+		// Override Boot Effect support (CC40's keyboard state class reads the
+		// same block for its LED page: KB type 6 here, boot effect supported).
+		if (m_getDchuDataBuffer)
+		{
+			// GetDCHU_Data_Buffer writes length + 1 bytes (the trailing byte
+			// CLEV-29 caught on SetDCHU_DataEx); keep slack past 256.
+			UINT8 info[260] = {};
+			if (m_getDchuDataBuffer(13, info, 256) == 13)
+			{
+				m_kbType = info[15];
+				if (m_kbType == 3 || m_kbType == 19 || m_kbType == 35 || m_kbType == 51 || m_kbType == 243)
+				{
+					m_kbType = 3;
+				}
+
+				m_bootEffectSupported = (info[43] & 1) ? 1 : 0;
+				HwLog((std::wstring(L"dchu13: kbtype=") + std::to_wstring(m_kbType)
+					+ L" bootEffectSupported=" + std::to_wstring(m_bootEffectSupported)).c_str());
+			}
 		}
 
 		// Seed the fan mode from the EC's persisted AppSettings byte (page 4
@@ -903,6 +943,137 @@ namespace Hardware
 		return rc121 == 121 && rc109 == 109;
 	}
 
+	// Override Boot Effect: CC40's LED keyboard state class SetOverrideBootEffect
+	// = SetDCHU_Data(121, {val,0,0,30}, 4) [sub-command 30] then
+	// WriteAppSettings(2,7,1,[val]) (address 519). The checkbox only exists when
+	// DCHU 13 byte 43 bit 0 is set; the helper refuses the write otherwise.
+	bool Monitor::ApplyOverrideBootEffect(bool enabled, std::wstring& detail)
+	{
+		if (!m_setDchuData || !m_writeAppSettings || !m_readAppSettings)
+		{
+			detail = L"boot effect FAILED (dchu unavailable)";
+			return false;
+		}
+
+		if (m_bootEffectSupported != 1)
+		{
+			detail = L"boot effect FAILED (unsupported)";
+			return false;
+		}
+
+		const UINT8 value = enabled ? 1 : 0;
+		const UINT8 payload[4] = { value, 0, 0, 30 };
+		const DWORD dchuRc = m_setDchuData(121, payload, 4);
+		const bool written = m_writeAppSettings(2, 7, 1, &value) != 0;
+
+		UINT8 readback = 0xFF;
+		const bool verified = m_readAppSettings(2, 7, 1, &readback) != 0 && readback == value;
+
+		detail = std::wstring(L"boot effect ") + (enabled ? L"on" : L"off")
+			+ (dchuRc == 121 && written && verified ? L"" : L" FAILED");
+		HwLog((std::wstring(L"booteffect: target=") + (enabled ? L"1" : L"0")
+			+ L" dchu121=" + std::to_wstring(dchuRc)
+			+ L" write=" + (written ? L"ok" : L"FAILED")
+			+ L" readback=" + std::to_wstring(readback)
+			+ L" verified=" + (verified ? L"1" : L"0")).c_str());
+		printf("[ClevoKb] hardware: booteffect target=%d dchu121=%lu write=%d readback=%d\n",
+			enabled ? 1 : 0, static_cast<unsigned long>(dchuRc), written ? 1 : 0, static_cast<int>(readback));
+		return dchuRc == 121 && written && verified;
+	}
+
+	// Keyboard Sleep timer: CC40's state class SetSleepTimer(seconds) /
+	// DisableSleepTimer:
+	//   1. SetDCHU_Data(121, {0xFF, lo(seconds), hi(seconds), 24}, 4) for enable
+	//      (value = (seconds << 8) + 255, sub-command 24) or {0,0,0,24} for off
+	//   2. WriteAppSettings(2,37,3,[H,M,S]) then WriteAppSettings(2,36,1,[status])
+	//   3. re-read AppSettings(2,35) brightness level and (2,80) keyboard status;
+	//      when enabled, re-apply the level through SetDCHU_Data(103,{duty,0,0,244},4)
+	//      (level 1..4 -> 47/95/143/191, or 47/102/155/212 for KB type 38) and
+	//      persist the brightness/status bytes again.
+	bool Monitor::ApplySleepTimer(bool enabled, int seconds, std::wstring& detail)
+	{
+		if (!m_setDchuData || !m_writeAppSettings || !m_readAppSettings)
+		{
+			detail = L"sleep timer FAILED (dchu unavailable)";
+			return false;
+		}
+
+		seconds = std::min(7199, std::max(5, seconds));
+		const int hours = seconds / 3600;
+		const int minutes = (seconds / 60) % 60;
+		const int secs = seconds % 60;
+
+		UINT8 payload[4] = { 0, 0, 0, 24 };
+		if (enabled)
+		{
+			const uint32_t value = (static_cast<uint32_t>(seconds) << 8) | 0xFFu;
+			payload[0] = static_cast<UINT8>(value & 0xFF);
+			payload[1] = static_cast<UINT8>((value >> 8) & 0xFF);
+			payload[2] = static_cast<UINT8>((value >> 16) & 0xFF);
+		}
+
+		const DWORD timerRc = m_setDchuData(121, payload, 4);
+
+		UINT8 hms[3] = { static_cast<UINT8>(hours), static_cast<UINT8>(minutes), static_cast<UINT8>(secs) };
+		const bool secondsWritten = m_writeAppSettings(2, 37, 3, hms) != 0;
+		const UINT8 status = enabled ? 1 : 0;
+		const bool statusWritten = m_writeAppSettings(2, 36, 1, &status) != 0;
+
+		UINT8 level = 0;
+		UINT8 kbStatus = 0;
+		const bool readLevel = m_readAppSettings(2, 35, 1, &level) != 0;
+		const bool readKbStatus = m_readAppSettings(2, 80, 1, &kbStatus) != 0;
+		DWORD brightnessRc = 0;
+		bool brightnessApplied = true;
+		if (readLevel && readKbStatus && kbStatus != 0)
+		{
+			const uint32_t duty = (m_kbType == 38)
+				? (level == 1 ? 47u : level == 2 ? 102u : level == 3 ? 155u : level == 4 ? 212u : 47u)
+				: (level == 1 ? 47u : level == 2 ? 95u : level == 3 ? 143u : level == 4 ? 191u : 0u);
+			const UINT8 brightness[4] = { static_cast<UINT8>(duty & 0xFF), 0, 0, 244 };
+			brightnessRc = m_setDchuData(103, brightness, 4);
+			UINT8 storedLevel = level;
+			UINT8 storedStatus = 1;
+			const bool levelPersisted = m_writeAppSettings(2, 35, 1, &storedLevel) != 0;
+			const bool statusPersisted = m_writeAppSettings(2, 80, 1, &storedStatus) != 0;
+			brightnessApplied = brightnessRc == 103 && levelPersisted && statusPersisted;
+		}
+
+		UINT8 statusRb = 0xFF;
+		UINT8 hmsRb[3] = { 0, 0, 0 };
+		const bool statusVerified = m_readAppSettings(2, 36, 1, &statusRb) != 0 && statusRb == status;
+		const bool secondsVerified = m_readAppSettings(2, 37, 3, hmsRb) != 0
+			&& hmsRb[0] == hms[0] && hmsRb[1] == hms[1] && hmsRb[2] == hms[2];
+
+		const bool ok = timerRc == 121 && secondsWritten && statusWritten
+			&& statusVerified && secondsVerified && brightnessApplied;
+
+		std::wstring text = enabled
+			? (L"sleep timer " + std::to_wstring(seconds) + L"s on")
+			: std::wstring(L"sleep timer off");
+		if (!ok)
+		{
+			text += L" FAILED";
+		}
+		detail = text;
+
+		HwLog((std::wstring(L"sleeptimer: target=") + (enabled ? L"1" : L"0")
+			+ L" seconds=" + std::to_wstring(seconds)
+			+ L" dchu121=" + std::to_wstring(timerRc)
+			+ L" write549=" + (secondsWritten ? L"ok" : L"FAILED")
+			+ L" write548=" + (statusWritten ? L"ok" : L"FAILED")
+			+ L" level=" + std::to_wstring(level)
+			+ L" kbstatus=" + std::to_wstring(kbStatus)
+			+ L" dchu103=" + std::to_wstring(brightnessRc)
+			+ L" readback=" + std::to_wstring(statusRb) + L"/" + std::to_wstring(hmsRb[0])
+			+ L"," + std::to_wstring(hmsRb[1]) + L"," + std::to_wstring(hmsRb[2])
+			+ L" verified=" + (ok ? L"1" : L"0")).c_str());
+		printf("[ClevoKb] hardware: sleeptimer target=%d seconds=%d dchu121=%lu dchu103=%lu write=%d verified=%d\n",
+			enabled ? 1 : 0, seconds, static_cast<unsigned long>(timerRc),
+			static_cast<unsigned long>(brightnessRc), (secondsWritten && statusWritten) ? 1 : 0, ok ? 1 : 0);
+		return ok;
+	}
+
 	void Monitor::Poll()
 	{
 		Snapshot snapshot{};
@@ -941,9 +1112,21 @@ namespace Hardware
 		snapshot.fan2Duty = fan2 & 0xFFu;
 		snapshot.fan2Temp = static_cast<int8_t>((fan2 >> 16) & 0xFFu);
 
-		const uint32_t rpm = ExecGet(L"GetFan12RPM", ok);
-		snapshot.rpm1 = rpm & 0xFFFFu;
-		snapshot.rpm2 = (rpm >> 16) & 0xFFFFu;
+		// Fan RPM: CC40's DCHU 12 buffer (read every second by its fan-status
+		// class): fan1 raw = bytes 3:2, fan2 raw = bytes 5:4, scaled by CC40's
+		// RPM formula. The WMI GetFan12RPM tach words are not calibrated RPM.
+		if (m_getDchuDataBuffer)
+		{
+			// +1 trailing byte written by the DLL: keep slack past 256.
+			UINT8 fanBuf[260] = {};
+			if (m_getDchuDataBuffer(12, fanBuf, 256) == 12)
+			{
+				const uint32_t raw1 = static_cast<uint32_t>(fanBuf[3]) + (static_cast<uint32_t>(fanBuf[2]) << 8);
+				const uint32_t raw2 = static_cast<uint32_t>(fanBuf[5]) + (static_cast<uint32_t>(fanBuf[4]) << 8);
+				snapshot.rpm1 = HardwareTachToRpm(raw1);
+				snapshot.rpm2 = HardwareTachToRpm(raw2);
+			}
+		}
 
 		const uint32_t charge = ExecGet(L"GetChargingStatus", ok);
 		snapshot.chargeStatus = static_cast<int>(charge & 0x1u);
@@ -997,10 +1180,37 @@ namespace Hardware
 			{
 				snapshot.touchpad = touchpad == 1 ? 1 : 0;
 			}
+
+			// CC40 LED keyboard page state: Override Boot Effect at AppSettings
+			// (2,7) [address 519], Keyboard Sleep timer status at (2,36) [548]
+			// and duration H/M/S at (2,37) [549] (values under 5 s read as 30).
+			UINT8 bootEffect = 0xFF;
+			if (m_readAppSettings(2, 7, 1, &bootEffect) != 0 && (bootEffect == 0 || bootEffect == 1))
+			{
+				snapshot.overrideBootEffect = static_cast<int>(bootEffect);
+			}
+
+			UINT8 sleepEnabled = 0xFF;
+			if (m_readAppSettings(2, 36, 1, &sleepEnabled) != 0 && (sleepEnabled == 0 || sleepEnabled == 1))
+			{
+				snapshot.sleepTimerEnabled = static_cast<int>(sleepEnabled);
+			}
+
+			UINT8 hms[3] = { 0, 0, 0 };
+			if (m_readAppSettings(2, 37, 3, hms) != 0)
+			{
+				int seconds = (static_cast<int>(hms[0]) * 60 + static_cast<int>(hms[1])) * 60 + static_cast<int>(hms[2]);
+				if (seconds < 5)
+				{
+					seconds = 30;
+				}
+				snapshot.sleepTimerSeconds = seconds;
+			}
 		}
 
 		ReadGc6Flag(snapshot.gc6Flag);
 		snapshot.airplane = HardwareReadAirplaneState();
+		snapshot.bootEffectSupported = m_bootEffectSupported;
 
 		m_snapshot = snapshot;
 	}
@@ -1350,6 +1560,17 @@ namespace Hardware
 			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
 			ApplyAirplane(enabled != 0, detail);
 		}
+		else if (action == L"setbooteffect")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
+			ApplyOverrideBootEffect(enabled != 0, detail);
+		}
+		else if (action == L"setsleeptimer")
+		{
+			const int enabled = GetPrivateProfileIntW(L"Command", L"Enabled", 0, m_cmdPath.c_str());
+			const int seconds = GetPrivateProfileIntW(L"Command", L"Seconds", 30, m_cmdPath.c_str());
+			ApplySleepTimer(enabled != 0, seconds, detail);
+		}
 		else
 		{
 			detail = L"unknown action";
@@ -1410,7 +1631,7 @@ namespace Hardware
 			m_lastAckDetail = ackDetail;
 		}
 
-		char body[900] = {};
+		char body[1200] = {};
 		sprintf_s(body,
 			"[Hardware]\r\nDevice=%ls\r\nElevated=%d\r\nValid=%d\r\nTick=%llu\r\n"
 			"Fan1Duty=%u\r\nFan1Temp=%d\r\nFan2Duty=%u\r\nFan2Temp=%d\r\n"
@@ -1418,6 +1639,7 @@ namespace Hardware
 			"ChargeStatus=%d\r\nChargeStart=%d\r\nChargeEnd=%d\r\nGc6=%d\r\n"
 			"FanOffset=%d\r\n"
 			"FnLock=%d\r\nWinKeyLock=%d\r\nSwapWinFn=%d\r\nTouchpad=%d\r\nCamera=%d\r\nAirplane=%d\r\n"
+			"OverrideBootEffect=%d\r\nSleepTimerEnabled=%d\r\nSleepTimerSeconds=%d\r\nBootEffectSupported=%d\r\n"
 			"FanMode=%d\r\nCurveEnabled=%d\r\nEcFanMode=%d\r\n"
 			"[Last]\r\nGeneration=%lu\r\nDetail=%ls\r\n",
 			m_ready ? (m_snapshot.valid ? L"wmi" : L"wmi-denied") : L"none",
@@ -1430,6 +1652,8 @@ namespace Hardware
 			m_snapshot.gc6Flag, m_snapshot.fanOffset,
 			m_snapshot.fnLock, m_snapshot.winKeyLock, m_snapshot.swapWinFn,
 			m_snapshot.touchpad, m_snapshot.camera, m_snapshot.airplane,
+			m_snapshot.overrideBootEffect, m_snapshot.sleepTimerEnabled,
+			m_snapshot.sleepTimerSeconds, m_snapshot.bootEffectSupported,
 			m_fanMode, m_curveEnabled ? 1 : 0, m_snapshot.ecFanMode,
 			m_lastAckGeneration, m_lastAckDetail.c_str());
 
