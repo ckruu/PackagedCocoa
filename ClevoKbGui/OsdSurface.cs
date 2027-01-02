@@ -1083,8 +1083,8 @@ namespace ClevoKbGui
                 {
                     // Still entering (a replacement reset the timer): let the
                     // entrance finish, then hide.
-                    _hideTimer.Interval = TimeSpan.FromMilliseconds(100);
-                    _hideTimer.Start();
+                    t.Interval = TimeSpan.FromMilliseconds(100);
+                    t.Start();
                     return;
                 }
                 BeginMotion(goingOut: true);

@@ -464,7 +464,7 @@ public sealed class ViaSyncService : IDisposable
         }
 
         var definition = ViaDefinitionStore.GetForDevice(_hid.VendorId, _hid.ProductId);
-        var key = definition.Effects.FirstOrDefault(e => e.Id == seen.Item1).Key ?? "";
+        var key = definition.Effects.FirstOrDefault(e => e.Id == seen.Item1)?.Key ?? "";
         var internalMode = ExternalEffectToInternal(key);
 
         if (internalMode is not null && state.Mode != internalMode && state.Mode != "music")

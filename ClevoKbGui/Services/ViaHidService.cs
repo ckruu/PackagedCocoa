@@ -93,8 +93,6 @@ public sealed class ViaHidService : IDisposable
     public int VendorId { get; private set; }
     public int ProductId { get; private set; }
 
-    /// <summary>Latest log lines land here too so pages can show live evidence.</summary>
-    public event Action<string>? LogLine;
     public event Action? Connected;
     public event Action? Disconnected;
 

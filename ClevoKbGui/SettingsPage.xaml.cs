@@ -432,7 +432,7 @@ namespace ClevoKbGui
                 BootTaskService.Delete();
             }
 
-            _shell.SaveState(applyLighting: false);
+            _shell?.SaveState(applyLighting: false);
         }
 
         /// <summary>
@@ -457,7 +457,7 @@ namespace ClevoKbGui
             StartHelperButton.Content = "Start";
             StartHelperButton.IsEnabled = true;
             RefreshHelperStatus();
-            _shell.UpdateStatusText();
+            _shell?.UpdateStatusText();
         }
 
         private async void RestartHelper_Click(object sender, RoutedEventArgs e)
@@ -470,7 +470,7 @@ namespace ClevoKbGui
             RestartButton.Content = "Restart";
             RestartButton.IsEnabled = true;
             RefreshHelperStatus();
-            _shell.UpdateStatusText();
+            _shell?.UpdateStatusText();
         }
 
         private async void StopHelper_Click(object sender, RoutedEventArgs e)
@@ -483,7 +483,7 @@ namespace ClevoKbGui
             StopButton.Content = "Stop";
             StopButton.IsEnabled = true;
             RefreshHelperStatus();
-            _shell.UpdateStatusText();
+            _shell?.UpdateStatusText();
         }
 
         // ---------------------------------------------------------------- presets
@@ -679,8 +679,8 @@ namespace ClevoKbGui
             }
 
             PresetService.Apply(State, preset, ToSections(selected));
-            _shell.SaveStateNow();
-            _shell.UpdateStatusText();
+            _shell?.SaveStateNow();
+            _shell?.UpdateStatusText();
             RenderState();
         }
     }

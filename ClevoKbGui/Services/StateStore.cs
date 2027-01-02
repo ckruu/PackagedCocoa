@@ -517,7 +517,6 @@ public static class StateStore
                             }
                         }
 
-                        break;
                         if (section.StartsWith("Palette_") && key == "Colors")
                         {
                             palettes[section["Palette_".Length..]] = value;

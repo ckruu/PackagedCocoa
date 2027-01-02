@@ -209,8 +209,8 @@ namespace ClevoKbGui
         private MainWindow Shell => _shell ?? App.Window!;
         private ViaHidService Hid => Shell.ViaHid;
         private ViaSyncService? Sync => Shell.SyncService;
-        private readonly ViaKeymapService? _keymapService;
-        private ViaKeymapService Keymap => _keymapService ?? new ViaKeymapService(Hid);
+        private ViaKeymapService? _keymapService;
+        private ViaKeymapService Keymap => _keymapService ??= new ViaKeymapService(Hid);
         private readonly DispatcherQueue _uiQueue = DispatcherQueue.GetForCurrentThread();
 
         public ExternalPage()
@@ -248,7 +248,7 @@ namespace ClevoKbGui
 
             Hid.Connected += OnHidConnected;
             Hid.Disconnected += OnHidDisconnected;
-            Sync.DeviceStateMirrored += OnDeviceMirrored;
+            if (Sync is { } sync) { sync.DeviceStateMirrored += OnDeviceMirrored; }
             PreviewEssential75.KeyClicked += OnPreviewKeyClicked;
 
             // Always render the live connection state first: a launch with the
@@ -278,7 +278,7 @@ namespace ClevoKbGui
             _previewTimer?.Stop();
             Hid.Connected -= OnHidConnected;
             Hid.Disconnected -= OnHidDisconnected;
-            Sync.DeviceStateMirrored -= OnDeviceMirrored;
+            if (Sync is { } sync) { sync.DeviceStateMirrored -= OnDeviceMirrored; }
             PreviewEssential75.KeyClicked -= OnPreviewKeyClicked;
             _recorder?.Stop();
             _recorder = null;
@@ -439,7 +439,7 @@ namespace ClevoKbGui
 
             var favKeys = (State.ExternalPinnedEffects ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
             var recKeys = (State.ExternalRecentEffects ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
-            var currentKey = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Key;
+            var currentKey = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect)?.Key;
             if (LightningTab is not null)
             {
                 LightningTab.EffectPills.ItemsSource = definition.Effects
@@ -447,12 +447,12 @@ namespace ClevoKbGui
                 .Select(e => new ExternalPill(e.Id, e.Label, e.Key == currentKey));
                 LightningTab.FavoriteEffectChips.ItemsSource = favKeys
                 .Select(k => definition.Effects.FirstOrDefault(e => e.Key == k))
-                .Where(e => e.Key is not null)
-                .Select(e => new ExternalPill(e.Id, e.Label, e.Key == currentKey));
+                .Where(e => e is not null)
+                .Select(e => new ExternalPill(e!.Id, e.Label, e.Key == currentKey));
                 LightningTab.RecentEffectChips.ItemsSource = recKeys
                 .Select(k => definition.Effects.FirstOrDefault(e => e.Key == k))
-                .Where(e => e.Key is not null)
-                .Select(e => new ExternalPill(e.Id, e.Label, e.Key == currentKey));
+                .Where(e => e is not null)
+                .Select(e => new ExternalPill(e!.Id, e.Label, e.Key == currentKey));
             }
 
             if (!_updatingUi)
@@ -460,13 +460,16 @@ namespace ClevoKbGui
                 _updatingUi = true;
                 try
                 {
-                    LightningTab.BrightnessSlider.Value = State.ExternalBrightness;
-                    LightningTab.SpeedSlider.Value = State.ExternalSpeed;
-                    LightningTab.SyncToggle.IsOn = State.ExternalSync;
-                    LightningTab.BacklightToggle.IsOn = State.ExternalEffect != 0;
-                    LightningTab.BrightnessLabel.Text = $"{Math.Round(State.ExternalBrightness * 100.0 / 255.0):0}%";
-                    LightningTab.SpeedLabel.Text = $"{Math.Round(State.ExternalSpeed * 100.0 / 255.0):0}%";
-                    LightningTab.ColorPick.Color = ViaSyncService.HsvToRgb(State.ExternalHue, State.ExternalSat, 255);
+                    if (LightningTab is { } tab)
+                    {
+                        tab.BrightnessSlider.Value = State.ExternalBrightness;
+                        tab.SpeedSlider.Value = State.ExternalSpeed;
+                        tab.SyncToggle.IsOn = State.ExternalSync;
+                        tab.BacklightToggle.IsOn = State.ExternalEffect != 0;
+                        tab.BrightnessLabel.Text = $"{Math.Round(State.ExternalBrightness * 100.0 / 255.0):0}%";
+                        tab.SpeedLabel.Text = $"{Math.Round(State.ExternalSpeed * 100.0 / 255.0):0}%";
+                        tab.ColorPick.Color = ViaSyncService.HsvToRgb(State.ExternalHue, State.ExternalSat, 255);
+                    }
                 }
                 finally
                 {
@@ -478,7 +481,7 @@ namespace ClevoKbGui
         internal void AssignEffect(string key, string label)
         {
             var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
-            var id = definition.Effects.FirstOrDefault(e2 => e2.Key == key).Id;
+            var id = definition.Effects.FirstOrDefault(e2 => e2.Key == key)?.Id ?? 0;
             State.ExternalEffect = id;
             State.ExternalRecentEffects = StateStore.PushRecentEffects(State.ExternalRecentEffects, key);
             QueueApply();
@@ -489,7 +492,7 @@ namespace ClevoKbGui
         {
             if (sender is not ToggleButton { DataContext: ExternalPill pill }) { return; }
             var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
-            var key = definition.Effects.FirstOrDefault(e2 => e2.Id == pill.Id).Key;
+            var key = definition.Effects.FirstOrDefault(e2 => e2.Id == pill.Id)?.Key;
             if (key is null) { return; }
             AssignEffect(key, pill.Label);
         }
@@ -498,7 +501,7 @@ namespace ClevoKbGui
         {
             if (sender is not ToggleButton { DataContext: ExternalPill pill }) { return; }
             var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
-            var key = definition.Effects.FirstOrDefault(e2 => e2.Id == pill.Id).Key;
+            var key = definition.Effects.FirstOrDefault(e2 => e2.Id == pill.Id)?.Key;
             if (key is null) { return; }
             AssignEffect(key, pill.Label);
         }
@@ -516,7 +519,7 @@ namespace ClevoKbGui
                 if (sender is not MenuFlyout flyout) { return; }
                 var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
                 var current = definition.Effects.FirstOrDefault(e2 => e2.Id == State.ExternalEffect);
-                _pinKey = current.Key;
+                _pinKey = current?.Key;
                 if (_pinKey is not null && flyout.Items.Count > 0)
                 {
                     var pinned = (State.ExternalPinnedEffects ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries).Contains(_pinKey);
@@ -549,7 +552,7 @@ namespace ClevoKbGui
         private void ResetBrightness_Click(object sender, RoutedEventArgs e)
         {
             if (!_updatingUi) { State.ExternalBrightness = 255; }
-            LightningTab.BrightnessSlider.Value = 255;
+            if (LightningTab is { } tab) { tab.BrightnessSlider.Value = 255; }
         }
 
         internal void SpeedSlider_ValueChanged(object sender, RoutedEventArgs e)
@@ -564,7 +567,7 @@ namespace ClevoKbGui
         private void ResetSpeed_Click(object sender, RoutedEventArgs e)
         {
             if (!_updatingUi) { State.ExternalSpeed = 128; }
-            LightningTab.SpeedSlider.Value = 128;
+            if (LightningTab is { } tab) { tab.SpeedSlider.Value = 128; }
         }
 
         internal void ColorPick_ColorChanged(object sender, Microsoft.UI.Xaml.Controls.ColorChangedEventArgs args)
@@ -661,8 +664,10 @@ namespace ClevoKbGui
                     return; // disconnected: the page shows the empty state instead
                 }
                 var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
-                var effectKey = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Key ?? "solid_color";
-                var effectId = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Id;
+                var matched = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect)
+                    ?? definition.Effects.FirstOrDefault(e => e.Key == "solid_color");
+                var effectKey = matched?.Key ?? "solid_color";
+                var effectId = matched?.Id ?? 0;
                 var brightness = State.ExternalEffect == 0 ? 0 : Math.Clamp(State.ExternalBrightness, 0, 255);
                 var speed = State.ExternalSpeed;
 
@@ -747,6 +752,11 @@ namespace ClevoKbGui
         /// </summary>
         private void BuildKeyMatrix()
         {
+            if (_keymapData is null || _keymapData.Length == 0)
+            {
+                return;
+            }
+            var layer0 = _keymapData[0];
             var layout = KeyboardLayoutData.Essential75;
             // (-1,-1) sentinel = unmapped: renders the physical legend and
             // reports "no matrix position" instead of the (0,0) default.
@@ -775,11 +785,11 @@ namespace ClevoKbGui
                 for (var c = 0; c < MatrixCols; c++)
                 {
                     var pos = matrixRow * MatrixCols + c;
-                    if (claimed[matrixRow, pos] || pos >= _keymapData[0].Length)
+                    if (claimed[matrixRow, pos] || pos >= layer0.Length)
                     {
                         continue;
                     }
-                    if (_keymapData[0][pos] == expected)
+                    if (layer0[pos] == expected)
                     {
                         _keyMatrix[rowIndex] = (matrixRow, c);
                         claimed[matrixRow, pos] = true;
@@ -807,11 +817,11 @@ namespace ClevoKbGui
                     for (var c = 0; c < MatrixCols; c++)
                     {
                         var pos = mr * MatrixCols + c;
-                        if (claimed[mr, pos] || pos >= _keymapData[0].Length)
+                        if (claimed[mr, pos] || pos >= layer0.Length)
                         {
                             continue;
                         }
-                        if (_keymapData[0][pos] == expected)
+                        if (layer0[pos] == expected)
                         {
                             _keyMatrix[rowIndex] = (mr, c);
                             claimed[mr, pos] = true;
@@ -832,8 +842,8 @@ namespace ClevoKbGui
                 var rowVals = new List<string>();
                 for (var c = 0; c < 15; c++)
                 {
-                    var v = _keymapData[0][mr * MatrixCols + c];
-                    rowVals.Add(_keymapData[0][mr * MatrixCols + c] == 0x7C16
+                    var v = layer0[mr * MatrixCols + c];
+                    rowVals.Add(layer0[mr * MatrixCols + c] == 0x7C16
                         ? "GESC"
                         : ViaMacroCodec.NameForByte(v) ?? v.ToString("X4"));
                 }
@@ -1118,7 +1128,7 @@ namespace ClevoKbGui
             var events = new List<(string Label, string Prefix)>();
             foreach (var m in System.Text.RegularExpressions.Regex.Matches(expression, @"\{[^{}]*\}|[^{}]+"))
             {
-                var token = m.ToString();
+                var token = m.ToString() ?? "";
                 if (token.StartsWith("{"))
                 {
                     var inner = token[1..^1];
@@ -1161,8 +1171,9 @@ namespace ClevoKbGui
 
         internal void UpdateByteMeter(int used)
         {
-            MacrosTab.ByteMeterText.Text = $"{used} / {Math.Max(_macroSize, 0)} Bytes of Space used";
-            MacrosTab.ByteMeter.Value = _macroSize > 0 ? Math.Clamp((double)used / _macroSize, 0, 1) : 0;
+            if (MacrosTab is not { } tab) { return; }
+            tab.ByteMeterText.Text = $"{used} / {Math.Max(_macroSize, 0)} Bytes of Space used";
+            tab.ByteMeter.Value = _macroSize > 0 ? Math.Clamp((double)used / _macroSize, 0, 1) : 0;
         }
 
         private void SetMacroMode(bool code)
@@ -1220,7 +1231,7 @@ namespace ClevoKbGui
                 return;
             }
             var expression = _macroCodeMode
-                ? MacrosTab.MacroCodeBox.Text
+                ? MacrosTab?.MacroCodeBox.Text ?? ""
                 : RecordSequenceToExpression();
             var newBytes = ViaMacroCodec.ExpressionToBytes(expression);
             if (newBytes.Count > _macroSize - 1)
@@ -1540,7 +1551,7 @@ namespace ClevoKbGui
                 }
 
                 var definition = ViaDefinitionStore.GetForDevice(Hid.VendorId, Hid.ProductId);
-                var key = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect).Key ?? "solid_color";
+                var key = definition.Effects.FirstOrDefault(e => e.Id == State.ExternalEffect)?.Key ?? "solid_color";
                 var brightness = Math.Clamp(State.ExternalBrightness / 255.0, 0, 1);
                 var speedFactor = Math.Max(0.25, State.ExternalSpeed / 128.0);
                 var t = _previewClock.Elapsed.TotalSeconds;

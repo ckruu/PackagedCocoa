@@ -467,13 +467,13 @@ namespace ClevoKbGui.Controls
 
             void Line(double x, double y)
             {
-                figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, y) });
+                figure?.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, y) });
                 curX = x; curY = y;
             }
 
             void Curve(double x1, double y1, double x2, double y2, double x, double y)
             {
-                figure.Segments.Add(new BezierSegment
+                figure?.Segments.Add(new BezierSegment
                 {
                     Point1 = new Windows.Foundation.Point(x1, y1),
                     Point2 = new Windows.Foundation.Point(x2, y2),
@@ -486,17 +486,11 @@ namespace ClevoKbGui.Controls
             {
                 if (open)
                 {
-                    figures.Add(figure);
+                    if (figure is not null)
+                    {
+                        figures.Add(figure);
+                    }
                     open = false;
-                }
-            }
-
-            void StartOrContinue(double x, double y)
-            {
-                if (!open)
-                {
-                    figure = new PathFigure { StartPoint = new Windows.Foundation.Point(x, y) };
-                    open = true;
                 }
             }
 

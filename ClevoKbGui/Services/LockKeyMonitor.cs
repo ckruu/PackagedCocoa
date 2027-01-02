@@ -167,7 +167,7 @@ public sealed class LockKeyMonitor : IDisposable
     /// replaces Windows' toggle state, the settle timer stays off (the
     /// harness pumps the checks itself) and TestPress feeds key events.
     /// </summary>
-    internal static Func<int, bool>? TestToggle;
+    internal static Func<int, bool>? TestToggle = null;
 
     public LockKeyMonitor()
     {
